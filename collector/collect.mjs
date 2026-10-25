@@ -245,7 +245,8 @@ if (once) {
     mediaOut: (obj) => relay?.sendMedia(JSON.stringify({ m: 1, ...seal(obj, key, cfg.salt) })),
     relayMedia: () => relay?.mediaOk,
     // Nefer's own terminals: the switcher, Map and conflict guard read them through here.
-    services: { external: externals },
+    // Launch picker: which Claude sessions a terminal has open right now (pid files), whatever their age.
+    services: { external: externals, openTerminals: () => openTerminalSessions() },
   });
   if (cfg.relayUrl && cfg.relayKey) {
     relay = new RelayClient(cfg.relayUrl, cfg.relayKey, (n) => { if (n > 0 && !streaming) streamLoop(); }, onCommand);

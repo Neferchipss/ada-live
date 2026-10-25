@@ -15,7 +15,8 @@ import { limits as sharedLimits } from './limits.mjs';
 import { clip } from './util.mjs';
 import { MediaStore, checkAttachPath, cacheKey, validKey, formatSize, transcribe, MAX_ATTACH_PER_REPLY, CHUNK } from './media.mjs';
 import { UploadManager, UPLOAD } from './uploads.mjs';
-import { activeMap, findConflict, liveLine, locate, isAdaSession, sessionState, taskActive } from './journal.mjs';
+import { activeMap, findConflict, liveLine, locate, isAdaSession, sessionState, taskActive, openNear } from './journal.mjs';
+import { launchTerminal, folderSessions, folderKnown, PICKER_MAX, SESSION_ID } from './launch.mjs';
 import { sessionTranscript } from './transcript.mjs';
 import { claudeSessionContext } from './claude.mjs';
 import { codexSessionContext } from './codex.mjs';
@@ -40,6 +41,9 @@ const SV_CHUNK = 90000;     // characters of response JSON per sealed chunk (the
 const SV_LIST = 30;         // sessions in the switcher
 const SV_RECENT_MS = 24 * 3600e3;
 const THUMB_KEEP = 16;      // newest attachments that keep their inline thumbnail in the snapshot
+const LS_MIN_GAP = 1000;     // list-sessions: one request per second per folder
+const LS_PER_MIN = 30;      // ...and at most this many a minute in total
+const MAX_LAUNCH_WAITING = 3; // launch jobs awaiting approval at once
 
 /** Prompt lines describing what Nefer uploaded, for Ada's head turn. Only his own uploads (they carry 'up'). */
 export function attachmentLines(atts = []) {
@@ -102,6 +106,13 @@ export class ChatHub {
     this.svSeen = new Map();                                // session-view request id -> time (bounded, apart from state.seen)
     this.svLast = new Map();                                // "agent:session" -> time of the last answered request
     this.sending = new Map();                               // "id:part" -> start time of a running transfer
+    // Launch jobs: the visible terminal (never spawned in tests: they inject a fake), the folder session index,
+    // Claude's trust record for a folder, and the open terminals (pid files) for the picker's "open now" tag.
+    this.launch = services.launch || launchTerminal;
+    this.folderSessions = services.folderSessions || folderSessions;
+    this.folderKnown = services.folderKnown || folderKnown;
+    this.openTerminals = services.openTerminals || null;
+    this.lsTimes = [];                                      // list-sessions answer times (last minute)
     this.ffmpegOk = undefined;
     try { this.policy.operations(); } catch { /* invalid ops config is reported when proposed */ }
     this.procs = new Map(); // job id or 'head' -> child
@@ -128,7 +139,7 @@ export class ChatHub {
       this.appendTaskEvent({ id: j.id, mode: j.mode, status: 'failed', preview: j.result });
       if (j.mode !== 'safe') {
         this.#post({ role: 'system', text: `${j.mode.toUpperCase()} job "${j.title}": ${j.result}` });
-        t.pending.push({ title: j.title, folder: j.folder, mode: j.mode, status: 'failed', result: j.result });
+        if (j.by !== 'page') t.pending.push({ title: j.title, folder: j.folder, mode: j.mode, status: 'failed', result: j.result });
       }
     }
     // Attachments or held uploads mid-flight when the collector stopped will not finish.
@@ -167,6 +178,7 @@ export class ChatHub {
     // deduplicated per upload instead (index + finished-upload ids; see uploads.mjs).
     // Session-view polls come every few seconds: they have their own bounded replay map and never touch the saved state.
     if (cmd.type === 'session-view') return this.#sessionView(cmd);
+    if (cmd.type === 'list-sessions') return this.#listSessions(cmd);
     if (cmd.type === 'upload-chunk') { const why = this.uploads.chunk(cmd); return why === 'duplicate' ? null : why; }
     if (this.state.seen.includes(cmd.id)) return 'replayed';
     this.state.seen.push(cmd.id);
@@ -186,6 +198,7 @@ export class ChatHub {
     if (cmd.type === 'stop') return this.#stop();
     if (cmd.type === 'reset') return this.#reset();
     if (cmd.type === 'media-get') return this.#mediaGet(cmd);
+    if (cmd.type === 'propose-launch') return this.#proposeLaunch(cmd);
     return 'unknown type';
   }
 
@@ -235,8 +248,9 @@ export class ChatHub {
     const auditError = this.#audit(j, status, batchId);
     if (auditError) j.result += ` ${auditError}`;
     this.appendTaskEvent({ id: j.id, mode: j.mode, agent: j.agent, title: j.title, cwd: j.folder, by: 'ada-chat', status: 'failed', preview: clip(j.result, 240) });
-    this.#post({ role: 'system', text: `${j.mode.toUpperCase()} job "${j.title}": ${j.result}` });
-    t.pending.push({ title: j.title, folder: j.folder, mode: j.mode, status, result: j.result });
+    this.#post({ role: 'system', text: `${j.mode.toUpperCase()} job "${j.title}": ${j.result}`, ...(j.by === 'page' ? { jobs: [j.id] } : {}) });
+    // A terminal Nefer launched from the page is his own business: Ada is not woken up for it.
+    if (j.by !== 'page') t.pending.push({ title: j.title, folder: j.folder, mode: j.mode, status, result: j.result });
   }
 
   #maybeReport() {
@@ -277,6 +291,7 @@ export class ChatHub {
       return why;
     }
     j.status = 'queued';
+    if (j.mode === 'launch') this.#audit(j, 'approved');
     this.appendTaskEvent({ id: j.id, mode: j.mode, agent: j.agent, title: j.title, cwd: j.folder, by: 'ada-chat', status: 'queued', preview: 'Approved on the phone' });
     this.#scheduleExpiry();
     this.#changed();
@@ -401,8 +416,9 @@ To start workers, end your reply with exactly one jobs block:
 - Prefer safe mode. Propose "ops" or "full" only when safe mode genuinely cannot do the job: running or restarting servers, installing dependencies, tests that need the network. Say why in your reply.
 - "ops": no model runs. Give "op" (the name of a pre-approved operation) instead of "prompt"; folder is optional because each operation has its own. Unknown names are rejected. Operations available now: ${this.#opsList()}
 - "full": a Claude or Codex worker with a shell and wide access (any folder inside C:\\Work, installs, network). It can commit but must never git push, deploy or publish; that is blocked, so don't ask for it. Give a complete "prompt" as usual.
-- Approval: ops and full jobs never start on their own. They appear on Nefer's phone with the exact prompt or operation, and he must tap Approve and enter his approval PIN within 30 minutes for ops jobs or 5 minutes for full jobs, separately for each job. If he denies or lets it expire, you get a result saying so. Tell him in your reply that a job is waiting for his approval and what it will do.
+- Approval: ops, full and launch jobs never start on their own. They appear on Nefer's phone with the exact prompt or operation, and he must tap Approve and enter his approval PIN within 30 minutes for ops jobs or 5 minutes for full jobs, separately for each job. If he denies or lets it expire, you get a result saying so. Tell him in your reply that a job is waiting for his approval and what it will do.
 - Full mode is never left on: propose it again for every job that needs it.
+- "launch": opens a visible terminal window on the laptop in a folder, running an ordinary interactive Claude Code session that Nefer drives himself: {"mode":"launch","folder":"<absolute project path>","session":"<optional Claude session id to continue>","remote":true,"title":"short title"}. No prompt: you cannot type into that terminal or read it beyond the activity digest. Leave session out for a new chat; a session id must be one of that folder's own Claude chats or it is rejected. "remote": true turns on Remote Control so he can also steer it from the Claude app. It waits for his approval and PIN within 5 minutes like full, and the terminal is a normal unrestricted session with his own permissions, so propose it only when he wants a terminal. A folder Claude has never trusted stops at Claude's trust prompt until he answers it at the laptop. He can also launch terminals himself from the Work tab or the Map.
 - Pick codex for image/asset generation and for jobs that must run code or tests; claude for frontend, code and writing. Leave model empty for the default.
 - Workers keep a per-project memory between jobs, so follow-ups to the same folder can be brief.
 - Don't start jobs for questions you can answer by reading.
@@ -550,6 +566,11 @@ ${list}`;
       try { specs = JSON.parse(m[1]); } catch { problems.push('Her jobs block was not valid JSON, so nothing started.'); }
       for (const s of (Array.isArray(specs) ? specs : [specs]).slice(0, MAX_JOBS_PER_TURN)) {
         const mode = normalizeMode(s?.mode); // missing or unknown means safe
+        if (mode === 'launch') {
+          const job = this.#launchJob({ folder: s?.folder, session: s?.session, remote: s?.remote === true, name: s?.name, title: s?.title }, 'ada');
+          if (job.rejected) problems.push(job.rejected); else jobs.push(job);
+          continue;
+        }
         const op = mode === 'ops' ? String(s?.op || '').slice(0, 120) : '';
         let folderArg = s?.folder;
         if (mode === 'ops' && !folderArg) { try { folderArg = this.policy.operations().find((o) => o?.name === op)?.cwd; } catch {} }
@@ -702,13 +723,19 @@ ${list}`;
     return out.sort((a, b) => live(b) - live(a) || b.lastAt - a.lastAt);
   }
 
+  // On-demand reads (session-view, list-sessions) keep their own bounded replay map, apart from the saved state.
+  #svReplayed(id, now) {
+    for (const [k, t] of this.svSeen) { if (now - t <= 2 * CLOCK_SKEW) break; this.svSeen.delete(k); }
+    if (this.svSeen.has(id)) return true;
+    this.svSeen.set(id, now);
+    while (this.svSeen.size > SV_SEEN_MAX) this.svSeen.delete(this.svSeen.keys().next().value);
+    return false;
+  }
+
   // The page asks for new entries of one session; the answer goes back as sealed chunks on the media channel.
   #sessionView(cmd) {
     const now = this.now();
-    for (const [k, t] of this.svSeen) { if (now - t <= 2 * CLOCK_SKEW) break; this.svSeen.delete(k); }
-    if (this.svSeen.has(cmd.id)) return 'replayed';
-    this.svSeen.set(cmd.id, now);
-    while (this.svSeen.size > SV_SEEN_MAX) this.svSeen.delete(this.svSeen.keys().next().value);
+    if (this.#svReplayed(cmd.id, now)) return 'replayed';
     const agent = cmd.agent, session = cmd.session;
     if (agent !== 'claude' && agent !== 'codex') return 'bad agent';
     if (typeof session !== 'string' || !/^[\w-]{8,64}$/.test(session)) return 'bad session';
@@ -818,6 +845,119 @@ ${list}`;
     return j;
   }
 
+  // ---- launch: a visible interactive Claude terminal in a folder (launch.mjs), gated like full ----
+
+  /** The folder's own Claude sessions for the picker, without Ada's head/worker sessions. */
+  #pickerSessions(folder, limit = PICKER_MAX, withContext = false, only = null) {
+    const own = this.ownSessions();
+    return this.folderSessions(folder, { exclude: (id) => own.has(id), limit, withContext, ...(only ? { only } : {}) });
+  }
+
+  /** Session ids a terminal has open right now (pid files), plus any the external probe marked open. */
+  #openIds() {
+    const ids = new Set();
+    try { for (const o of this.openTerminals?.() || []) if (o?.agent === 'claude' && o.id) ids.add(String(o.id).toLowerCase()); } catch {}
+    try { for (const s of this.external()?.sessions || []) if (s?.open && s.agent === 'claude') ids.add(String(s.id).toLowerCase()); } catch {}
+    return ids;
+  }
+
+  /** For the approval card and picker: sessions open at/above/below the folder, and whether Claude trusts it (true | false | 'unknown'). */
+  #launchWarnings(folder, ctx = this.#ctx()) {
+    let known = 'unknown';
+    try { known = this.folderKnown(folder); } catch {}
+    let openHere = [];
+    try { openHere = openNear(folder, ctx).slice(0, 8); } catch {}
+    return { openHere, folderKnown: known === true || known === false ? known : 'unknown' };
+  }
+
+  /**
+   * One launch proposal, from Ada's <jobs> block (by 'ada') or the page's propose-launch (by 'page'). Both take the same
+   * path: folder inside the Work root, an optional session id that must be one of the folder's own non-Ada sessions,
+   * then policy.prepare (C:\Work, real path, strict id + index check, sanitised names, PIN window and digest).
+   */
+  #launchJob(s, by, cid) {
+    const label = clip(String(s?.folder || '?'), 80);
+    const checked = this.#checkFolder(s?.folder);
+    if (!checked) return { rejected: `Skipped a launch for "${label}": not a folder inside ${this.workRoot}.` };
+    let folder;
+    try { folder = this.policy.launchFolder(checked); } catch (e) { return { rejected: `Skipped a launch for "${label}": ${e.message}` }; }
+    let session = s?.session ?? null;
+    if (session === '') session = null;
+    if (session !== null && (typeof session !== 'string' || !SESSION_ID.test(session))) return { rejected: `Skipped a launch in ${label}: the session id is not valid.` };
+    let picked = null;
+    if (session) {
+      session = session.toLowerCase();
+      try { picked = this.#pickerSessions(folder, 200, false, session).find((x) => x.id === session) || null; } catch {}
+      if (!picked) return { rejected: `Skipped a launch in ${label}: that session is not one of this folder's Claude chats.` };
+    }
+    if (this.state.jobs.filter((j) => j.mode === 'launch' && j.status === 'awaiting-approval').length >= MAX_LAUNCH_WAITING) return { rejected: `Skipped a launch in ${label}: ${MAX_LAUNCH_WAITING} launches are already waiting for approval.` };
+    const base = path.basename(folder);
+    const title = by === 'ada' && s?.title ? clip(String(s.title), 60) : clip(`Terminal in ${base} · ${session ? 'continue chat' : 'new chat'}`, 60);
+    const job = this.#queueJob({
+      mode: 'launch', folder, agent: 'claude', model: '', title, prompt: '', by,
+      launch: { session, remote: s?.remote === true, ...(by === 'ada' && s?.name ? { name: String(s.name).slice(0, 200) } : {}) },
+      ...(picked ? { sessionTitle: picked.title } : {}), ...(cid ? { cid } : {}),
+    });
+    if (!job.rejected) this.#audit(job, 'proposed');
+    return job;
+  }
+
+  // The page's Launch terminal sheet. Validated exactly like Ada's proposals; the page then opens the PIN dialog for it.
+  #proposeLaunch(cmd) {
+    if (typeof cmd.folder !== 'string' || !cmd.folder || cmd.folder.length > 1024) return 'bad folder';
+    if (cmd.session !== undefined && cmd.session !== null && (typeof cmd.session !== 'string' || cmd.session.length > 64)) return 'bad session';
+    if (typeof cmd.remote !== 'boolean') return 'bad remote';
+    const j = this.#launchJob({ folder: cmd.folder, session: cmd.session ?? null, remote: cmd.remote }, 'page', cmd.id);
+    if (j.rejected) { this.#post({ role: 'system', text: j.rejected, cid: cmd.id }); this.#changed(); return j.rejected; }
+    this.#post({ role: 'system', text: `Launch terminal in ${j.folder} is waiting for your PIN.`, jobs: [j.id], cid: cmd.id });
+    this.#scheduleExpiry();
+    this.#changed();
+    return null;
+  }
+
+  // Approved and authorised (see #startElevated): open the window. The launcher exits at once; the terminal then
+  // shows up as a waiting session through the open-terminal detection. Only validated job.launch fields are passed.
+  #runLaunch(j) {
+    const L = j.launch;
+    this.#changed();
+    let p;
+    try { p = Promise.resolve(this.launch({ folder: L.folder, session: L.session, remote: L.remote, name: L.name, title: L.title })); }
+    catch (e) { p = Promise.reject(e); }
+    p.then((r) => {
+      if (j.status !== 'running') return;
+      j.launchPid = Number.isSafeInteger(r?.pid) && r.pid > 0 ? r.pid : 0;
+      const what = L.session ? `resumed "${j.sessionTitle || L.session}"` : 'new';
+      this.#finishJob(j, { ok: true, text: `Opened terminal in ${L.folder} (${what}) remote: ${L.remote ? 'on' : 'off'}, pid ${j.launchPid}` }, 'done');
+    }, (e) => {
+      if (j.status !== 'running') return;
+      this.#finishJob(j, { ok: false, text: '', error: `Could not open the terminal: ${clip(e?.message || String(e), 200)}` }, 'failed', 'start-failed');
+    });
+  }
+
+  // Picker data for one folder, answered like session-view: sealed chunks on the media channel, own replay map, rate limit.
+  #listSessions(cmd) {
+    const now = this.now();
+    if (this.#svReplayed(cmd.id, now)) return 'replayed';
+    if (typeof cmd.folder !== 'string' || !cmd.folder || cmd.folder.length > 1024) return 'bad folder';
+    if (!this.relayMedia()) return 'relay cannot carry sessions';
+    let folder;
+    try { folder = this.policy.launchFolder(this.#checkFolder(cmd.folder) || ''); }
+    catch { this.#svSend(cmd.id, { ok: false, err: `not a folder inside ${this.workRoot}` }); return 'bad folder'; }
+    const key = `ls:${folder.toLowerCase()}`;
+    this.lsTimes = this.lsTimes.filter((t) => now - t < 60e3);
+    if (now - (this.svLast.get(key) || 0) < LS_MIN_GAP || this.lsTimes.length >= LS_PER_MIN) { this.#svSend(cmd.id, { ok: false, err: 'slow down' }); return 'rate limited'; }
+    this.svLast.set(key, now);
+    this.lsTimes.push(now);
+    let res;
+    try {
+      const open = this.#openIds();
+      const sessions = this.#pickerSessions(folder, PICKER_MAX, true).map((s) => ({ id: s.id, title: clip(s.title, 60), lastAt: s.lastAt, open: open.has(s.id), ...(s.context ? { context: s.context } : {}) }));
+      res = { ok: true, folder, sessions, ...this.#launchWarnings(folder) };
+    } catch (e) { res = { ok: false, err: clip(e.message, 120) }; }
+    this.#svSend(cmd.id, res);
+    return res.ok ? null : res.err;
+  }
+
   // ---- conflict guard: don't start a job where Nefer (or a task) is already working ----
 
   #ctx() {
@@ -832,7 +972,8 @@ ${list}`;
     const ctx = this.#ctx();
     for (const j of this.state.jobs) {
       if (j.status !== 'queued') continue;
-      const why = j.mode === 'ops' || j.holdOverride ? null : findConflict(j.folder, ctx);
+      // Launch opens Nefer's own terminal; the approval card already warned him about sessions open there.
+      const why = j.mode === 'ops' || j.mode === 'launch' || j.holdOverride ? null : findConflict(j.folder, ctx);
       if ((why || undefined) !== j.holdReason) {
         j.holdReason = why || undefined;
         j.heldSince = why ? (j.heldSince || this.now()) : undefined;
@@ -929,6 +1070,7 @@ ${j.prompt}`;
     j.startedAt = this.now();
     j.holdReason = undefined; j.heldSince = undefined;
     this.appendTaskEvent({ id: j.id, mode: j.mode, agent: j.agent, title: j.title, cwd: j.folder, by: 'ada-chat', status: 'running', preview: 'Started (approved on the phone)' });
+    if (j.mode === 'launch') { this.#runLaunch(j); return; }
     let run;
     try {
       if (j.mode === 'ops') run = this.runOperation(j.operation);
@@ -963,10 +1105,11 @@ ${j.prompt}`;
       const auditError = this.#audit(j, outcome);
       if (auditError) j.result += ` ${auditError}`;
     }
-    if (status !== 'cancelled' && outcome !== 'killed') this.limits.note(j.agent, r);
+    if (status !== 'cancelled' && outcome !== 'killed' && j.mode !== 'launch') this.limits.note(j.agent, r); // opening a window says nothing about limits
     this.appendTaskEvent({ id: j.id, ...(j.mode !== 'safe' ? { mode: j.mode, agent: j.agent, title: j.title, cwd: j.folder, by: 'ada-chat' } : {}), status: status === 'cancelled' ? 'failed' : status, preview: clip(j.result, 240), ...(j.session ? { session: j.session } : {}) });
     const t = this.t;
-    if (status !== 'cancelled') {
+    if (j.by === 'page' && status !== 'cancelled') this.#post({ role: 'system', text: `${j.mode.toUpperCase()}: ${j.result}`, jobs: [j.id] });
+    if (status !== 'cancelled' && j.by !== 'page') {
       t.pending.push({ title: j.title, folder: j.folder, mode: j.mode, status, result: j.result + (j.denied ? `\n(blocked by ${j.mode === 'safe' ? 'safe mode' : 'tool permissions'}: ${j.denied.join(', ')})` : '') });
     }
     // Ada reports back once no work is left in flight.
@@ -1003,6 +1146,8 @@ ${j.prompt}`;
       return { ...m, atts };
     }).reverse();
     const ids = new Set(messages.flatMap((m) => m.jobs || []));
+    let launchCtx = null;
+    const warn = (j) => j.mode === 'launch' && j.status === 'awaiting-approval' ? this.#launchWarnings(j.folder, launchCtx ||= this.#ctx()) : {};
     const jobs = this.state.jobs
       .filter((j) => ids.has(j.id) || ['running', 'queued', 'awaiting-approval'].includes(j.status))
       // Approval digests and PIN-record fingerprints stay on the laptop. ops/full prompts are shown in full for review.
@@ -1011,7 +1156,7 @@ ${j.prompt}`;
         // Only these fields of the last refusal travel; never anything PIN-derived.
         const note = approvalNote && j.status === 'awaiting-approval'
           ? { approvalNote: { reason: approvalNote.reason, at: approvalNote.at, attemptsLeft: approvalNote.attemptsLeft, lockedUntil: approvalNote.lockedUntil ?? null } } : {};
-        return { ...j, ...note, mode, prompt: mode === 'safe' ? clip(prompt, 600) : String(prompt || '').slice(0, 12000), result: clip(j.result || '', 2000) };
+        return { ...j, ...note, ...warn(j), mode, prompt: mode === 'safe' ? clip(prompt, 600) : String(prompt || '').slice(0, 12000), result: clip(j.result || '', 2000) };
       });
     return {
       thread: { id: t.id, brain: t.brain, busy: t.busy, streaming: t.busy && this.streaming ? this.streaming : null, updatedAt: t.updatedAt, messages, total: t.messages.length, context: t.context?.[t.brain.agent] || null },

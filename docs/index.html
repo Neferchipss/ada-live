@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=sv-9">
+  <link rel="stylesheet" href="style.css?v=sv-10">
 </head>
 <body>
   <!-- Locked: nothing below is readable until the password decrypts the feed. -->
@@ -204,6 +204,26 @@
         <button class="sheet-close" type="button" data-close>Cancel</button>
       </form>
     </div>
+    <div class="sheet" id="launch-sheet" hidden role="dialog" aria-modal="true" aria-labelledby="launch-title">
+      <form class="sheet-card launch-card" id="launch-form" autocomplete="off" onsubmit="return false">
+        <div class="sheet-grab"></div>
+        <h4 id="launch-title">Launch terminal</h4>
+        <p class="ln-folder" id="launch-folder"></p>
+        <div class="ln-modes" id="launch-modes" role="radiogroup" aria-label="Session">
+          <label><input type="radio" name="launch-mode" id="launch-new" value="new" checked> New session</label>
+          <label><input type="radio" name="launch-mode" id="launch-old" value="old"> Continue an old chat</label>
+        </div>
+        <div class="ln-list" id="launch-list" aria-live="polite" hidden></div>
+        <label class="ln-switch"><input type="checkbox" id="launch-remote" checked> <span><b>Remote Control</b><small>Also steer this session from the Claude app.</small></span></label>
+        <p class="tl-warn" id="launch-warn" hidden></p>
+        <label class="approval-label" for="launch-cmd">Command</label>
+        <pre class="job-instructions" id="launch-cmd"></pre>
+        <p class="sheet-note">Opens a visible terminal on the laptop with a normal interactive Claude session that you drive. It needs your approval PIN.</p>
+        <p class="error" id="launch-error" role="alert"></p>
+        <button class="tl-approve" id="launch-submit" type="submit">Continue to PIN</button>
+        <button class="sheet-close" type="button" data-close>Cancel</button>
+      </form>
+    </div>
     <div class="viewer" id="viewer" hidden role="dialog" aria-modal="true" aria-label="Attachment viewer">
       <button type="button" class="viewer-close" id="viewer-close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       <div class="viewer-body" id="viewer-body"></div>
@@ -226,6 +246,6 @@
       setTimeout(function () { if (!window.__adaBooted) say("Page failed to load (the script did not start). Reload, or clear this site's cache."); }, 4000);
     })();
   </script>
-  <script src="app.js?v=sv-9" type="module"></script>
+  <script src="app.js?v=sv-10" type="module"></script>
 </body>
 </html>

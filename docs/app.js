@@ -2,10 +2,11 @@
 // The only thing it can send is an Ada chat message, sealed with the same key; the laptop
 // drops anything else, and Ada's workers run in safe mode.
 
-import { pendingApprovals, openApprovals, soonestExpiry, resolvedGroups, outcomeLabel, countdown, newApprovals, approvalMessage, needsPinRetry, noteKey, RETRY_TAG, selectable, pruneSelection, selectAll, selectOps, toggleSelection, selectionView, batchEntries, batchMessage } from './approvals.mjs?v=sv-9';
-import { PROJECT_LIMIT, todayStats, needsAttention, attentionView, waitingApprovals, nowGroups, byProject, projectOf, timelineRows, taskTitle, parseDismissed, addDismissed, removeDismissed } from './activity-model.mjs?v=sv-9';
-import { ctxView, ctxNeedsFresh } from './context.mjs?v=sv-9';
-import { buildSessionMap, activeCount, RECENT_ID, ribbonSessions } from './session-map.mjs?v=sv-9';
+import { pendingApprovals, openApprovals, soonestExpiry, resolvedGroups, outcomeLabel, countdown, newApprovals, approvalMessage, needsPinRetry, noteKey, RETRY_TAG, selectable, pruneSelection, selectAll, selectOps, toggleSelection, selectionView, batchEntries, batchMessage } from './approvals.mjs?v=sv-10';
+import { PROJECT_LIMIT, todayStats, needsAttention, attentionView, waitingApprovals, nowGroups, byProject, projectOf, timelineRows, taskTitle, parseDismissed, addDismissed, removeDismissed } from './activity-model.mjs?v=sv-10';
+import { ctxView, ctxNeedsFresh } from './context.mjs?v=sv-10';
+import { buildSessionMap, activeCount, RECENT_ID, ribbonSessions } from './session-map.mjs?v=sv-10';
+import { launchCommand, sessionRows, trustNote, openNote, resumeOpenNote, launchJobFor, launchRefusal, launchSummary } from './launch.mjs?v=sv-10';
 
 const $ = (s) => document.querySelector(s);
 const STORE_KEY = 'ada-live-key';
@@ -255,6 +256,7 @@ function render() {
   guarded('strip', renderStrip);
   guarded('activity', renderActivity);
   guarded('work', renderWork);
+  guarded('launch', syncLaunch);
   guarded('clock', tickClock);
 }
 
@@ -559,6 +561,7 @@ function projectCard(p) {
       </summary>
       <div class="pj-body">
         <div class="pj-path">${esc(p.path)}</div>
+        <button type="button" class="pj-launch" data-launch="${esc(p.path)}">Launch terminal</button>
         ${p.site || p.repo ? `<div class="pj-links">
           ${p.site ? `<a href="${esc(p.site)}" target="_blank" rel="noopener">${esc(p.site.replace(/^https?:\/\//, '').replace(/\/$/, ''))} ↗</a>` : ''}
           ${p.repo ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">github.com/${esc(p.repo)} ↗</a>` : ''}
@@ -1004,7 +1007,12 @@ function renderCtx() {
   el.innerHTML = v ? `${c.model ? `<span class="ch-model">${esc(c.model)}</span>` : ''}${ctxBar(c)}${ctxNeedsFresh(v) ? ' <button type="button" class="link ctx-fresh" data-fresh>Fresh context</button>' : ''}` : '';
 }
 
-const jobMode = (j) => j.mode === 'full' || j.mode === 'ops' ? j.mode : 'safe';
+const jobMode = (j) => j.mode === 'full' || j.mode === 'ops' || j.mode === 'launch' ? j.mode : 'safe';
+const agentText = (j) => jobMode(j) === 'ops' ? 'Collector · allowlisted operation' : jobMode(j) === 'launch' ? 'Collector · opens a terminal you drive' : brainLabel(j);
+const instrLabel = (j, fallback) => jobMode(j) === 'ops' ? 'Exact operation' : jobMode(j) === 'launch' ? 'Exact launch' : fallback;
+// 'A terminal is already open here' / trust-prompt lines for a launch job awaiting approval (fields from the laptop).
+const launchWarnHtml = (j) => jobMode(j) !== 'launch' || j.status !== 'awaiting-approval' ? ''
+  : [openNote(j.openHere), trustNote(j.folderKnown)].filter(Boolean).map((t) => `<p class="tl-warn ln-warn">${esc(t)}</p>`).join('');
 const modeBadge = (j) => jobMode(j) === 'safe' ? '' : `<span class="mode-badge" data-mode="${jobMode(j)}">${jobMode(j).toUpperCase()}</span>`;
 const approvalOpen = (j) => j?.status === 'awaiting-approval' && Number.isFinite(j.approvalExpiresAt) && Date.now() < j.approvalExpiresAt;
 const currentJob = (id) => data?.chat?.jobs?.find((j) => j.id === id);
@@ -1015,6 +1023,7 @@ function operationText(j) {
 
 function jobInstructions(j) {
   if (jobMode(j) === 'safe') return `<div class="md">${md(j.prompt || '')}</div>`;
+  if (jobMode(j) === 'launch') return `<pre class="job-instructions">${esc(launchSummary(j))}</pre>`;
   return `<pre class="job-instructions">${esc(jobMode(j) === 'ops' ? operationText(j) : j.prompt || '')}</pre>`;
 }
 
@@ -1057,13 +1066,14 @@ function jobCard(j, ctx = '') {
     </summary>
     <div class="tl-body">
       <div class="tl-row"><b>Folder</b><span>${esc(mode === 'safe' ? short(j.folder) : j.folder)}</span></div>
-      ${mode !== 'safe' ? `<div class="tl-row"><b>Agent</b><span>${esc(mode === 'ops' ? 'Collector · allowlisted operation' : brainLabel(j))}</span></div><div class="tl-row"><b>Mode</b><span>${mode.toUpperCase()} · approval for this job only</span></div>` : ''}
+      ${mode !== 'safe' ? `<div class="tl-row"><b>Agent</b><span>${esc(agentText(j))}</span></div><div class="tl-row"><b>Mode</b><span>${mode.toUpperCase()} · approval for this job only</span></div>` : ''}
       ${j.result ? `<div class="tl-sec"><b>${j.status === 'done' ? 'Result' : 'What happened'}</b><div class="md">${md(j.result)}</div></div>` : ''}
       ${j.denied ? `<div class="tl-warn">${mode === 'safe' ? 'Safe mode' : 'Tool permissions'} blocked: ${esc(j.denied.join(', '))}</div>` : ''}
-      <div class="tl-sec dim"><b>${mode === 'ops' ? 'Exact operation' : "Ada's instructions"}</b>${jobInstructions(j)}</div>
+      <div class="tl-sec dim"><b>${instrLabel(j, "Ada's instructions")}</b>${jobInstructions(j)}</div>
+      ${launchWarnHtml(j)}
       ${approvalControls(j)}
       ${holdControls(j)}
-      ${mode !== 'safe' && j.status === 'running' ? `<button class="tl-cancel" data-kill="${esc(j.id)}" type="button" ${wsLive ? '' : 'disabled'}>Kill job</button>` : live ? `<button class="tl-cancel" data-cancel="${esc(j.id)}" type="button">Cancel job</button>` : ''}
+      ${mode !== 'safe' && mode !== 'launch' && j.status === 'running' ? `<button class="tl-cancel" data-kill="${esc(j.id)}" type="button" ${wsLive ? '' : 'disabled'}>Kill job</button>` : live ? `<button class="tl-cancel" data-cancel="${esc(j.id)}" type="button">Cancel job</button>` : ''}
     </div>
   </details>`;
 }
@@ -1230,11 +1240,12 @@ function approvalItem(j) {
     ${pick}
     <div class="tl-title">${modeBadge(j)}${esc(j.title)}</div>
     ${why}
-    <div class="tl-row"><b>Agent</b><span>${esc(mode === 'ops' ? 'Collector · allowlisted operation' : brainLabel(j))}</span></div>
+    <div class="tl-row"><b>Agent</b><span>${esc(agentText(j))}</span></div>
     <div class="tl-row"><b>Project</b><span>${esc(short(j.folder).split(' / ').pop())}</span></div>
     <div class="tl-row"><b>Folder</b><span>${esc(mode === 'safe' ? short(j.folder) : j.folder)}</span></div>
     ${op ? `<div class="tl-row"><b>Operation</b><span>${esc(op.name || '')}</span></div>` : ''}
-    <div class="tl-sec dim"><b>${mode === 'ops' ? 'Exact operation' : 'Instructions'}</b>${jobInstructions(j)}</div>
+    <div class="tl-sec dim"><b>${instrLabel(j, 'Instructions')}</b>${jobInstructions(j)}</div>
+    ${launchWarnHtml(j)}
     ${controls}
   </article>`;
 }
@@ -1438,6 +1449,7 @@ async function sendChat(text, cid = rid()) {
 
 function setSheet(id, open) {
   if (id === '#approval-sheet' && !open) { $('#approval-pin').value = ''; clearTimeout(approvalTarget?.sendTimer); approvalTarget = null; clearInterval(approvalTimer); approvalTimer = null; }
+  if (id === '#launch-sheet' && !open && launchSt) { clearTimeout(launchSt.waitTimer); launchSt = null; }
   if (id === '#batch-sheet' && !open) { $('#batch-pin').value = ''; clearTimeout(batchTarget?.sendTimer); batchTarget = null; clearInterval(batchTimer); batchTimer = null; }
   $(id).hidden = !open;
   document.body.classList.toggle('sheet-open', !!document.querySelector('.sheet:not([hidden])'));
@@ -1495,7 +1507,9 @@ function openApproval(j) {
   clearInterval(approvalTimer);
   approvalTimer = setInterval(() => { if (approvalTarget) syncJobActions(); }, 1000);
   $('#approval-title').textContent = `Approve ${jobMode(j).toUpperCase()} job`;
-  $('#approval-review').textContent = `${j.title}\nFolder: ${j.folder}\nAgent: ${jobMode(j) === 'ops' ? 'Collector' : brainLabel(j)}\n\n${jobMode(j) === 'ops' ? operationText(j) : j.prompt || ''}`;
+  const warn = jobMode(j) === 'launch' ? [openNote(j.openHere), trustNote(j.folderKnown)].filter(Boolean) : [];
+  $('#approval-review').textContent = jobMode(j) === 'launch' ? `${j.title}\n${launchSummary(j)}${warn.length ? `\n\n${warn.join('\n')}` : ''}`
+    : `${j.title}\nFolder: ${j.folder}\nAgent: ${jobMode(j) === 'ops' ? 'Collector' : brainLabel(j)}\n\n${jobMode(j) === 'ops' ? operationText(j) : j.prompt || ''}`;
   setSheet('#approval-sheet', true);
   syncJobActions();
   $('#approval-pin').focus();
@@ -1522,7 +1536,7 @@ function syncBatchDialog() {
   const ready = wsLive && data?.chat?.fullModePinSet && !msg.locked && !target.submitting;
   $('#batch-title').textContent = `Approve ${live.length} job${live.length === 1 ? '' : 's'}`;
   $('#batch-submit').textContent = `Approve ${live.length}`;
-  $('#batch-list').innerHTML = live.map((j) => `<li data-mode="${jobMode(j)}">${modeBadge(j)}${esc(j.title)}${jobMode(j) === 'full' ? '<span class="tl-warn">full mode: runs commands</span>' : ''}</li>`).join('');
+  $('#batch-list').innerHTML = live.map((j) => `<li data-mode="${jobMode(j)}">${modeBadge(j)}${esc(j.title)}${jobMode(j) === 'full' ? '<span class="tl-warn">full mode: runs commands</span>' : jobMode(j) === 'launch' ? '<span class="tl-warn">opens a terminal on the laptop</span>' : ''}</li>`).join('');
   $('#batch-submit').disabled = !ready;
   const err = $('#batch-error');
   err.textContent = !wsLive ? 'Laptop not connected. Reconnect before approving.' : target.submitting ? 'Checking PIN…' : target.notice || msg.text;
@@ -1691,6 +1705,7 @@ function bindChat() {
     if (e.key !== 'Escape') return;
     if (!$('#batch-sheet').hidden) setSheet('#batch-sheet', false);
     else if (!$('#approval-sheet').hidden) setSheet('#approval-sheet', false);
+    else if (!$('#launch-sheet').hidden) setSheet('#launch-sheet', false);
   });
   $('#chat-reset').addEventListener('click', () => {
     sendCmd({ type: 'reset', id: rid() }).catch(() => {});
@@ -1873,14 +1888,18 @@ function onSvChunk(o) {
   try { p.res(JSON.parse([...Array(p.n).keys()].map((i) => p.chunks.get(i)).join(''))); } catch { p.rej(new Error('unreadable reply')); }
 }
 
-function svRequest(agent, session, after) {
+// One sealed on-demand read (session-view, list-sessions): the answer comes back as sealed chunks keyed by the request id.
+function sealedRequest(cmd) {
   return new Promise((res, rej) => {
     const id = rid();
     const timer = setTimeout(() => { svPending.delete(id); rej(new Error('no answer from the laptop')); }, 15000);
     svPending.set(id, { chunks: new Map(), n: 0, res, rej, timer });
-    sendCmd({ type: 'session-view', id, agent, session, ...(Number.isInteger(after) && after >= 0 ? { after } : {}) })
-      .catch((e) => { clearTimeout(timer); svPending.delete(id); rej(e); });
+    sendCmd({ ...cmd, id }).catch((e) => { clearTimeout(timer); svPending.delete(id); rej(e); });
   });
+}
+
+function svRequest(agent, session, after) {
+  return sealedRequest({ type: 'session-view', agent, session, ...(Number.isInteger(after) && after >= 0 ? { after } : {}) });
 }
 
 // A delegated task has no transcript: show its title, status and preview from the snapshot's task list.
@@ -2012,7 +2031,9 @@ function mapNode(n, depth) {
   const count = n.id === RECENT_ID ? m.count : m.live;
   const sub = n.id === RECENT_ID ? `${count} finished · 24h` : `${count} live`;
   const kids = shut ? '' : `<ul class="mp-kids">${n.children.map((c) => mapNode(c, depth + 1)).join('')}</ul>`;
-  return `<li class="mp-n mp-group${depth > MP_DEEP ? ' deep' : ''}${m.recent ? ' recent' : ''}" data-kind="${n.kind}"><button type="button" class="mp-card mp-gc" data-mp-toggle="${esc(n.id)}" aria-expanded="${!shut}"><span class="mp-caret">›</span><span class="mp-t">${esc(n.label)}</span><span class="mp-count">${esc(sub)}</span></button>${kids}</li>`;
+  const proj = n.kind === 'project' ? (data?.projects || []).find((p) => p.name === n.label && p.path) : null;
+  const launch = proj ? `<button type="button" class="mp-launch" data-launch="${esc(proj.path)}" aria-label="Launch terminal in ${esc(n.label)}">Launch terminal</button>` : '';
+  return `<li class="mp-n mp-group${depth > MP_DEEP ? ' deep' : ''}${m.recent ? ' recent' : ''}" data-kind="${n.kind}"><button type="button" class="mp-card mp-gc" data-mp-toggle="${esc(n.id)}" aria-expanded="${!shut}"><span class="mp-caret">›</span><span class="mp-t">${esc(n.label)}</span><span class="mp-count">${esc(sub)}</span></button>${launch}${kids}</li>`;
 }
 
 function mapHtml(tree) {
@@ -2033,6 +2054,8 @@ function openMap() { renderMap(); setSheet('#map-sheet', true); }
 function closeMap() { setSheet('#map-sheet', false); }
 
 function mapClick(e) {
+  const ln = e.target.closest('[data-launch]');
+  if (ln) { closeMap(); openLaunch(ln.dataset.launch); return; }
   const tg = e.target.closest('[data-mp-toggle]');
   if (tg) {
     const id = tg.dataset.mpToggle;
@@ -2043,6 +2066,113 @@ function mapClick(e) {
   const op = e.target.closest('[data-sv-open]');
   if (op) { const [a, id] = op.dataset.svOpen.split('|'); closeMap(); selectSession(a, id); return; }
   if (e.target.closest('[data-mp-root]')) { closeMap(); backToAda(); }
+}
+
+/* ---------------- launch terminal: new or continued Claude chat in a visible window on the laptop ---------------- */
+// The sheet only picks a folder (from the snapshot's own project paths), a session id (from the laptop's list-sessions
+// answer) and Remote Control on/off. propose-launch makes a LAUNCH job; it then needs the usual PIN approval.
+let launchSt = null; // { folder, mode, rows, loading, err, pick, remote, known, openHere, cid, waitTimer }
+
+function openLaunch(folder) {
+  if (typeof folder !== 'string' || !folder) return;
+  launchSt = { folder, mode: 'new', rows: null, loading: true, err: '', pick: null, remote: true, known: 'unknown', openHere: [], cid: null, waitTimer: null };
+  $('#launch-new').checked = true;
+  $('#launch-old').checked = false;
+  $('#launch-remote').checked = true;
+  $('#launch-error').textContent = '';
+  setSheet('#launch-sheet', true);
+  renderLaunch();
+  loadLaunchSessions();
+}
+
+async function loadLaunchSessions() {
+  const st = launchSt;
+  if (!st) return;
+  try {
+    if (!wsLive) throw new Error('laptop not connected');
+    const res = await sealedRequest({ type: 'list-sessions', folder: st.folder });
+    if (launchSt !== st) return;
+    if (!res?.ok) throw new Error(res?.err || 'no answer');
+    st.rows = sessionRows(res.sessions);
+    st.known = res.folderKnown === true || res.folderKnown === false ? res.folderKnown : 'unknown';
+    st.openHere = Array.isArray(res.openHere) ? res.openHere : [];
+  } catch (e) {
+    if (launchSt !== st) return;
+    st.rows = [];
+    st.err = `Old chats unavailable: ${e.message}`;
+  }
+  st.loading = false;
+  renderLaunch();
+}
+
+function renderLaunch() {
+  const st = launchSt;
+  if (!st) return;
+  const old = st.mode === 'old';
+  $('#launch-folder').textContent = st.folder;
+  const list = $('#launch-list');
+  list.hidden = !old;
+  if (old) {
+    list.innerHTML = st.loading ? '<p class="ln-empty">Loading old chats…</p>'
+      : !st.rows.length ? `<p class="ln-empty">${esc(st.err || 'No earlier Claude chats in this folder.')}</p>`
+      : st.rows.map((r) => `<button type="button" class="ln-row${st.pick === r.id ? ' on' : ''}" data-ln-pick="${esc(r.id)}" aria-pressed="${st.pick === r.id}"><span class="ln-t">${esc(r.title)}</span><span class="ln-m">${r.open ? '<i class="ln-open">open now</i>' : ''}${r.lastAt ? `<time data-ago="${r.lastAt}">${ago(r.lastAt)}</time>` : ''}</span></button>`).join('');
+  }
+  const row = old ? st.rows?.find((r) => r.id === st.pick) || null : null;
+  $('#launch-cmd').textContent = launchCommand({ folder: st.folder, session: row?.id || null, remote: st.remote });
+  const warn = [openNote(st.openHere), old ? resumeOpenNote(row) : '', st.loading ? '' : trustNote(st.known)].filter(Boolean);
+  $('#launch-warn').hidden = !warn.length;
+  $('#launch-warn').textContent = warn.join(' ');
+  const pinSet = !!data?.chat?.fullModePinSet;
+  if (!pinSet) $('#launch-error').textContent = 'Set an approval PIN on the laptop first.';
+  else if (!wsLive) $('#launch-error').textContent = 'Laptop not connected.';
+  $('#launch-submit').disabled = !wsLive || !pinSet || !!st.cid || (old && !row);
+  $('#launch-submit').textContent = st.cid ? 'Waiting for the laptop…' : 'Continue to PIN';
+}
+
+async function submitLaunch() {
+  const st = launchSt;
+  if (!st || st.cid || !wsLive) return;
+  const row = st.mode === 'old' ? st.rows?.find((r) => r.id === st.pick) : null;
+  if (st.mode === 'old' && !row) { $('#launch-error').textContent = 'Pick a chat to continue.'; return; }
+  st.cid = rid();
+  $('#launch-error').textContent = '';
+  renderLaunch();
+  try { await sendCmd({ type: 'propose-launch', id: st.cid, folder: st.folder, ...(row ? { session: row.id } : {}), remote: st.remote }); }
+  catch (e) { st.cid = null; $('#launch-error').textContent = `Not sent: ${e.message}`; renderLaunch(); return; }
+  st.waitTimer = setTimeout(() => {
+    if (launchSt !== st || !st.cid) return;
+    st.cid = null; $('#launch-error').textContent = 'No answer from the laptop. Try again.'; renderLaunch();
+  }, 15000);
+  syncLaunch();
+}
+
+// On every snapshot: once the laptop made the job, swap this sheet for the PIN dialog; show a refusal in place.
+function syncLaunch() {
+  const st = launchSt;
+  if (!st?.cid) return;
+  const j = launchJobFor(data?.chat?.jobs, st.cid);
+  if (j && j.status === 'awaiting-approval') { setSheet('#launch-sheet', false); openApproval(j); return; }
+  const why = launchRefusal(data?.chat?.thread?.messages, st.cid);
+  if (why) { clearTimeout(st.waitTimer); st.cid = null; $('#launch-error').textContent = why; renderLaunch(); }
+}
+
+function bindLaunch() {
+  $('#work').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-launch]');
+    if (b) { e.preventDefault(); openLaunch(b.dataset.launch); }
+  });
+  const sheet = $('#launch-sheet');
+  sheet.addEventListener('change', () => {
+    if (!launchSt) return;
+    launchSt.mode = $('#launch-old').checked ? 'old' : 'new';
+    launchSt.remote = !!$('#launch-remote').checked;
+    renderLaunch();
+  });
+  sheet.addEventListener('click', (e) => {
+    const p = e.target.closest('[data-ln-pick]');
+    if (p && launchSt) { launchSt.pick = p.dataset.lnPick; renderLaunch(); }
+  });
+  $('#launch-form').addEventListener('submit', (e) => { e.preventDefault(); submitLaunch(); });
 }
 
 /* ---------------- activity (tiles, attention, now, by project, full timeline) ---------------- */
@@ -2429,6 +2559,7 @@ async function boot() {
   $('#unpushed-chip').addEventListener('click', () => { unpushedFirst = !unpushedFirst; renderWork(); });
   guarded('chat controls', bindChat);
   guarded('activity controls', bindActivity);
+  guarded('launch controls', bindLaunch);
   $('#kind-filter').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     kindFilter = b.dataset.k;

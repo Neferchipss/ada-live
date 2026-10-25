@@ -5,6 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { STATE_DIR } from './config.mjs';
+import { SESSION_ID, buildLaunch, folderSessions, sanitizeName } from './launch.mjs';
 
 export const APPROVAL_MS_OPS = 30 * 60e3; // fixed allowlisted commands run by the collector, no model
 export const APPROVAL_MS_FULL = 5 * 60e3;
@@ -14,7 +15,8 @@ export const approvalWindowText = (mode) => `${approvalMs(mode) / 60e3} minutes`
 export const MAX_PIN_TRIES = 5;
 const PIN_MESSAGE = 'Approval PIN not set. Run node tools/set-fullmode-pin.mjs on the laptop.';
 const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-export const normalizeMode = (mode) => mode === 'full' || mode === 'ops' ? mode : 'safe';
+// 'launch' opens a visible interactive Claude terminal (launch.mjs); it is gated exactly like full.
+export const normalizeMode = (mode) => mode === 'full' || mode === 'ops' || mode === 'launch' ? mode : 'safe';
 
 export function createPinHash(pin) {
   if (typeof pin !== 'string' || !/^\d{6,12}$/.test(pin)) throw new Error('Use a PIN of 6 to 12 digits.');
@@ -95,13 +97,15 @@ export function ensureOps({ stateDir = STATE_DIR, workRoot = 'C:\\Work', project
 
 function binding(job) {
   return digest({ id: job.id, mode: job.mode, folder: job.folder, agent: job.agent, model: job.model,
-    title: job.title, prompt: job.prompt, op: job.op, operation: job.operation,
+    title: job.title, prompt: job.prompt, op: job.op, operation: job.operation, launch: job.launch,
     approvalId: job.approvalId, approvalExpiresAt: job.approvalExpiresAt });
 }
 
 export class FullModePolicy {
-  constructor({ stateDir = STATE_DIR, workRoot = 'C:\\Work', projects = () => [], now = Date.now, hardRoot = HARD_ROOT } = {}) {
+  constructor({ stateDir = STATE_DIR, workRoot = 'C:\\Work', projects = () => [], now = Date.now, hardRoot = HARD_ROOT, launchSessions } = {}) {
     this.hardRoot = hardRoot;
+    // folder -> the collector's own index of Claude sessions recorded there ([{ id }]); a resume id must be one of them.
+    this.launchSessions = launchSessions || ((folder, id) => folderSessions(folder, { only: id, limit: 1 }));
     this.stateDir = stateDir;
     this.workRoot = workRoot;
     this.projects = projects;
@@ -136,12 +140,36 @@ export class FullModePolicy {
     try {
       job.folder = elevatedFolder(job.folder, this.workRoot, this.hardRoot);
       if (job.mode === 'ops') job.operation = this.resolveOperation(job.op, job.folder);
+      if (job.mode === 'launch') job.launch = this.resolveLaunch(job);
       job.approvedByPin = false;
       job.approvalId = crypto.randomBytes(24).toString('hex');
       job.approvalExpiresAt = this.now() + approvalMs(job.mode);
       job.approvalDigest = binding(job);
       return null;
     } catch (e) { return e.message; }
+  }
+
+  /** Folder for a launch or a session picker: same rules as every elevated job (inside C:\Work, real path, directory). */
+  launchFolder(folder) { return elevatedFolder(folder, this.workRoot, this.hardRoot); }
+
+  /**
+   * The validated launch for a job whose folder is already resolved: { folder, session, remote, name, title, command }.
+   * session must be a strict UUID that the folder's own session index holds; names are reduced to [A-Za-z0-9 ._-].
+   */
+  resolveLaunch(job) {
+    const raw = job.launch || {};
+    let session = raw.session ?? null;
+    if (session === '') session = null;
+    if (session !== null) {
+      if (typeof session !== 'string' || !SESSION_ID.test(session)) throw new Error('Session id is not valid.');
+      session = session.toLowerCase();
+      if (!this.launchSessions(job.folder, session).some((s) => s.id === session)) throw new Error('Unknown session for this folder.');
+    }
+    const name = sanitizeName(raw.name || path.basename(job.folder));
+    const title = sanitizeName(`Ada ${name}`, 'Ada', 60);
+    const remote = raw.remote === true;
+    const { command } = buildLaunch({ folder: job.folder, session, remote, name, title });
+    return { folder: job.folder, session, remote, name, title, command };
   }
 
   expired(job) { return !Number.isFinite(job.approvalExpiresAt) || this.now() >= job.approvalExpiresAt; }
@@ -246,6 +274,7 @@ export class FullModePolicy {
     try {
       if (elevatedFolder(job.folder, this.workRoot, this.hardRoot).toLowerCase() !== job.folder.toLowerCase()) return 'Job folder changed; propose it again.';
       if (job.mode === 'ops' && digest(this.resolveOperation(job.op, job.folder)) !== digest(job.operation)) return 'Operation changed after approval was requested; propose it again.';
+      if (job.mode === 'launch' && (job.launch?.folder !== job.folder || digest(this.resolveLaunch(job)) !== digest(job.launch))) return 'Launch changed after approval was requested; propose it again.';
       return null;
     } catch (e) { return e.message; }
   }
@@ -266,6 +295,7 @@ export class FullModePolicy {
     fs.appendFileSync(path.join(this.stateDir, 'fullmode-audit.log'), JSON.stringify({
       time: new Date(this.now()).toISOString(), jobId: job.id, mode: job.mode, ...(batchId ? { batchId } : {}),
       folder: job.folder, agent: job.agent, title: job.title,
+      ...(job.mode === 'launch' && job.launch ? { launch: { session: job.launch.session, remote: job.launch.remote, name: job.launch.name, ...(job.launchPid ? { pid: job.launchPid } : {}) } } : {}),
       approvedByPin: job.approvedByPin === true ? 'yes' : 'no', outcome: String(outcome),
     }) + '\n', { mode: 0o600 });
   }

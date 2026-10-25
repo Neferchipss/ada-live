@@ -82,7 +82,8 @@ export function isAdaSession(s, { own = new Set(), jobs = [] } = {}) {
   if ([s.firstPrompt, s.lastPrompt, s.title].some((t) => ADA_PROMPT.test(t || ''))) return true;
   if (!s.cwd || s.firstPrompt) return false;
   const c = normPath(s.cwd);
-  return jobs.some((j) => j.status === 'running' && j.mode !== 'ops' && j.folder && normPath(j.folder) === c
+  // A launch job opens Nefer's own terminal: what starts next to it is his, never an Ada worker.
+  return jobs.some((j) => j.status === 'running' && j.mode !== 'ops' && j.mode !== 'launch' && j.folder && normPath(j.folder) === c
     && Number.isFinite(s.startedAt) && s.startedAt > 0 && Number.isFinite(j.startedAt)
     && s.startedAt >= j.startedAt - START_SLOP_MS && s.startedAt <= j.startedAt + START_SLOP_MS);
 }
@@ -129,13 +130,18 @@ export function activeMap({ projects = [], workRoot = '', sessions = [], jobs = 
  * A session sitting at the Work root itself (or above) is not counted: it would block every job.
  * Returns the reason Ada shows ("Claude session active in babajee › src") or null.
  */
-export function findConflict(folder, { projects = [], workRoot = '', sessions = [], jobs = [], tasks = [], own = new Set(), now = Date.now() } = {}) {
+// The guard's notion of "the same place": cwd is folder, inside it or above it, but not the Work root or above.
+const nearFolder = (folder, workRoot) => {
   const f = normPath(folder), root = normPath(workRoot);
-  const hit = (cwd) => {
+  return (cwd) => {
     const c = normPath(cwd);
     if (!c || (root && within(root, c))) return false;
     return within(c, f) || within(f, c);
   };
+};
+
+export function findConflict(folder, { projects = [], workRoot = '', sessions = [], jobs = [], tasks = [], own = new Set(), now = Date.now() } = {}) {
+  const hit = nearFolder(folder, workRoot);
   const where = (cwd) => placeLabel(locate(projects, workRoot, cwd)) || path.basename(cwd);
   for (const s of sessions) {
     if (s.cwd && !isAdaSession(s, { own, jobs }) && sessionActive(s, now) && hit(s.cwd)) return `${AGENT[s.agent] || 'Agent'} session active in ${where(s.cwd)}`;
@@ -144,6 +150,17 @@ export function findConflict(folder, { projects = [], workRoot = '', sessions = 
     if (k.cwd && taskActive(k, now) && hit(k.cwd)) return `Task "${clip(k.title, 40)}" active in ${where(k.cwd)}`;
   }
   return null;
+}
+
+/**
+ * Non-Ada sessions open (working or waiting) at, above or below folder, with the guard's own place rule.
+ * For the launch approval card: [{ agent, id, title, where, state }].
+ */
+export function openNear(folder, { projects = [], workRoot = '', sessions = [], jobs = [], own = new Set(), now = Date.now() } = {}) {
+  const hit = nearFolder(folder, workRoot);
+  return sessions
+    .filter((s) => s.cwd && !isAdaSession(s, { own, jobs }) && sessionOpen(s, now) && hit(s.cwd))
+    .map((s) => ({ agent: s.agent, id: s.id, title: clip(s.title, 80), where: placeLabel(locate(projects, workRoot, s.cwd)) || path.basename(s.cwd), state: sessionState(s, now) }));
 }
 
 /** Who gets credit for a change in a project right now: sessions, jobs or tasks working inside it (or just finished). */

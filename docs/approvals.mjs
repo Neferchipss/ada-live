@@ -3,7 +3,7 @@
 export const GRACE_MS = 30e3; // an expired approval stays visible (disabled) this long, then drops
 export const RECENT_MAX = 10;
 
-const gated = (j) => j?.mode === 'ops' || j?.mode === 'full';
+const gated = (j) => j?.mode === 'ops' || j?.mode === 'full' || j?.mode === 'launch';
 const isOpen = (j, now) => Number.isFinite(j.approvalExpiresAt) && now < j.approvalExpiresAt;
 
 // Jobs awaiting approval, newest first. Expired ones linger for GRACE_MS so the state change is visible.
