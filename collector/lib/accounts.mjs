@@ -3,6 +3,7 @@
 // Codex:  the rate-limit snapshot Codex writes into its session logs (fresh as of its last run).
 // Tokens are only read here and sent to Anthropic; they never enter the snapshot.
 import fs from 'node:fs';
+import { execFile } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -11,8 +12,9 @@ import { readHiggsfield } from './higgsfield.mjs';
 
 const HOME = os.homedir();
 const CLAUDE_EVERY = 2 * 60e3;
-let claudeCache = null;
-let claudeAt = 0;
+const claudeCaches = new Map(); // config dir -> { at, data }
+const agyCaches = new Map(); // label -> { at, data }
+const AGY_EVERY = 5 * 60e3;
 let codexCache = { file: '', mtime: 0, limits: null };
 
 const readJson = (p) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; } };
@@ -20,19 +22,33 @@ const readJson = (p) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); }
 const win = (pct, resetsAt, now = Date.now()) =>
   resetsAt && resetsAt < now ? { pct: 0, resetsAt: null, reset: true } : { pct: Math.round(pct ?? 0), resetsAt };
 
-async function claudeAccount() {
-  const prof = readJson(path.join(HOME, '.claude.json'))?.oauthAccount || {};
-  const cred = readJson(path.join(HOME, '.claude', '.credentials.json'))?.claudeAiOauth || {};
+// Extra accounts are local settings (~/.ada-viewer/config.json), never in this public repo:
+//   "claudeAccounts": [{ "label": "Claude · 2", "configDir": "C:\\Users\\me\\.claude-acct2" }]
+//   "googleAccounts": [{ "label": "Google AI Pro", "email": "...", "env": { "AGY_CLI_FORCE_FILE_TOKEN_STORAGE": "1", "ANTIGRAVITY_APP_DATA_DIR": "..." } }]
+function localAccounts() {
+  try {
+    const cfg = JSON.parse(fs.readFileSync(path.join(HOME, '.ada-viewer', 'config.json'), 'utf8'));
+    return { claude: Array.isArray(cfg.claudeAccounts) ? cfg.claudeAccounts : [], google: Array.isArray(cfg.googleAccounts) ? cfg.googleAccounts : [] };
+  } catch { return { claude: [], google: [] }; }
+}
+
+// configDir = a CLAUDE_CONFIG_DIR login (its profile sits inside it); none = the default ~/.claude login
+async function claudeAccount({ configDir, label, service = 'claude' } = {}) {
+  const dir = configDir || path.join(HOME, '.claude');
+  const prof = readJson(configDir ? path.join(configDir, '.claude.json') : path.join(HOME, '.claude.json'))?.oauthAccount || {};
+  const cred = readJson(path.join(dir, '.credentials.json'))?.claudeAiOauth || {};
+  const cached = claudeCaches.get(dir);
+  let claudeCache = cached?.data || null;
   const acct = {
-    service: 'claude',
-    name: 'Claude',
+    service,
+    name: label || 'Claude',
     email: prof.emailAddress || '',
     plan: cred.subscriptionType || (prof.organizationType || '').replace(/^claude_/, ''),
     surfaces: ['Claude Code · terminal', 'claude.ai · browser & app'],
     shared: 'Terminal, browser and app draw from the same limits.',
   };
-  if (Date.now() - claudeAt < CLAUDE_EVERY && claudeCache) return { ...acct, ...claudeCache };
-  claudeAt = Date.now();
+  if (cached && Date.now() - cached.at < CLAUDE_EVERY && claudeCache) return { ...acct, ...claudeCache };
+  const remember = () => claudeCaches.set(dir, { at: Date.now(), data: claudeCache });
   if (!cred.accessToken) return { ...acct, error: 'not signed in' };
   try {
     const r = await fetch('https://api.anthropic.com/api/oauth/usage', {
@@ -40,7 +56,7 @@ async function claudeAccount() {
       signal: AbortSignal.timeout(10e3),
     });
     // Claude Code refreshes its own login when it next runs; we never touch the refresh token.
-    if (r.status === 401) { claudeCache = { error: 'login expired — opens again next time Claude Code runs', asOf: Date.now() }; return { ...acct, ...claudeCache }; }
+    if (r.status === 401) { claudeCache = { error: 'login expired — opens again next time Claude Code runs', asOf: Date.now() }; remember(); return { ...acct, ...claudeCache }; }
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const u = await r.json();
     const t = (s) => (s ? Date.parse(s) : null);
@@ -54,6 +70,7 @@ async function claudeAccount() {
   } catch (e) {
     claudeCache = { ...(claudeCache || {}), error: `usage check failed (${e.message})`, asOf: claudeCache?.asOf || 0 };
   }
+  remember();
   return { ...acct, ...claudeCache };
 }
 
@@ -127,6 +144,59 @@ function codexAccount() {
   };
 }
 
+// Google AI Pro through Antigravity's CLI: `agy usage` prints remaining % per pool and window, e.g.
+// "Gemini Models\tFive Hour Limit Remaining\t53%\t2026-12-08T02:27:13Z". A second account runs with its
+// own env (file token storage + its own app-data dir). Only the printed numbers are read.
+const AGY_BIN = process.platform === 'win32' ? path.join(process.env.LOCALAPPDATA || '', 'agy', 'bin', 'agy.exe') : 'agy';
+function agyUsage(env) {
+  return new Promise((resolve) => {
+    execFile(fs.existsSync(AGY_BIN) ? AGY_BIN : 'agy', ['usage'], { env: { ...process.env, ...(env || {}) }, timeout: 45e3, windowsHide: true },
+      (err, stdout) => resolve({ err, out: String(stdout || '') }));
+  });
+}
+export function parseAgyUsage(out, now = Date.now()) {
+  const pools = {};
+  for (const line of out.split(/\r?\n/)) {
+    const [pool, what, pct, reset] = line.split('\t');
+    const m = /^(\d+)%$/.exec((pct || '').trim());
+    if (!pool || !m || !/limit remaining/i.test(what || '')) continue;
+    const key = /five hour/i.test(what) ? 'session' : /weekly/i.test(what) ? 'weekly' : null;
+    if (!key) continue;
+    const at = Date.parse(reset);
+    const resetsAt = at > 86400e3 ? at : null; // an unused window reports 1970-01-01
+    (pools[pool.trim()] ||= {})[key] = win(100 - Number(m[1]), resetsAt, now);
+  }
+  return pools;
+}
+async function googleAccount({ label, email, env } = {}) {
+  const key = label || 'google';
+  const acct = {
+    service: `google:${key}`,
+    name: label || 'Google AI Pro',
+    email: email || '',
+    plan: 'AI Pro',
+    surfaces: ['Antigravity · agy CLI & IDE'],
+    shared: 'Gemini and the Claude/GPT models in Antigravity have separate limits.',
+  };
+  const c = agyCaches.get(key);
+  if (c && Date.now() - c.at < AGY_EVERY) return { ...acct, ...c.data };
+  const { err, out } = await agyUsage(env);
+  let data;
+  const pools = parseAgyUsage(out);
+  const gem = pools['Gemini Models'];
+  const other = pools['Claude and GPT models'];
+  if (gem) {
+    const pct = (w) => (w ? `${w.pct}%` : '—');
+    data = { session: gem.session || null, weekly: gem.weekly || null,
+      extra: other ? `Claude & GPT in Antigravity: session ${pct(other.session)} · weekly ${pct(other.weekly)}` : null,
+      asOf: Date.now(), live: true };
+  } else {
+    data = { ...(c?.data || {}), error: /sign in/i.test(out) ? 'not signed in to Antigravity' : `usage check failed${err ? ` (${String(err.message).split('\n')[0]})` : ''}`, asOf: c?.data?.asOf || 0 };
+  }
+  agyCaches.set(key, { at: Date.now(), data });
+  return { ...acct, ...data };
+}
+
 // The Higgsfield sign-in email is personal, so it lives in the local config
 // (~/.ada-viewer/config.json, "higgsfieldEmail"), not in this public repo.
 function higgsfieldEmail() {
@@ -154,8 +224,15 @@ async function higgsfieldAccount() {
 }
 
 export async function collectAccounts() {
-  const [claude, higgsfield] = await Promise.all([claudeAccount(), higgsfieldAccount()]);
+  const local = localAccounts();
+  const [claude, higgsfield, ...more] = await Promise.all([
+    claudeAccount(), higgsfieldAccount(),
+    ...local.claude.filter((a) => a?.configDir).map((a, i) => claudeAccount({ configDir: a.configDir, label: a.label || `Claude · ${i + 2}`, service: `claude:${a.label || i + 2}` })),
+    ...local.google.map((a) => googleAccount(a)),
+  ]);
   let codex;
   try { codex = codexAccount(); } catch (e) { codex = { service: 'chatgpt', name: 'ChatGPT', error: e.message }; }
-  return [claude, codex, higgsfield];
+  const extraClaude = more.filter((a) => a.service.startsWith('claude:'));
+  const google = more.filter((a) => a.service.startsWith('google:'));
+  return [claude, ...extraClaude, ...google, codex, higgsfield];
 }
