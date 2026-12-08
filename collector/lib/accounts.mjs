@@ -228,11 +228,12 @@ export async function collectAccounts() {
   const [claude, higgsfield, ...more] = await Promise.all([
     claudeAccount(), higgsfieldAccount(),
     ...local.claude.filter((a) => a?.configDir).map((a, i) => claudeAccount({ configDir: a.configDir, label: a.label || `Claude · ${i + 2}`, service: `claude:${a.label || i + 2}` })),
-    ...local.google.map((a) => googleAccount(a)),
+    // agy processes started together share one background service (and so one login): query accounts one at a time
+    local.google.reduce((p, a) => p.then(async (acc) => [...acc, await googleAccount(a)]), Promise.resolve([])),
   ]);
   let codex;
   try { codex = codexAccount(); } catch (e) { codex = { service: 'chatgpt', name: 'ChatGPT', error: e.message }; }
+  const google = more.pop() || [];
   const extraClaude = more.filter((a) => a.service.startsWith('claude:'));
-  const google = more.filter((a) => a.service.startsWith('google:'));
   return [claude, ...extraClaude, ...google, codex, higgsfield];
 }
