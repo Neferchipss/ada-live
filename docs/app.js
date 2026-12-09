@@ -370,11 +370,52 @@ function renderLimits() {
   renderAccounts();
 }
 
+// Claude logins are many (one per CLAUDE_CONFIG_DIR): one compact panel, a row each, instead of a card each.
+const clockAt = (ts) => {
+  const d = new Date(ts), t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return d.toDateString() === new Date().toDateString() ? t : `${d.toLocaleDateString([], { weekday: 'short' })} ${t}`;
+};
+const launcherOf = (name) => (/·\s*(\d+)/.exec(name || '')?.[1] ? `claude${/·\s*(\d+)/.exec(name)[1]}` : 'claude');
+function miniMeter(label, w) {
+  if (!w) return `<div class="mm none"><div class="mm-top"><span class="mm-l">${label}</span><span class="mm-p">–</span></div><div class="bar"><i style="width:0"></i></div><div class="mm-r"></div></div>`;
+  const lvl = w.pct >= 100 ? 'lim' : w.pct >= 90 ? 'crit' : w.pct >= 70 ? 'hot' : '';
+  const when = w.reset ? 'just reset' : w.resetsAt ? `resets ${esc(clockAt(w.resetsAt))}` : '';
+  return `<div class="mm ${lvl}"><div class="mm-top"><span class="mm-l">${label}</span><span class="mm-p">${w.pct}<small>%</small></span></div>
+    <div class="bar"><i style="width:${Math.min(100, w.pct)}%"></i></div><div class="mm-r">${when}</div></div>`;
+}
+function claudeRowState(a) {
+  if (a.error || !a.email) return 'off';
+  const s = a.session?.pct ?? 0, w = a.weekly?.pct ?? 0;
+  return s >= 100 || w >= 100 ? 'lim' : s >= 90 || w >= 90 ? 'hot' : 'ok';
+}
+function claudePanel(list) {
+  const rows = [...list].sort((x, y) => launcherOf(x.name).localeCompare(launcherOf(y.name), undefined, { numeric: true }));
+  const st = rows.map(claudeRowState);
+  const lim = st.filter((x) => x === 'lim').length, hot = st.filter((x) => x === 'hot').length, off = st.filter((x) => x === 'off').length;
+  const sum = [`${rows.length} account${rows.length === 1 ? '' : 's'}`, lim && `${lim} at limit`, hot && `${hot} near limit`, off && `${off} signed out`].filter(Boolean).join(' · ');
+  const stateWord = { ok: 'OK', hot: 'NEAR LIMIT', lim: 'AT LIMIT', off: 'SIGNED OUT' };
+  return `<article class="acct cpanel" data-svc="claude">
+      <div class="a-head"><span class="a-name">Claude</span><span class="cp-sum">${esc(sum)}</span></div>
+      <div class="cr-list">${rows.map((a, i) => `
+        <div class="cr s-${st[i]}">
+          <div class="cr-id">
+            <div class="cr-top"><i class="dot" title="${stateWord[st[i]]}"></i><code class="cr-cmd">${esc(launcherOf(a.name))}</code>${a.plan ? `<span class="pill r">${esc(a.plan)}</span>` : ''}</div>
+            <div class="cr-mail" title="${esc(a.email || '')}">${esc(a.email || 'not signed in')}</div>
+          </div>
+          ${st[i] === 'off' ? `<div class="cr-err">${esc(a.error || 'not signed in')}<span>run <code>${esc(launcherOf(a.name))}</code> then <code>/login</code></span></div>`
+            : `${miniMeter('5-hour', a.session)}${miniMeter('Weekly', a.weekly)}`}
+        </div>`).join('')}</div>
+      <p class="a-note">Each account's terminal, browser and app share its limits. <code>claude</code> is the default login; <code>claudeN</code> uses <code>~/.claude-acctN</code>.</p>
+    </article>`;
+}
+
 function renderAccounts() {
   const el = $('#accts');
   const list = data.accounts || [];
   if (!list.length) { el.innerHTML = '<div class="empty tile">No account info yet — the collector adds it once it restarts.</div>'; return; }
-  el.innerHTML = list.map((a) => a.service === 'higgsfield' ? higgsfieldCard(a) : `
+  const claude = list.filter((a) => String(a.service || '').startsWith('claude'));
+  const rest = list.filter((a) => !String(a.service || '').startsWith('claude'));
+  el.innerHTML = (claude.length ? claudePanel(claude) : '') + rest.map((a) => a.service === 'higgsfield' ? higgsfieldCard(a) : `
     <article class="acct" data-svc="${esc(a.service)}">
       <div class="a-head">
         <span class="a-name">${esc(a.name)}</span>
@@ -383,11 +424,9 @@ function renderAccounts() {
         <span class="a-fresh">${a.live ? 'live' : a.asOf ? `as of <span data-ago="${a.asOf}">${ago(a.asOf)}</span>` : ''}</span>
       </div>
       <div class="a-email">${esc(a.email || 'not signed in')}</div>
-      <div class="a-surf">${(a.surfaces || []).map((s) => `<span class="pill">${esc(s)}</span>`).join('')}</div>
       ${a.error ? `<div class="a-err">${esc(a.error)}</div>` : ''}
       <div class="meters">${meter('Session · 5h', a.session)}${meter('Weekly', a.weekly)}</div>
       ${a.extra ? `<div class="t-sub">${esc(a.extra)}</div>` : ''}
-      <p class="a-note">${esc(a.shared || '')}</p>
     </article>`).join('');
 }
 
