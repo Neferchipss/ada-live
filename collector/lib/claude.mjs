@@ -75,6 +75,7 @@ function parseSession(file, st) {
 
   for (const e of entries) {
     if (e.cwd) s.cwd = e.cwd;
+    if (e.entrypoint) s.headless = String(e.entrypoint).startsWith('sdk'); // `claude -p`: nobody to ask, so it never waits on a person
     switch (e.type) {
       case 'ai-title': s.title = e.aiTitle || s.title; break;
       case 'last-prompt': s.lastPrompt = clip(e.lastPrompt, 160); break;
@@ -138,7 +139,8 @@ function withStatus({ s: parsed, last, openTool }, now) {
   if (age > ASLEEP_MS) {
     s.status = 'idle'; s.statusNote = 'asleep';
   } else if (openTool) {
-    if (age < TOOL_STALL_MS) { s.status = 'working'; s.statusNote = 'running a tool'; }
+    if (s.headless) { s.status = 'working'; s.statusNote = age < TOOL_STALL_MS ? 'running a tool' : 'running a long command'; }
+    else if (age < TOOL_STALL_MS) { s.status = 'working'; s.statusNote = 'running a tool'; }
     else { s.status = 'blocked'; s.statusNote = 'waiting on a permission or a long tool'; }
   } else if ((last?.kind === 'result' || last?.kind === 'prompt') && age < WORKING_MS) {
     s.status = 'working'; s.statusNote = 'thinking';

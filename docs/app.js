@@ -2,11 +2,11 @@
 // The only thing it can send is an Ada chat message, sealed with the same key; the laptop
 // drops anything else, and Ada's workers run in safe mode.
 
-import { pendingApprovals, openApprovals, soonestExpiry, resolvedGroups, outcomeLabel, countdown, newApprovals, approvalMessage, needsPinRetry, noteKey, RETRY_TAG, selectable, pruneSelection, selectAll, selectOps, toggleSelection, selectionView, batchEntries, batchMessage } from './approvals.mjs?v=sv-11';
-import { PROJECT_LIMIT, todayStats, needsAttention, attentionView, waitingApprovals, nowGroups, byProject, projectOf, timelineRows, taskTitle, parseDismissed, addDismissed, removeDismissed } from './activity-model.mjs?v=sv-11';
-import { ctxView, ctxNeedsFresh } from './context.mjs?v=sv-11';
-import { buildSessionMap, activeCount, RECENT_ID, ribbonSessions } from './session-map.mjs?v=sv-11';
-import { launchCommand, sessionRows, trustNote, openNote, resumeOpenNote, launchJobFor, launchRefusal, launchSummary } from './launch.mjs?v=sv-11';
+import { pendingApprovals, openApprovals, soonestExpiry, resolvedGroups, outcomeLabel, countdown, newApprovals, approvalMessage, needsPinRetry, noteKey, RETRY_TAG, selectable, pruneSelection, selectAll, selectOps, toggleSelection, selectionView, batchEntries, batchMessage } from './approvals.mjs?v=sv-12';
+import { PROJECT_LIMIT, todayStats, needsAttention, attentionView, waitingApprovals, nowGroups, byProject, projectOf, timelineRows, taskTitle, parseDismissed, addDismissed, removeDismissed } from './activity-model.mjs?v=sv-12';
+import { ctxView, ctxNeedsFresh } from './context.mjs?v=sv-12';
+import { buildSessionMap, activeCount, RECENT_ID, ribbonSessions } from './session-map.mjs?v=sv-12';
+import { launchCommand, sessionRows, trustNote, openNote, resumeOpenNote, launchJobFor, launchRefusal, launchSummary } from './launch.mjs?v=sv-12';
 
 const $ = (s) => document.querySelector(s);
 const STORE_KEY = 'ada-live-key';

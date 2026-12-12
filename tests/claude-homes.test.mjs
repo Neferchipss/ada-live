@@ -100,3 +100,12 @@ test('a snapshot too big for the relay loses its oldest idle sessions, never the
   const small = { sessions: sessions.slice(0, 2), timeline: [], projects: [] };
   assert.equal(fitSnapshot(small, 200_000).sessions.length, 2);
 });
+
+test('a headless worker on a long command is working; an open terminal is waiting on you', () => {
+  const home = tmpHome();
+  const use = (entrypoint) => line({ type: 'assistant', entrypoint, timestamp: new Date().toISOString(), message: { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'x' } }] } });
+  fs.writeFileSync(path.join(home, '.claude', 'projects', 'C--Work-a', 'headless-1.jsonl'), prompt('go') + use('sdk-cli'));
+  fs.writeFileSync(path.join(home, '.claude', 'projects', 'C--Work-a', 'terminal-1.jsonl'), prompt('go') + use('cli'));
+  const at = Object.fromEntries(collectClaude({ home, now: Date.now() + 5 * 60e3 }).map((s) => [s.id, s.status]));
+  assert.deepEqual(at, { 'headless-1': 'working', 'terminal-1': 'blocked' });
+});

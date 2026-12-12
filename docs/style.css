@@ -721,7 +721,7 @@ body:not(.in-chat) .sv-actions { display: none; }
 .mp-head { display: flex; align-items: center; gap: 10px; }
 .mp-head h4 { flex: 1 1 auto; margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .mp-x { flex: none; min-height: 44px; min-width: 44px; border: 1px solid var(--line) !important; background: var(--card) !important; border-radius: 12px; padding: 0 14px; font-weight: 600 !important; cursor: pointer; }
-.mp-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; display: grid; align-content: start; gap: 8px; }
+.mp-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; display: grid; align-content: start; grid-auto-rows: max-content; gap: 8px; }
 .mp-body ul { list-style: none; margin: 0; padding: 0; }
 .mp-card { display: grid; gap: 4px; width: 100%; min-height: 44px; min-width: 0; text-align: left; border: 1px solid var(--line) !important; background: var(--card) !important; border-radius: 12px; padding: 8px 10px; cursor: pointer; color: var(--text) !important; }
 .mp-card:disabled { opacity: .5; cursor: default; }
