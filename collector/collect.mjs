@@ -24,6 +24,7 @@ import { WorkMap } from './lib/work.mjs';
 import { collectAccounts } from './lib/accounts.mjs';
 import { limits } from './lib/limits.mjs';
 import { normPath } from './lib/util.mjs';
+import { fitSnapshot } from './lib/fit.mjs';
 import { FeedPublisher } from './lib/feed.mjs';
 import { buildGitActivity, unpushedList } from './lib/gitactivity.mjs';
 import { Journal, activeMap, attribute, sessionState } from './lib/journal.mjs';
@@ -60,8 +61,10 @@ let ext = { t: 0, sessions: [], tasks: [] };
 function withOpen(sessions) {
   return markOpen(sessions, openTerminalSessions({ codexSessions: sessions.filter((s) => s.agent === 'codex') }));
 }
+// An open terminal is listed even when hundreds of newer sessions would push it out.
+const claudeSessions = () => collectClaude({ keep: new Set(openTerminalSessions().map((o) => o.id)) });
 function externals() {
-  if (Date.now() - ext.t > 8000) ext = { t: Date.now(), sessions: withOpen([...collectClaude(), ...collectCodex()]), tasks: collectTasks() };
+  if (Date.now() - ext.t > 8000) ext = { t: Date.now(), sessions: withOpen([...claudeSessions(), ...collectCodex()]), tasks: collectTasks() };
   return ext;
 }
 const refreshAccounts = () => collectAccounts().then((a) => { accounts = a; limits.fromAccounts(a); }).catch((e) => console.error('[accounts]', e));
@@ -95,7 +98,7 @@ function timeline(sessions, tasks) {
 }
 
 function snapshot() {
-  const claude = collectClaude();
+  const claude = claudeSessions();
   const codex = collectCodex();
   const tasks = collectTasks();
   ext = { t: Date.now(), sessions: withOpen([...claude, ...codex]), tasks };
@@ -113,7 +116,7 @@ function snapshot() {
     p.lastActivity = Math.max(p.lastModified || 0, ...p.agents.map((a) => a.lastActivity));
   }
 
-  return {
+  return fitSnapshot({
     v: 1,
     host: os.hostname(),
     workRoot: cfg.workRoot,
@@ -130,7 +133,7 @@ function snapshot() {
     journal: journal?.recent(50) || [],
     // Recent commits and pushes per GitHub project (bounded), from local git only.
     gitActivity: buildGitActivity([...work.projects.values()]),
-  };
+  });
 }
 
 let lastDigest = '';
@@ -181,7 +184,14 @@ function gitHook() {
   };
 }
 
+let ticking = false;
 async function tick() {
+  if (ticking) return; // a slow git or network round must not pile up
+  ticking = true;
+  try { await tickOnce(); } finally { ticking = false; }
+}
+
+async function tickOnce() {
   watchActiveRepos();
   await Promise.all([work.refreshGit(12, gitHook()), refreshAccounts(), refreshOpenTerminals()]);
   const e = externals();
@@ -226,7 +236,7 @@ function pushSoon() {
 
 console.log(`[collector] scanning ${cfg.workRoot} …`);
 const t0 = Date.now();
-work.scanAll();
+await work.scanAll();
 console.log(`[collector] ${work.projects.size} projects in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
 
 if (once) {
@@ -256,6 +266,6 @@ if (once) {
   await work.refreshGithub(GH_CACHE);
   await tick();
   setInterval(() => tick().catch((e) => console.error('[collector]', e)), cfg.intervalSec * 1000);
-  setInterval(() => { try { work.scanAll(); } catch (e) { console.error('[rescan]', e); } }, RESCAN_MS);
+  setInterval(() => work.scanAll().catch((e) => console.error('[rescan]', e)), RESCAN_MS);
   setInterval(() => work.refreshGithub(GH_CACHE).catch((e) => console.error('[github]', e)), 10 * 60e3);
 }

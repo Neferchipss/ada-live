@@ -1,18 +1,17 @@
 // Which interactive Claude Code / Codex terminals are open right now, even when their transcript has gone quiet.
 //
-// Signal (Claude): Claude Code keeps ~/.claude/sessions/<pid>.json for every running CLI with { pid, sessionId, cwd,
+// Signal (Claude): Claude Code keeps <login>/sessions/<pid>.json (every login on this PC, see homes.mjs) for every running CLI with { pid, sessionId, cwd,
 // kind, entrypoint, startedAt, procStart }. A file counts only while a process with that pid is alive AND was created
 // when the file says (guards against pid reuse after a crash). Reliability: high, the file names the session id.
 // Signal (Codex): no per-process file exists; a live codex.exe is matched to the rollout that started after it and was
 // written most recently. Reliability: low (the process has no cwd or id we can read without extra software).
 // Only process name, pid and start time are read; command lines are never requested.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { safeReaddir } from './util.mjs';
+import { sharedDirs } from './homes.mjs';
 
-const SESSIONS_DIR = path.join(os.homedir(), '.claude', 'sessions');
 const CACHE_MS = 10e3;
 const EXEC_TIMEOUT_MS = 8e3;
 const START_SLOP_MS = 2 * 60e3;     // pid file start vs process creation time
@@ -80,9 +79,9 @@ export function markOpen(sessions, open) {
 
 // ---- I/O (never throws) ----
 
-function readPidFiles(dir = SESSIONS_DIR) {
+function readPidFiles(only) {
   const out = [];
-  for (const d of safeReaddir(dir)) {
+  for (const dir of only ? [only] : sharedDirs('sessions')) for (const d of safeReaddir(dir)) {
     if (!d.isFile() || !/^\d+\.json$/.test(d.name)) continue;
     try {
       const j = JSON.parse(fs.readFileSync(path.join(dir, d.name), 'utf8'));

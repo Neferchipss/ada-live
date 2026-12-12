@@ -9,10 +9,10 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { safeReaddir, safeStat } from './util.mjs';
 import { readHiggsfield } from './higgsfield.mjs';
+import { claudeHomes } from './homes.mjs';
 
 const HOME = os.homedir();
-const CLAUDE_EVERY = 2 * 60e3;
-const claudeCaches = new Map(); // config dir -> { at, data }
+const claudeCaches = new Map(); // config dir -> { at, wait, data }
 const agyCaches = new Map(); // label -> { at, data }
 const AGY_EVERY = 5 * 60e3;
 let codexCache = { file: '', mtime: 0, limits: null };
@@ -22,7 +22,18 @@ const readJson = (p) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); }
 const win = (pct, resetsAt, now = Date.now()) =>
   resetsAt && resetsAt < now ? { pct: 0, resetsAt: null, reset: true } : { pct: Math.round(pct ?? 0), resetsAt };
 
-// Extra accounts are local settings (~/.ada-viewer/config.json), never in this public repo:
+/** How long to wait before asking Anthropic again: much longer when it just said it is getting too many requests. */
+export const usageDelay = (status) => (status === 429 ? 15 * 60e3 : 3 * 60e3);
+
+/** What a failed usage check leaves: the last numbers stay (no longer "live"); only a refused login counts as signed out. */
+export function claudeFailure(status, last, message = '') {
+  if (status === 401) return { signedOut: true, error: 'login expired — opens again next time Claude Code runs', asOf: Date.now() };
+  const { error, signedOut, note, ...kept } = last || {};
+  return { asOf: 0, ...kept, live: false, note: status === 429 ? 'usage check is busy, trying again in a few minutes' : `usage check failed (${message || `HTTP ${status}`})` };
+}
+
+// Claude logins are found by themselves (~/.claude-acctN). Other folders and Google accounts are local settings
+// (~/.ada-viewer/config.json), never in this public repo:
 //   "claudeAccounts": [{ "label": "Claude · 2", "configDir": "C:\\Users\\me\\.claude-acct2" }]
 //   "googleAccounts": [{ "label": "Google AI Pro", "email": "...", "env": { "AGY_CLI_FORCE_FILE_TOKEN_STORAGE": "1", "ANTIGRAVITY_APP_DATA_DIR": "..." } }]
 function localAccounts() {
@@ -47,16 +58,17 @@ async function claudeAccount({ configDir, label, service = 'claude' } = {}) {
     surfaces: ['Claude Code · terminal', 'claude.ai · browser & app'],
     shared: 'Terminal, browser and app draw from the same limits.',
   };
-  if (cached && Date.now() - cached.at < CLAUDE_EVERY && claudeCache) return { ...acct, ...claudeCache };
-  const remember = () => claudeCaches.set(dir, { at: Date.now(), data: claudeCache });
-  if (!cred.accessToken) return { ...acct, error: 'not signed in' };
+  if (cached && Date.now() - cached.at < cached.wait && claudeCache) return { ...acct, ...claudeCache };
+  let status = 200;
+  const remember = () => claudeCaches.set(dir, { at: Date.now(), wait: usageDelay(status), data: claudeCache });
+  if (!cred.accessToken) return { ...acct, signedOut: true, error: 'not signed in' };
   try {
     const r = await fetch('https://api.anthropic.com/api/oauth/usage', {
       headers: { Authorization: `Bearer ${cred.accessToken}`, 'anthropic-beta': 'oauth-2025-04-20' },
       signal: AbortSignal.timeout(10e3),
     });
     // Claude Code refreshes its own login when it next runs; we never touch the refresh token.
-    if (r.status === 401) { claudeCache = { error: 'login expired — opens again next time Claude Code runs', asOf: Date.now() }; remember(); return { ...acct, ...claudeCache }; }
+    status = r.status;
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const u = await r.json();
     const t = (s) => (s ? Date.parse(s) : null);
@@ -68,7 +80,7 @@ async function claudeAccount({ configDir, label, service = 'claude' } = {}) {
       live: true,
     };
   } catch (e) {
-    claudeCache = { ...(claudeCache || {}), error: `usage check failed (${e.message})`, asOf: claudeCache?.asOf || 0 };
+    claudeCache = claudeFailure(status, claudeCache, e.message);
   }
   remember();
   return { ...acct, ...claudeCache };
@@ -223,11 +235,18 @@ async function higgsfieldAccount() {
   }
 }
 
+// Detected logins first, then any extra folder from the config that detection did not find.
+function extraLogins(configured) {
+  const found = claudeHomes(HOME).filter((h) => h.n > 1).map((h) => ({ label: `Claude · ${h.n}`, configDir: h.dir }));
+  const have = new Set(found.map((a) => path.resolve(a.configDir).toLowerCase()));
+  return [...found, ...configured.filter((a) => a?.configDir && !have.has(path.resolve(a.configDir).toLowerCase()))];
+}
+
 export async function collectAccounts() {
   const local = localAccounts();
   const [claude, higgsfield, ...more] = await Promise.all([
     claudeAccount(), higgsfieldAccount(),
-    ...local.claude.filter((a) => a?.configDir).map((a, i) => claudeAccount({ configDir: a.configDir, label: a.label || `Claude · ${i + 2}`, service: `claude:${a.label || i + 2}` })),
+    ...extraLogins(local.claude).map((a, i) => claudeAccount({ configDir: a.configDir, label: a.label || `Claude · ${i + 2}`, service: `claude:${a.label || i + 2}` })),
     // agy processes started together share one background service (and so one login): query accounts one at a time
     local.google.reduce((p, a) => p.then(async (acc) => [...acc, await googleAccount(a)]), Promise.resolve([])),
   ]);

@@ -43,6 +43,10 @@ export function porcelainPath(line) {
   return p.replace(/^"(.*)"$/, '$1');
 }
 
+// A folder that holds many linked worktrees of one repo (an agent swarm's checkouts) is one project, not dozens.
+const MIN_WORKTREES = 4;
+const isWorktree = (dir) => { const st = safeStat(path.join(dir, '.git')); return !!st?.isFile(); };
+
 export class WorkMap {
   constructor(root) {
     this.root = root;
@@ -65,6 +69,10 @@ export class WorkMap {
         continue;
       }
       const subs = entries.filter((e) => e.isDirectory() && !e.name.startsWith('.') && !SKIP.has(e.name));
+      if (subs.filter((s) => isWorktree(path.join(topPath, s.name))).length >= MIN_WORKTREES) {
+        found.set(normPath(topPath), this.#make(topPath, top.name, null));
+        continue;
+      }
       for (const sub of subs) {
         const p = path.join(topPath, sub.name);
         found.set(normPath(p), this.#make(p, sub.name, top.name));
@@ -112,9 +120,13 @@ export class WorkMap {
     proj.lastModified = Math.max(recent[0]?.t || 0, safeStat(proj.path)?.mtimeMs || 0);
   }
 
-  scanAll() {
+  // Hands control back between projects: a full scan takes many seconds and the phone must not freeze meanwhile.
+  async scanAll() {
     this.discover();
-    for (const p of this.projects.values()) this.scanProject(p);
+    for (const p of [...this.projects.values()]) {
+      this.scanProject(p);
+      await new Promise((r) => setImmediate(r));
+    }
     for (const p of this.projects.values()) if (p.isRepo) this.dirtyGit.add(p);
   }
 

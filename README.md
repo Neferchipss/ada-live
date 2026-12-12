@@ -15,6 +15,10 @@ Run locally:
     node collector/collect.mjs          # keeps the feed fresh every 10 s
     cd docs && python -m http.server 8787 --bind 127.0.0.1
 
+Claude logins are found by themselves: `~/.claude` and every `~/.claude-acctN` (accounts, sessions, open terminals).
+The 80 newest sessions plus any open terminal are listed; a log is parsed again only when its file changed.
+A folder holding four or more linked worktrees (an agent swarm) counts as one project.
+
 ## Media in the Ada chat
 
 - Ada can show files on the phone: she ends a reply with an `<attach>[{"path","caption"}]</attach>` block

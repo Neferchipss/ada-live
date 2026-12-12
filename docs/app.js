@@ -2,11 +2,11 @@
 // The only thing it can send is an Ada chat message, sealed with the same key; the laptop
 // drops anything else, and Ada's workers run in safe mode.
 
-import { pendingApprovals, openApprovals, soonestExpiry, resolvedGroups, outcomeLabel, countdown, newApprovals, approvalMessage, needsPinRetry, noteKey, RETRY_TAG, selectable, pruneSelection, selectAll, selectOps, toggleSelection, selectionView, batchEntries, batchMessage } from './approvals.mjs?v=sv-10';
-import { PROJECT_LIMIT, todayStats, needsAttention, attentionView, waitingApprovals, nowGroups, byProject, projectOf, timelineRows, taskTitle, parseDismissed, addDismissed, removeDismissed } from './activity-model.mjs?v=sv-10';
-import { ctxView, ctxNeedsFresh } from './context.mjs?v=sv-10';
-import { buildSessionMap, activeCount, RECENT_ID, ribbonSessions } from './session-map.mjs?v=sv-10';
-import { launchCommand, sessionRows, trustNote, openNote, resumeOpenNote, launchJobFor, launchRefusal, launchSummary } from './launch.mjs?v=sv-10';
+import { pendingApprovals, openApprovals, soonestExpiry, resolvedGroups, outcomeLabel, countdown, newApprovals, approvalMessage, needsPinRetry, noteKey, RETRY_TAG, selectable, pruneSelection, selectAll, selectOps, toggleSelection, selectionView, batchEntries, batchMessage } from './approvals.mjs?v=sv-11';
+import { PROJECT_LIMIT, todayStats, needsAttention, attentionView, waitingApprovals, nowGroups, byProject, projectOf, timelineRows, taskTitle, parseDismissed, addDismissed, removeDismissed } from './activity-model.mjs?v=sv-11';
+import { ctxView, ctxNeedsFresh } from './context.mjs?v=sv-11';
+import { buildSessionMap, activeCount, RECENT_ID, ribbonSessions } from './session-map.mjs?v=sv-11';
+import { launchCommand, sessionRows, trustNote, openNote, resumeOpenNote, launchJobFor, launchRefusal, launchSummary } from './launch.mjs?v=sv-11';
 
 const $ = (s) => document.querySelector(s);
 const STORE_KEY = 'ada-live-key';
@@ -384,7 +384,8 @@ function miniMeter(label, w) {
     <div class="bar"><i style="width:${Math.min(100, w.pct)}%"></i></div><div class="mm-r">${when}</div></div>`;
 }
 function claudeRowState(a) {
-  if (a.error || !a.email) return 'off';
+  if (a.signedOut || !a.email) return 'off';
+  if (!a.session && !a.weekly) return 'wait';
   const s = a.session?.pct ?? 0, w = a.weekly?.pct ?? 0;
   return s >= 100 || w >= 100 ? 'lim' : s >= 90 || w >= 90 ? 'hot' : 'ok';
 }
@@ -393,7 +394,7 @@ function claudePanel(list) {
   const st = rows.map(claudeRowState);
   const lim = st.filter((x) => x === 'lim').length, hot = st.filter((x) => x === 'hot').length, off = st.filter((x) => x === 'off').length;
   const sum = [`${rows.length} account${rows.length === 1 ? '' : 's'}`, lim && `${lim} at limit`, hot && `${hot} near limit`, off && `${off} signed out`].filter(Boolean).join(' · ');
-  const stateWord = { ok: 'OK', hot: 'NEAR LIMIT', lim: 'AT LIMIT', off: 'SIGNED OUT' };
+  const stateWord = { ok: 'OK', hot: 'NEAR LIMIT', lim: 'AT LIMIT', off: 'SIGNED OUT', wait: 'CHECKING' };
   return `<article class="acct cpanel" data-svc="claude">
       <div class="a-head"><span class="a-name">Claude</span><span class="cp-sum">${esc(sum)}</span></div>
       <div class="cr-list">${rows.map((a, i) => `
@@ -403,7 +404,8 @@ function claudePanel(list) {
             <div class="cr-mail" title="${esc(a.email || '')}">${esc(a.email || 'not signed in')}</div>
           </div>
           ${st[i] === 'off' ? `<div class="cr-err">${esc(a.error || 'not signed in')}<span>run <code>${esc(launcherOf(a.name))}</code> then <code>/login</code></span></div>`
-            : `${miniMeter('5-hour', a.session)}${miniMeter('Weekly', a.weekly)}`}
+            : st[i] === 'wait' ? `<div class="cr-err">${esc(a.note || 'usage not read yet')}</div>`
+            : `${miniMeter('5-hour', a.session)}${miniMeter('Weekly', a.weekly)}${a.note && a.asOf ? `<div class="cr-note">${esc(a.note)} · numbers from ${esc(clockAt(a.asOf))}</div>` : ''}`}
         </div>`).join('')}</div>
       <p class="a-note">Each account's terminal, browser and app share its limits. <code>claude</code> is the default login; <code>claudeN</code> uses <code>~/.claude-acctN</code>.</p>
     </article>`;
