@@ -54,6 +54,14 @@ test('projects: linked to their swarm by folder, filtered, and a search looks ev
   const names = (o) => M.filterProjects(all, o, now).map((p) => p.name);
   assert.deepEqual(names({ filter: 'active' }), ['Alpha']); assert.deepEqual(names({ filter: 'unsaved' }), ['Dirty']); assert.deepEqual(names({ filter: 'active', q: 'OLD' }), ['Old thing']);
 });
+test('projects lie in their folders, A to Z, whatever the filter', () => {
+  const P = (path, x = {}) => ({ name: path.split('\\').pop(), path: `C:\\Work\\${path}`, lastActivity: 1, ...x });
+  const all = M.projects({ projects: [P('zeta', { isRepo: true }), P('Santosh\\bank 10'), P('Santosh\\bank 2', { git: { changed: 1 } }), P('Santosh', { looseOnly: true }), P('Ababil\\tower', { lastActivity: now })] }, [], now);
+  const shape = (l) => M.folders(l, all, 'C:\\Work').map((f) => (f.items ? [f.name, f.count, f.unsaved, f.items.map((p) => p.name)] : f.name));
+  assert.deepEqual(shape(all), [['Ababil', 1, 0, ['tower']], ['Santosh', 2, 1, ['bank 2', 'bank 10', 'Loose files']], 'zeta']);
+  assert.deepEqual(shape(M.filterProjects(all, { filter: 'unsaved' }, now)), [['Santosh', 1, 1, ['bank 2']]]);
+  assert.deepEqual(M.folders([], all, undefined), []);
+});
 test('timeline: one line per change, and a merged task is listed once', () => {
   const data = { swarms: [swarm({ events: [{ at: now - min, kind: 'merged', task: 1, text: 'x' }] })], journal: [{ kind: 'commit', path: 'C:\\Work\\B', project: 'B', hash: 'abcdef123', subject: 'Fix', ct: now - 2 * min }],
     gitActivity: [{ name: 'Alpha', path: 'C:\\Work\\Alpha', commits: [{ h: '1111111', s: 'Task 1 (#3)', t: now - min }] }, { name: 'B', path: 'C:\\Work\\B', commits: [{ h: 'abcdef1', s: 'Fix', t: now - 2 * min }] }] };

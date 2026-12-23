@@ -126,6 +126,28 @@ export function filterProjects(all, { filter = 'active', q = '' } = {}, now) {
   return all;
 }
 
+const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+/** The listed projects the way they lie on the disk: one row per folder in the work folder, A to Z, projects inside.
+ *  `all` decides what is a folder, so filtering never changes the shape. */
+export function folders(listed, all, root) {
+  const base = `${norm(root)}\\`, parts = (p) => (norm(p.path).startsWith(base) ? String(p.path).replace(/\//g, '\\').replace(/\\+$/, '').slice(base.length).split('\\') : [p.name]);
+  const holds = new Set(all.map(parts).filter((x) => x.length > 1).map((x) => x[0].toLowerCase()));
+  const out = new Map();
+  for (const p of listed) {
+    const x = parts(p), key = x[0].toLowerCase();
+    if (!holds.has(key)) { out.set(`p${norm(p.path)}`, { name: p.name, project: p }); continue; }
+    if (!out.has(key)) out.set(key, { key, name: x[0], items: [] });
+    // Files lying directly in a folder that holds projects are listed as such, not as a second folder of the same name.
+    out.get(key).items.push(x.length === 1 ? { ...p, name: p.isRepo ? p.name : 'Loose files', own: true } : { ...p, name: x.slice(1).join(' / ') });
+  }
+  const rows = [...out.values()].sort(byName);
+  for (const f of rows) if (f.items) {
+    f.items.sort((a, b) => !!a.own - !!b.own || byName(a, b));
+    Object.assign(f, { count: f.items.filter((p) => !p.own || p.isRepo).length, live: f.items.some((p) => p.live), unsaved: f.items.filter((p) => p.unsaved).length, at: Math.max(...f.items.map((p) => p.at)) });
+  }
+  return rows;
+}
+
 // ---------- timeline ----------
 const NEWS = new Set(['merged', 'finished', 'problem', 'guard', 'stuck', 'plan']);
 export function timeline(data, sw, ch, { filter = '' } = {}, now) {

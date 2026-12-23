@@ -1,10 +1,10 @@
 // The Ada dashboard. Fetches the sealed feed, opens it in the browser with the password, and draws it.
 // It can send four things, each sealed with the same key: read a chat, answer a swarm's note, pause or resume a swarm,
 // and start an orchestrator (which also needs the PIN). The laptop refuses everything else.
-import * as M from './model.mjs?v=sm-1';
-import * as D from './draw.mjs?v=sm-1';
-import { approvalMessage, noteKey } from './approvals.mjs?v=sm-1';
-import { launchJobFor, launchRefusal } from './launch.mjs?v=sm-1';
+import * as M from './model.mjs?v=sm-2';
+import * as D from './draw.mjs?v=sm-2';
+import { approvalMessage, noteKey } from './approvals.mjs?v=sm-2';
+import { launchJobFor, launchRefusal } from './launch.mjs?v=sm-2';
 
 const { esc, icon, mins } = D;
 const $ = (s) => document.querySelector(s);
@@ -418,7 +418,8 @@ function drawActivity() {
 }
 
 /* ---- projects ---- */
-let projFilter = 'active', shown = 30;
+let projFilter = 'all';
+const openFolders = new Map(); // folder -> opened or closed by him; a search opens the rest
 const openRows = new Set();
 function detail(p) {
   const g = p.activity, rows = [], row = (ic, t, time = '') => rows.push(`<div>${icon(ic)}<span>${esc(t)}</span><time>${esc(time)}</time></div>`);
@@ -433,13 +434,18 @@ function detail(p) {
   if (links.length) rows.push(`<div>${icon('link')}<span>${links.map(([u, n]) => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${n}</a>`).join(', ')}</span></div>`);
   return rows.join('') || '<p class="muted">Nothing more to show.</p>';
 }
+function projectRow(p) {
+  const on = openRows.has(p.path);
+  return `<button type="button" class="row" data-p="${esc(p.path)}" aria-expanded="${on}"><span class="tile${p.live ? ' r' : ''}">${icon(D.projectIcon(p.name).replace('folder', 'cube'))}</span><b>${esc(p.name)}</b><span class="${p.live ? 'live' : p.unsaved ? 'warn' : 'muted'}">${esc(p.status || (p.at ? ago(p.at) : 'No changes seen'))}</span><span class="mini">${p.activity?.days?.some(Boolean) ? D.miniBars(p.activity.days) : ''}</span></button>${on ? `<div class="det">${detail(p)}</div>` : ''}`;
+}
+function folderRow(f, unfold) {
+  const on = openFolders.get(f.key) ?? unfold, line = [f.count ? M.plural(f.count, 'project') : 'Loose files', f.live ? 'being worked on' : '', f.unsaved ? `${f.unsaved} not uploaded` : ''].filter(Boolean).join(', ');
+  return `<button type="button" class="row folder" data-folder="${esc(f.key)}" aria-expanded="${on}"><span class="tile${f.live ? ' r' : ''}">${icon('folder')}</span><b>${esc(f.name)}</b><span class="${f.live ? 'live' : f.unsaved ? 'warn' : 'muted'}">${esc(line)}</span><span class="turn">${icon('next')}</span></button>${on ? `<div class="inside">${f.items.map(projectRow).join('')}</div>` : ''}`;
+}
 function drawProjects() {
-  const q = $('#q').value, list = M.filterProjects(M.projects(data, S.sw, S.now), { filter: projFilter, q }, S.now);
-  put($('#plist'), list.slice(0, shown).map((p) => {
-    const on = openRows.has(p.path);
-    return `<button type="button" class="row" data-p="${esc(p.path)}" aria-expanded="${on}"><span class="tile${p.live ? ' r' : ''}">${icon(D.projectIcon(p.name))}</span><b>${esc(p.name)}</b><span class="${p.live ? 'live' : p.unsaved ? 'warn' : 'muted'}">${esc(p.status || (p.at ? ago(p.at) : 'No changes seen'))}</span><span class="mini">${p.activity?.days ? D.miniBars(p.activity.days) : ''}</span></button>${on ? `<div class="det">${detail(p)}</div>` : ''}`;
-  }).join('') + (list.length > shown ? `<div class="acts"><button type="button" class="b" data-more="1">Show ${Math.min(30, list.length - shown)} more</button></div>` : '')
-    + (list.length ? '<p class="fine">Bars show saved changes over the last 14 days.</p>' : `<p class="muted note">${q.trim() ? 'No project has that in its name.' : projFilter === 'unsaved' ? 'Everything is uploaded.' : 'No projects here.'}</p>`));
+  const q = $('#q').value, all = M.projects(data, S.sw, S.now), rows = M.folders(M.filterProjects(all, { filter: projFilter, q }, S.now), all, data.workRoot);
+  put($('#plist'), rows.map((f) => (f.items ? folderRow(f, !!q.trim()) : projectRow(f.project))).join('')
+    + (rows.length ? '<p class="fine">Bars show saved changes over the last 14 days.</p>' : `<p class="muted note">${q.trim() ? 'No project or folder has that in its name.' : projFilter === 'unsaved' ? 'Everything is uploaded.' : 'No projects here.'}</p>`));
 }
 
 /* ---- laptop ---- */
@@ -640,7 +646,7 @@ function onTap(e) {
   } else if ((b = hit('pause'))) act(`p${b.dataset.pause}`, { swarm: b.dataset.pause, action: b.dataset.to });
   else if ((b = hit('p'))) { const k = b.dataset.p; openRows.has(k) ? openRows.delete(k) : openRows.add(k); render(); }
   else if (hit('later')) { timeShown += 24; render(); }
-  else if (hit('more')) { shown += 30; render(); }
+  else if ((b = hit('folder'))) { openFolders.set(b.dataset.folder, b.getAttribute('aria-expanded') !== 'true'); render(); }
 }
 function chooseIn(group, fn) {
   group.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; group.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); fn(b.dataset.f); render(); });
@@ -657,7 +663,7 @@ function lock(msg = '') {
   keyCache = { salt: null, key: null };
   data = null; S = { sw: [], ch: [], you: [], now: 0 };
   lastEtag = '';
-  for (const m of [gone, drafts, said, openRows, open]) m.clear();
+  for (const m of [gone, drafts, said, openRows, openFolders, open]) m.clear();
   // Nothing that was readable stays in the page.
   for (const id of ['#notes', '#sw', '#mych', '#lim', '#pick', '#swarm-main', '#swarm-side', '#cmap', '#tl', '#plist', '#stats', '#temp', '#accts', '#read-log', '#start-project', '#err-bar']) { const el = $(id); el.drawn = null; el.innerHTML = ''; }
   for (const id of ['#say', '#swarm-say', '#act-say', '#lap-say', '#read-title', '#read-sub', '#stale']) $(id).textContent = '';
@@ -720,9 +726,9 @@ async function boot() {
   $('#app').addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('svg')) { e.preventDefault(); onTap(e); } });
   $('#app').addEventListener('input', (e) => { if (e.target.dataset?.draft) drafts.set(e.target.dataset.draft, e.target.value); });
   $('#app').addEventListener('toggle', (e) => { const k = e.target.dataset?.keep; if (k) e.target.open ? open.add(k) : open.delete(k); }, true);
-  $('#q').addEventListener('input', () => { shown = 30; render(); });
+  $('#q').addEventListener('input', () => { openFolders.clear(); render(); });
   chooseIn($('#tf'), (f) => { timeFilter = f; timeShown = 12; });
-  chooseIn($('#pf'), (f) => { projFilter = f; shown = 30; });
+  chooseIn($('#pf'), (f) => { projFilter = f; });
   document.addEventListener('pointermove', hover);
   document.addEventListener('pointerdown', hover);
   window.addEventListener('hashchange', () => { if (data) showPage(); });
