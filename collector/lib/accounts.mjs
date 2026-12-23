@@ -20,14 +20,83 @@ let codexCache = { file: '', mtime: 0, limits: null };
 const readJson = (p) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; } };
 // A window whose reset time has passed is back at zero, even if our snapshot is older.
 const win = (pct, resetsAt, now = Date.now()) =>
-  resetsAt && resetsAt < now ? { pct: 0, resetsAt: null, reset: true } : { pct: Math.round(pct ?? 0), resetsAt };
+  resetsAt && resetsAt < now ? { pct: 0, resetsAt: null, reset: true } : { pct: pct < 100 ? Math.min(99, Math.round(pct)) : Math.round(pct ?? 0), resetsAt };
+
+/** Numbers kept from an earlier check: a window that has reset since then is back at zero. */
+export function settleWindows(data, now = Date.now()) {
+  const out = { ...data };
+  for (const k of ['session', 'weekly']) if (out[k]?.resetsAt && out[k].resetsAt < now) out[k] = win(0, out[k].resetsAt, now);
+  return out;
+}
+
+/** Anthropic's usage reply -> session/weekly. Some plans (Max 20x) have no 5-hour window at all: five_hour is null there. */
+export function claudeUsage(u, now = Date.now()) {
+  const t = (s) => (s ? Date.parse(s) : null);
+  return {
+    session: u.five_hour ? win(u.five_hour.utilization, t(u.five_hour.resets_at), now) : null,
+    weekly: u.seven_day ? win(u.seven_day.utilization, t(u.seven_day.resets_at), now) : null,
+    noSession: !u.five_hour && !!u.seven_day,
+    extra: u.extra_usage?.is_enabled ? 'extra usage on' : null,
+  };
+}
+
+// ---- Renewing an expired login ----
+// A login's token lasts about 8 hours and only Claude Code renews it, so an account nobody opened today has an expired one.
+// That is not a sign-out: `claude -p /usage` makes Claude Code renew it (no model call, no usage spent).
+// We still never read or touch the refresh token ourselves.
+const RENEW_RETRY = 30 * 60e3;
+export const loginExpired = (cred, now = Date.now()) => !!cred?.accessToken && !!cred.expiresAt && cred.expiresAt <= now;
+
+/** What the page shows while a login has no working token. outcome: 'running' | 'ok' | 'failed' | 'refused' */
+export function claudeStale(outcome, last) {
+  if (outcome === 'refused') return { signedOut: true, error: 'login expired, sign in again', asOf: Date.now() };
+  const { error, signedOut, note, ...kept } = last || {};
+  return { asOf: 0, ...kept, live: false, note: outcome === 'running' ? 'renewing this login…' : 'could not renew this login, trying again within 30 minutes' };
+}
+
+/** The environment for that login's own Claude Code: nothing inherited from a session the collector was started in. */
+export function renewEnv(dir, isDefault, base = process.env) {
+  const env = Object.fromEntries(Object.entries(base).filter(([k]) => !/^(CLAUDECODE|CLAUDE_CODE_.*|CLAUDE_CONFIG_DIR|ANTHROPIC_.*)$/i.test(k)));
+  return isDefault ? env : { ...env, CLAUDE_CONFIG_DIR: dir };
+}
+
+const readCred = (dir) => readJson(path.join(dir, '.credentials.json'))?.claudeAiOauth || {};
+function renewLogin(dir) {
+  return new Promise((resolve) => {
+    const child = execFile('claude', ['-p', '/usage', '--no-session-persistence', '--strict-mcp-config', '--setting-sources', ''],
+      { env: renewEnv(dir, dir === path.join(HOME, '.claude')), cwd: os.tmpdir(), timeout: 90e3, windowsHide: true },
+      (err, stdout, stderr) => {
+        if (!loginExpired(readCred(dir))) return resolve('ok');
+        resolve(/\/login|not logged in|sign in|authenticat/i.test(`${stdout}${stderr}`) ? 'refused' : 'failed');
+      });
+    child.stdin?.end();
+  });
+}
+
+/** One renewal at a time, in the background; a login is tried again only after RENEW_RETRY. */
+export class Renewals {
+  constructor({ run = renewLogin, now = Date.now, onDone = () => {} } = {}) {
+    Object.assign(this, { run, now, onDone, state: new Map(), chain: Promise.resolve() });
+  }
+  request(dir) {
+    const s = this.state.get(dir);
+    if (s && (s.outcome === 'running' || this.now() - s.at < RENEW_RETRY)) return s.outcome;
+    this.state.set(dir, { outcome: 'running', at: this.now() });
+    this.chain = this.chain.then(() => this.run(dir)).catch(() => 'failed').then((outcome) => {
+      this.state.set(dir, { outcome, at: this.now() });
+      this.onDone(dir, outcome);
+    });
+    return 'running';
+  }
+  idle() { return this.chain; }
+}
+const renewals = new Renewals({ onDone: (dir) => { const c = claudeCaches.get(dir); if (c) c.at = 0; } }); // ask for fresh numbers on the next tick
 
 /** How long to wait before asking Anthropic again: much longer when it just said it is getting too many requests. */
 export const usageDelay = (status) => (status === 429 ? 15 * 60e3 : 3 * 60e3);
 
-/** What a failed usage check leaves: the last numbers stay (no longer "live"); only a refused login counts as signed out. */
+/** What a failed usage check leaves: the last numbers stay (no longer "live"). A 401 goes to the renewal instead. */
 export function claudeFailure(status, last, message = '') {
-  if (status === 401) return { signedOut: true, error: 'login expired — opens again next time Claude Code runs', asOf: Date.now() };
   const { error, signedOut, note, ...kept } = last || {};
   return { asOf: 0, ...kept, live: false, note: status === 429 ? 'usage check is busy, trying again in a few minutes' : `usage check failed (${message || `HTTP ${status}`})` };
 }
@@ -47,7 +116,7 @@ function localAccounts() {
 async function claudeAccount({ configDir, label, service = 'claude' } = {}) {
   const dir = configDir || path.join(HOME, '.claude');
   const prof = readJson(configDir ? path.join(configDir, '.claude.json') : path.join(HOME, '.claude.json'))?.oauthAccount || {};
-  const cred = readJson(path.join(dir, '.credentials.json'))?.claudeAiOauth || {};
+  const cred = readCred(dir);
   const cached = claudeCaches.get(dir);
   let claudeCache = cached?.data || null;
   const acct = {
@@ -58,32 +127,24 @@ async function claudeAccount({ configDir, label, service = 'claude' } = {}) {
     surfaces: ['Claude Code · terminal', 'claude.ai · browser & app'],
     shared: 'Terminal, browser and app draw from the same limits.',
   };
-  if (cached && Date.now() - cached.at < cached.wait && claudeCache) return { ...acct, ...claudeCache };
+  if (!cred.accessToken) return { ...acct, signedOut: true, error: 'not signed in' };
+  if (loginExpired(cred)) return { ...acct, ...settleWindows(claudeStale(renewals.request(dir), claudeCache)) };
+  if (cached && Date.now() - cached.at < cached.wait && claudeCache) return { ...acct, ...settleWindows(claudeCache) };
   let status = 200;
   const remember = () => claudeCaches.set(dir, { at: Date.now(), wait: usageDelay(status), data: claudeCache });
-  if (!cred.accessToken) return { ...acct, signedOut: true, error: 'not signed in' };
   try {
     const r = await fetch('https://api.anthropic.com/api/oauth/usage', {
       headers: { Authorization: `Bearer ${cred.accessToken}`, 'anthropic-beta': 'oauth-2025-04-20' },
       signal: AbortSignal.timeout(10e3),
     });
-    // Claude Code refreshes its own login when it next runs; we never touch the refresh token.
     status = r.status;
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    const u = await r.json();
-    const t = (s) => (s ? Date.parse(s) : null);
-    claudeCache = {
-      session: u.five_hour ? win(u.five_hour.utilization, t(u.five_hour.resets_at)) : null,
-      weekly: u.seven_day ? win(u.seven_day.utilization, t(u.seven_day.resets_at)) : null,
-      extra: u.extra_usage?.is_enabled ? 'extra usage on' : null,
-      asOf: Date.now(),
-      live: true,
-    };
+    claudeCache = { ...claudeUsage(await r.json()), asOf: Date.now(), live: true };
   } catch (e) {
-    claudeCache = claudeFailure(status, claudeCache, e.message);
+    claudeCache = status === 401 ? claudeStale(renewals.request(dir), claudeCache) : claudeFailure(status, claudeCache, e.message);
   }
   remember();
-  return { ...acct, ...claudeCache };
+  return { ...acct, ...settleWindows(claudeCache) };
 }
 
 function newestCodexLimits() {
@@ -180,7 +241,7 @@ export function parseAgyUsage(out, now = Date.now()) {
   }
   return pools;
 }
-async function googleAccount({ label, email, env } = {}) {
+function googleAccount({ label, email, env } = {}) {
   const key = label || 'google';
   const acct = {
     service: `google:${key}`,
@@ -191,7 +252,18 @@ async function googleAccount({ label, email, env } = {}) {
     shared: 'Gemini and the Claude/GPT models in Antigravity have separate limits.',
   };
   const c = agyCaches.get(key);
-  if (c && Date.now() - c.at < AGY_EVERY) return { ...acct, ...c.data };
+  // agy can take up to 45 s, so it runs in the background and never holds up the other accounts.
+  // agy processes started together share one background service (and so one login): one at a time.
+  if (!agyBusy.has(key) && !(c && Date.now() - c.at < AGY_EVERY)) {
+    agyBusy.add(key);
+    agyChain = agyChain.then(() => checkAgy(key, env)).catch(() => {}).finally(() => agyBusy.delete(key));
+  }
+  return { ...acct, ...(c ? settleWindows(c.data) : { asOf: 0, live: false, error: 'checking…' }) };
+}
+const agyBusy = new Set();
+let agyChain = Promise.resolve();
+async function checkAgy(key, env) {
+  const c = agyCaches.get(key);
   const { err, out } = await agyUsage(env);
   let data;
   const pools = parseAgyUsage(out);
@@ -203,10 +275,9 @@ async function googleAccount({ label, email, env } = {}) {
       extra: other ? `Claude & GPT in Antigravity: session ${pct(other.session)} · weekly ${pct(other.weekly)}` : null,
       asOf: Date.now(), live: true };
   } else {
-    data = { ...(c?.data || {}), error: /sign in/i.test(out) ? 'not signed in to Antigravity' : `usage check failed${err ? ` (${String(err.message).split('\n')[0]})` : ''}`, asOf: c?.data?.asOf || 0 };
+    data = { ...(c?.data || {}), error: /sign in/i.test(out) ? 'not signed in to Antigravity' : `usage check failed${err ? ` (${String(err.message).split('\n')[0]})` : ''}`, asOf: c?.data?.asOf || 0, live: false };
   }
   agyCaches.set(key, { at: Date.now(), data });
-  return { ...acct, ...data };
 }
 
 // The Higgsfield sign-in email is personal, so it lives in the local config
@@ -218,6 +289,7 @@ function higgsfieldEmail() {
   } catch { return null; }
 }
 
+let higgsLast = null;
 async function higgsfieldAccount() {
   const acct = {
     service: 'higgsfield',
@@ -227,7 +299,10 @@ async function higgsfieldAccount() {
     shared: 'Credits are separate from ChatGPT and Claude.',
   };
   try {
-    const result = await readHiggsfield();
+    // The browser check takes up to 30 s: it runs in the background, the last result stays on show meanwhile.
+    readHiggsfield().then((r) => { higgsLast = r; }).catch(() => {});
+    await new Promise((ok) => setTimeout(ok, 50)); // a cached answer is there at once
+    const result = higgsLast || { error: 'checking…' };
     if (result.error) return { ...acct, error: result.error, asOf: result.asOf || 0 };
     return { ...acct, plan: result.plan, credits: result.credits, planCredits: result.planCredits, renewsAt: result.renewsAt, asOf: result.asOf, live: true };
   } catch (e) {
@@ -247,12 +322,8 @@ export async function collectAccounts() {
   const [claude, higgsfield, ...more] = await Promise.all([
     claudeAccount(), higgsfieldAccount(),
     ...extraLogins(local.claude).map((a, i) => claudeAccount({ configDir: a.configDir, label: a.label || `Claude · ${i + 2}`, service: `claude:${a.label || i + 2}` })),
-    // agy processes started together share one background service (and so one login): query accounts one at a time
-    local.google.reduce((p, a) => p.then(async (acc) => [...acc, await googleAccount(a)]), Promise.resolve([])),
   ]);
   let codex;
   try { codex = codexAccount(); } catch (e) { codex = { service: 'chatgpt', name: 'ChatGPT', error: e.message }; }
-  const google = more.pop() || [];
-  const extraClaude = more.filter((a) => a.service.startsWith('claude:'));
-  return [claude, ...extraClaude, ...google, codex, higgsfield];
+  return [claude, ...more, ...local.google.map(googleAccount), codex, higgsfield];
 }

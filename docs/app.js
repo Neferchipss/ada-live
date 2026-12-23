@@ -2,11 +2,11 @@
 // The only thing it can send is an Ada chat message, sealed with the same key; the laptop
 // drops anything else, and Ada's workers run in safe mode.
 
-import { pendingApprovals, openApprovals, soonestExpiry, resolvedGroups, outcomeLabel, countdown, newApprovals, approvalMessage, needsPinRetry, noteKey, RETRY_TAG, selectable, pruneSelection, selectAll, selectOps, toggleSelection, selectionView, batchEntries, batchMessage } from './approvals.mjs?v=sv-12';
-import { PROJECT_LIMIT, todayStats, needsAttention, attentionView, waitingApprovals, nowGroups, byProject, projectOf, timelineRows, taskTitle, parseDismissed, addDismissed, removeDismissed } from './activity-model.mjs?v=sv-12';
-import { ctxView, ctxNeedsFresh } from './context.mjs?v=sv-12';
-import { buildSessionMap, activeCount, RECENT_ID, ribbonSessions } from './session-map.mjs?v=sv-12';
-import { launchCommand, sessionRows, trustNote, openNote, resumeOpenNote, launchJobFor, launchRefusal, launchSummary } from './launch.mjs?v=sv-12';
+import { pendingApprovals, openApprovals, soonestExpiry, resolvedGroups, outcomeLabel, countdown, newApprovals, approvalMessage, needsPinRetry, noteKey, RETRY_TAG, selectable, pruneSelection, selectAll, selectOps, toggleSelection, selectionView, batchEntries, batchMessage } from './approvals.mjs?v=sv-13';
+import { PROJECT_LIMIT, todayStats, needsAttention, attentionView, waitingApprovals, nowGroups, byProject, projectOf, timelineRows, taskTitle, parseDismissed, addDismissed, removeDismissed } from './activity-model.mjs?v=sv-13';
+import { ctxView, ctxNeedsFresh } from './context.mjs?v=sv-13';
+import { buildSessionMap, activeCount, RECENT_ID, ribbonSessions } from './session-map.mjs?v=sv-13';
+import { launchCommand, sessionRows, trustNote, openNote, resumeOpenNote, launchJobFor, launchRefusal, launchSummary } from './launch.mjs?v=sv-13';
 
 const $ = (s) => document.querySelector(s);
 const STORE_KEY = 'ada-live-key';
@@ -379,10 +379,12 @@ const launcherOf = (name) => (/·\s*(\d+)/.exec(name || '')?.[1] ? `claude${/·\
 function miniMeter(label, w) {
   if (!w) return `<div class="mm none"><div class="mm-top"><span class="mm-l">${label}</span><span class="mm-p">–</span></div><div class="bar"><i style="width:0"></i></div><div class="mm-r"></div></div>`;
   const lvl = w.pct >= 100 ? 'lim' : w.pct >= 90 ? 'crit' : w.pct >= 70 ? 'hot' : '';
-  const when = w.reset ? 'just reset' : w.resetsAt ? `resets ${esc(clockAt(w.resetsAt))}` : '';
+  const when = w.reset ? 'has reset' : w.resetsAt ? `resets ${esc(clockAt(w.resetsAt))}` : '';
   return `<div class="mm ${lvl}"><div class="mm-top"><span class="mm-l">${label}</span><span class="mm-p">${w.pct}<small>%</small></span></div>
     <div class="bar"><i style="width:${Math.min(100, w.pct)}%"></i></div><div class="mm-r">${when}</div></div>`;
 }
+// Max 20x has no 5-hour window at all: say so instead of an empty meter that looks unread.
+const noWindow = (label) => `<div class="mm nolimit"><div class="mm-top"><span class="mm-l">${label}</span></div><div class="mm-r">no limit on this plan</div></div>`;
 function claudeRowState(a) {
   if (a.signedOut || !a.email) return 'off';
   if (!a.session && !a.weekly) return 'wait';
@@ -405,7 +407,7 @@ function claudePanel(list) {
           </div>
           ${st[i] === 'off' ? `<div class="cr-err">${esc(a.error || 'not signed in')}<span>run <code>${esc(launcherOf(a.name))}</code> then <code>/login</code></span></div>`
             : st[i] === 'wait' ? `<div class="cr-err">${esc(a.note || 'usage not read yet')}</div>`
-            : `${miniMeter('5-hour', a.session)}${miniMeter('Weekly', a.weekly)}${a.note && a.asOf ? `<div class="cr-note">${esc(a.note)} · numbers from ${esc(clockAt(a.asOf))}</div>` : ''}`}
+            : `${a.noSession ? noWindow('5-hour') : miniMeter('5-hour', a.session)}${miniMeter('Weekly', a.weekly)}${a.note && a.asOf ? `<div class="cr-note">${esc(a.note)} · numbers from ${esc(clockAt(a.asOf))}</div>` : ''}`}
         </div>`).join('')}</div>
       <p class="a-note">Each account's terminal, browser and app share its limits. <code>claude</code> is the default login; <code>claudeN</code> uses <code>~/.claude-acctN</code>.</p>
     </article>`;

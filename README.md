@@ -16,6 +16,8 @@ Run locally:
     cd docs && python -m http.server 8787 --bind 127.0.0.1
 
 Claude logins are found by themselves: `~/.claude` and every `~/.claude-acctN` (accounts, sessions, open terminals).
+A login nobody used today has an expired token; the collector has Claude Code renew it (`claude -p /usage`, no model call,
+one login at a time, in the background). Only a refused renewal shows as signed out. Max 20x has no 5-hour window.
 The 80 newest sessions plus any open terminal are listed; a log is parsed again only when its file changed.
 A folder holding four or more linked worktrees (an agent swarm) counts as one project.
 

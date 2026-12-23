@@ -27,7 +27,7 @@ async function unlockWith(snap, { typed = 'test-pass', sealedWith = 'test-pass',
       loginError: d.els.get('login-error').textContent,
       btn: d.els.get('unlock').textContent,
       errors: bar.hidden ? [] : bar.children.map((c) => c.textContent),
-      html: Object.fromEntries(['chat-ctx', 'work-strip', 'act-attn', 'act-hist-list', 'act-tiles', 'act-now', 'act-projects', 'work', 'chat-log'].map((id) => [id, d.els.get(id).innerHTML])),
+      html: Object.fromEntries(['chat-ctx', 'accts', 'work-strip', 'act-attn', 'act-hist-list', 'act-tiles', 'act-now', 'act-projects', 'work', 'chat-log'].map((id) => [id, d.els.get(id).innerHTML])),
       hidden: { ctx: d.els.get('chat-ctx').hidden, toast: d.els.get('toast').hidden, hist: d.els.get('act-hist').hidden, histSum: d.els.get('act-hist-sum').textContent },
       extra: after ? await after(d) : undefined,
     };
@@ -111,6 +111,16 @@ test('a section that throws is reported, the app still opens, errors are de-dupl
   assert.equal(r.btn, 'Unlock');
   assert.ok(r.errors.some((e) => /^Section \w+ failed: /.test(e)), `expected a visible section error, got ${JSON.stringify(r.errors)}`);
   assert.equal(new Set(r.errors).size, r.errors.length);
+});
+
+test('a Claude login on a plan without a 5-hour window says so instead of showing an empty meter', async () => {
+  const s = realistic();
+  s.accounts = [{ service: 'claude:Claude · 5', name: 'Claude · 5', email: 'e@x.y', plan: 'max', session: null, noSession: true, weekly: { pct: 19, resetsAt: Date.now() + 86400e3 }, asOf: Date.now(), live: true }];
+  const r = await unlockWith(s);
+  assertUnlocked(r);
+  const html = r.html.accts;
+  assert.match(html, /no limit on this plan/);
+  assert.match(html, /19<small>/);
 });
 
 test('wrong password says so and stays on the login form', async () => {

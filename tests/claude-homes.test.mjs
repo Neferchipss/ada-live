@@ -87,7 +87,6 @@ test('a busy usage check is not a sign-out: the last numbers stay and it waits l
   assert.equal(kept.signedOut, undefined);
   assert.equal(kept.live, false);
   assert.match(claudeFailure(429, null).note, /busy/i);
-  assert.equal(claudeFailure(401, null).signedOut, true);
   assert.ok(usageDelay(429) > usageDelay(200));
 });
 
