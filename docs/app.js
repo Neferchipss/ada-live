@@ -2,10 +2,10 @@
 // It can send five things, each sealed with the same key: read a chat, answer a swarm's note, pause or resume a swarm,
 // star a folder,
 // and start an orchestrator (which also needs the PIN). The laptop refuses everything else.
-import * as M from './model.mjs?v=sm-3';
-import * as D from './draw.mjs?v=sm-3';
-import { approvalMessage, noteKey } from './approvals.mjs?v=sm-3';
-import { launchJobFor, launchRefusal } from './launch.mjs?v=sm-3';
+import * as M from './model.mjs?v=sm-4';
+import * as D from './draw.mjs?v=sm-4';
+import { approvalMessage, noteKey } from './approvals.mjs?v=sm-4';
+import { launchJobFor, launchRefusal } from './launch.mjs?v=sm-4';
 
 const { esc, icon, mins } = D;
 const $ = (s) => document.querySelector(s);
@@ -468,7 +468,15 @@ async function pin(path, on) {
 }
 
 /* ---- laptop ---- */
-let tempPoints = null;
+let tempPoints = null, appsBy = 'ram';
+const COLS = [['ram', 'Memory'], ['cpu', 'Processor'], ['gpu', 'Graphics'], ['io', 'Disk']];
+function drawApps(st) {
+  const rows = M.programs(st, appsBy, S.now), on = (k) => (k === appsBy ? ' class="on"' : '');
+  put($('#apps'), M.spikes(st, S.now).map((x) => `<p class="warnl">${esc(x.text)}</p>`).join('')
+    + (!st?.apps ? '<p class="muted note">No list of programs yet.</p>' : !rows.length ? '<p class="muted note">Nothing is using it right now.</p>'
+      : `<table class="tm"><thead><tr><th>Program</th>${COLS.map(([k, n]) => `<th${on(k)}>${n}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr><td><b>${esc(r.name)}</b>${r.count > 1 ? `<small>${r.count} processes</small>` : ''}<div class="meter"><i style="width:${Math.max(0, Math.min(100, r.share))}%"></i></div></td>${COLS.map(([k]) => `<td${on(k)}>${esc(r[k])}${k === 'gpu' && r.vram ? `<small>${esc(r.vram)}</small>` : ''}</td>`).join('')}</tr>`).join('')}</tbody></table>`
+        + `<p class="fine">${{ ram: 'The bar is the share of all memory.', cpu: 'The bar is the share of the whole processor.', gpu: 'The small number is graphics memory.', io: 'Everything a program reads and writes, which can include the network.' }[appsBy]}</p>`));
+}
 function drawLaptop() {
   const st = data.stats, n = st?.now, box = $('#temp');
   text($('#lap-say'), M.laptopLine(st));
@@ -480,6 +488,7 @@ function drawLaptop() {
     n.ramTotalGB ? cell('bot', `${n.ramUsedGB} GB`, `Memory used of ${n.ramTotalGB} GB`, (n.ramUsedGB / n.ramTotalGB) * 100).replace('#i-bot', '#i-cube') : '',
     n.disk ? cell('disk', `${n.disk.freeGB} GB`, `Free of ${n.disk.totalGB} GB on the disk`, (1 - n.disk.freeGB / n.disk.totalGB) * 100, n.disk.freeGB < 25) : '',
   ].join(''));
+  drawApps(st);
   // An hour of minutes once there is enough of it; until then the last ten minutes.
   const hour = st?.hour?.temp || [], short = st?.history?.gpuTemp || st?.history?.temp || [], use = hour.length >= 12 ? hour : short.filter((_, i) => i % 5 === 0), step = hour.length >= 12 ? 60e3 : 15e3;
   const span = (use.length - 1) * step, line = D.tempLine(use, width(box) || 340, span > 55 * 60e3 ? '1 hour ago' : `${Math.max(1, Math.round(span / 60e3))} min ago`);
@@ -750,6 +759,7 @@ async function boot() {
   $('#q').addEventListener('input', () => { openFolders.clear(); render(); });
   chooseIn($('#tf'), (f) => { timeFilter = f; timeShown = 12; });
   chooseIn($('#pf'), (f) => { projFilter = f; });
+  chooseIn($('#af'), (f) => { appsBy = f; });
   document.addEventListener('pointermove', hover);
   document.addEventListener('pointerdown', hover);
   window.addEventListener('hashchange', () => { if (data) showPage(); });

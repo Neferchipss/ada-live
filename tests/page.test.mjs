@@ -68,6 +68,14 @@ test('pinned folders and projects come first, wherever they lie', () => {
   const pins = new Set(['C:\\Work\\Santosh', 'c:/work/ababil/tower', 'C:\\Work\\zeta', 'C:\\Work\\gone'].map(M.pathKey));
   assert.deepEqual(M.pinned(all, 'C:\\Work', pins).map((f) => [f.name, f.within || '', !!f.items]), [['Santosh', '', true], ['tower', 'Ababil', false], ['zeta', '', false]]);
 });
+test('programs: sorted by what was picked, and a memory spike is told in words', () => {
+  const st = { now: { ramTotalGB: 64 }, apps: { list: [{ n: 'A', c: 3, ram: 32768, cpu: 0.4, gpu: 0, vram: 0, io: 0 }, { n: 'B', c: 1, ram: 500, cpu: 20, gpu: 5, vram: 200, io: 3, peak: { t: now - 6 * 60e3, ram: 43008 } }] } };
+  assert.deepEqual(M.programs(st, 'ram', now).map((r) => [r.name, r.ram, Math.round(r.share)]), [['A', '32.0 GB', 50], ['B', '500 MB', 1]]);
+  assert.deepEqual(M.programs(st, 'cpu', now).map((r) => [r.name, r.cpu]), [['B', '20%'], ['A', 'under 1%']]);
+  assert.deepEqual(M.programs(st, 'io', now).map((r) => [r.name, r.io]), [['B', '3.0 MB/s']]);
+  assert.deepEqual(M.spikes(st, now).map((x) => x.text), ['B held 42.0 GB 6 min ago. Now 500 MB.']);
+  assert.deepEqual(M.programs(null, 'ram', now), []); assert.deepEqual(M.spikes({}, now), []);
+});
 test('timeline: one line per change, and a merged task is listed once', () => {
   const data = { swarms: [swarm({ events: [{ at: now - min, kind: 'merged', task: 1, text: 'x' }] })], journal: [{ kind: 'commit', path: 'C:\\Work\\B', project: 'B', hash: 'abcdef123', subject: 'Fix', ct: now - 2 * min }],
     gitActivity: [{ name: 'Alpha', path: 'C:\\Work\\Alpha', commits: [{ h: '1111111', s: 'Task 1 (#3)', t: now - min }] }, { name: 'B', path: 'C:\\Work\\B', commits: [{ h: 'abcdef1', s: 'Fix', t: now - 2 * min }] }] };

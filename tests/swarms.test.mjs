@@ -6,6 +6,7 @@ import path from 'node:path';
 import { readSwarms, checkAct, swarmAct, inSwarmCopy } from '../collector/lib/swarms.mjs';
 import { ChatHub } from '../collector/lib/chat.mjs';
 import { buildLaunch, ORCHESTRATOR_PROMPT } from '../collector/lib/launch.mjs';
+import { AppUse } from '../collector/lib/apps.mjs';
 import { readPins, setPin } from '../collector/lib/pins.mjs';
 import { daysOf } from '../collector/lib/gitactivity.mjs';
 
@@ -71,6 +72,20 @@ test('pins: only listed folders inside the work folder, once each, and they can 
   for (const bad of ['C:\\Work', 'C:\\', 'C:\\Windows', 'C:\\Work\\San', 'C:\\Work\\Santosh\\..\\..', '', 5, 'x'.repeat(500)]) assert.equal(pin(bad), false, String(bad));
   assert.equal(setPin({ path: 'C:\\Work\\Santosh', on: 'yes' }, o).ok, false);
   o.projects = []; assert.equal(pin('C:\\Work\\Santosh', false), true); assert.equal(readPins(o.file).length, 1);
+});
+test('programs: use is the difference between two readings, added up per program', () => {
+  const u = new AppUse(4), MB = 2 ** 20, S = 1e7, now = 1e12;
+  const read = (t, rows, extra = [], at = now) => { let r = null; for (const l of [...rows, ...extra, `E\t${t}`]) r = u.line(l + '\r', at); return r; };
+  const P = (n, pid, cpu, ram, io) => `P\t${n}\t${pid}\t${cpu}\t${ram * MB}\t${io * MB}`;
+  assert.equal(read(0, ['N\tbrave\tbrave\tBrave Browser', P('brave', 1, 0, 100, 0), P('brave', 2, 5 * S, 50, 0), P('leaky', 3, 0, 40000, 0), P('_total', 0, 9, 9, 9)], ['G\tpid_1_eng_0_engtype_3D\t0']), null);
+  const r = read(10 * S, [P('brave', 1, 10 * S, 100, 20), P('brave', 2, 15 * S, 50, 0), P('leaky', 9, 99 * S, 1000, 5)], ['G\tpid_1_eng_0_engtype_3D\t' + 5 * S, 'G\tpid_1_eng_1_engtype_Copy\t' + S, 'M\tpid_1_luid_a\t' + 300 * MB], now + 60e3);
+  const [b, l] = ['Brave Browser', 'leaky'].map((n) => r.list.find((x) => x.n === n));
+  assert.deepEqual(b, { n: 'Brave Browser', c: 2, cpu: 50, ram: 150, gpu: 50, vram: 300, io: 2 });
+  assert.equal(l.cpu, 0, 'a new process with an old name has nothing to compare with');
+  assert.deepEqual(l.peak, { t: now, ram: 40000 });
+  assert.equal(r.list.some((x) => x.n === '_total'), false);
+  assert.equal(read(20 * S, [P('brave', 1, 0, 100, 0)], [], now + 120e3).list.find((x) => x.n === 'leaky').c, 0, 'closed, but its peak is still told');
+  assert.equal(read(30 * S, [P('brave', 1, 0, 100, 0)], [], now + 2 * 3600e3).list.some((x) => x.n === 'leaky'), false);
 });
 test('commits per day: today last, older than two weeks left out', () => {
   const now = new Date(2026, 11, 23, 12).getTime(), d = 86400e3;

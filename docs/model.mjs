@@ -185,6 +185,21 @@ export function dayName(t, now) {
 }
 
 // ---------- laptop ----------
+const size = (mb) => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`);
+const pct = (x) => (!(x > 0) ? '0' : x < 1 ? 'under 1%' : `${Math.round(x)}%`);
+/** The programs using most of one thing (ram, cpu, gpu or io), biggest first, with every number as text. */
+export function programs(st, by, now, max = 8) {
+  const total = num(st?.now?.ramTotalGB) * 1024, all = list(st?.apps?.list);
+  const rows = all.filter((a) => num(a[by]) > 0).sort((a, b) => num(b[by]) - num(a[by])).slice(0, max), top = num(rows[0]?.io) || 1;
+  return rows.map((a) => ({
+    name: String(a.n), count: num(a.c), ram: size(num(a.ram)), cpu: pct(num(a.cpu)), gpu: pct(num(a.gpu)), io: num(a.io) < 0.1 ? '0' : `${num(a.io) < 10 ? num(a.io).toFixed(1) : Math.round(num(a.io))} MB/s`,
+    vram: num(a.vram) >= 1 ? size(num(a.vram)) : '',
+    share: by === 'ram' ? (total ? (100 * num(a.ram)) / total : 0) : by === 'io' ? (100 * num(a.io)) / top : num(a[by]),
+  }));
+}
+/** Programs that held far more memory at some point in the last hour than they do now. */
+export const spikes = (st, now) => list(st?.apps?.list).filter((a) => a.peak && now - num(a.peak.t) < 3600e3).sort((a, b) => b.peak.ram - a.peak.ram).slice(0, 3)
+  .map((a) => ({ name: String(a.n), text: `${a.n} held ${size(num(a.peak.ram))} ${Math.max(1, Math.round((now - num(a.peak.t)) / 60e3))} min ago. ${num(a.c) ? `Now ${size(num(a.ram))}.` : 'It is closed now.'}` }));
 export function laptopLine(st) {
   const n = st?.now;
   if (!n) return 'Waiting for the laptop.';

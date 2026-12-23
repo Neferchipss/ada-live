@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import { execFile, spawn } from 'node:child_process';
+import { Apps } from './apps.mjs';
 
 const SAMPLE_MS = 3000;
 const HISTORY = 200; // 200 x 3 s = 10 min
@@ -17,6 +18,7 @@ export class Stats {
     this.gpuName = '';
     this.lastCpu = os.cpus();
     this.#startGpu();
+    this.apps = new Apps(this.lastCpu.length);
     this.hour = [];
     this.battery = null;
     this.timer = setInterval(() => this.#sample(), SAMPLE_MS);
@@ -94,6 +96,7 @@ export class Stats {
     const h = this.history;
     return {
       now: this.current,
+      apps: this.apps.snapshot(),
       hour: { t0: this.hour[0]?.t || null, step: SLOW_MS, temp: this.hour.map((x) => x.temp) },
       history: { t0: h[0]?.t || Date.now(), step: SAMPLE_MS, cpu: h.map((x) => x.cpu), ram: h.map((x) => x.ram), gpu: h.map((x) => x.gpu), vram: h.map((x) => x.vram), temp: h.map((x) => x.temp) },
     };
