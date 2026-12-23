@@ -28,6 +28,7 @@ import { fitSnapshot } from './lib/fit.mjs';
 import { FeedPublisher } from './lib/feed.mjs';
 import { buildGitActivity, unpushedList } from './lib/gitactivity.mjs';
 import { Journal, activeMap, attribute, sessionState } from './lib/journal.mjs';
+import { readPins, setPin } from './lib/pins.mjs';
 import { readSwarms, swarmAct, inSwarmCopy } from './lib/swarms.mjs';
 import { openTerminalSessions, refreshOpenTerminals, markOpen } from './lib/terminals.mjs';
 
@@ -66,7 +67,7 @@ function withOpen(sessions) {
 // A swarm's workers have their own page; they are not chats of Nefer's.
 const claudeSessions = () => collectClaude({ keep: new Set(openTerminalSessions().map((o) => o.id)) }).filter((s) => !inSwarmCopy(s.cwd));
 // The page no longer chats, uploads or runs jobs: these are the only commands the laptop still takes from it.
-const COMMANDS = ['session-view', 'list-sessions', 'propose-launch', 'approve', 'deny', 'swarm'];
+const COMMANDS = ['session-view', 'list-sessions', 'propose-launch', 'approve', 'deny', 'swarm', 'pin'];
 function externals() {
   if (Date.now() - ext.t > 8000) ext = { t: Date.now(), sessions: withOpen([...claudeSessions(), ...collectCodex()]), tasks: collectTasks() };
   return ext;
@@ -140,6 +141,7 @@ function snapshot() {
     limits: limits.active(), // services at their usage limit: [{ service, limited, resetText, resetsAt, at }]
     chat: chatPart(),
     swarms: readSwarms(),
+    pins: readPins(),
     // Who is working where, per project folder (terminal sessions, Ada jobs, tasks), and what recently changed in the projects.
     activeMap: activeMap({ projects, workRoot: cfg.workRoot, sessions: ext.sessions, jobs: hub?.state.jobs || [], tasks, own: hub?.ownSessions() || new Set() }),
     journal: journal?.recent(50) || [],
@@ -268,7 +270,7 @@ if (once) {
     relayMedia: () => relay?.mediaOk,
     // Nefer's own terminals: the switcher, Map and conflict guard read them through here.
     // Launch picker: which Claude sessions a terminal has open right now (pid files), whatever their age.
-    services: { only: COMMANDS, swarmAct: (cmd) => swarmAct(cmd), external: externals, openTerminals: () => openTerminalSessions() },
+    services: { only: COMMANDS, swarmAct: (cmd) => swarmAct(cmd), setPin: async (cmd) => setPin(cmd, { projects: work.list(), root: cfg.workRoot }), external: externals, openTerminals: () => openTerminalSessions() },
   });
   if (cfg.relayUrl && cfg.relayKey) {
     relay = new RelayClient(cfg.relayUrl, cfg.relayKey, (n) => { if (n > 0 && !streaming) streamLoop(); }, onCommand);

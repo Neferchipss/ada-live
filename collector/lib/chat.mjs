@@ -115,6 +115,7 @@ export class ChatHub {
     // The simplified page only looks, answers swarm notes and starts sessions. With `only`, every other command is refused.
     this.only = services.only ? new Set(services.only) : null;
     this.swarmAct = services.swarmAct || null;
+    this.setPin = services.setPin || null;
     this.lsTimes = [];                                      // list-sessions answer times (last minute)
     this.ffmpegOk = undefined;
     try { this.policy.operations(); } catch { /* invalid ops config is reported when proposed */ }
@@ -203,14 +204,15 @@ export class ChatHub {
     if (cmd.type === 'reset') return this.#reset();
     if (cmd.type === 'media-get') return this.#mediaGet(cmd);
     if (cmd.type === 'propose-launch') return this.#proposeLaunch(cmd);
-    if (cmd.type === 'swarm') return this.#swarm(cmd);
+    if (cmd.type === 'swarm') return this.#answer(this.swarmAct, cmd);
+    if (cmd.type === 'pin') return this.#answer(this.setPin, cmd);
     return 'unknown type';
   }
 
-  // An answer to a swarm's orchestrator, or pause/resume. The result goes back to the page that asked.
-  #swarm(cmd) {
-    if (!this.swarmAct) return 'unknown type';
-    this.swarmAct(cmd).catch((e) => ({ ok: false, err: clip(e.message, 120) })).then((r) => { this.#svSend(cmd.id, r); this.onChange(); });
+  // Swarm notes, pause/resume, pins. The result goes back to the page that asked.
+  #answer(service, cmd) {
+    if (!service) return 'unknown type';
+    service(cmd).catch((e) => ({ ok: false, err: clip(e.message, 120) })).then((r) => { this.#svSend(cmd.id, r); this.onChange(); });
     return null;
   }
 

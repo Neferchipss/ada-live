@@ -84,3 +84,4 @@ body.locked{overflow:hidden}
 .swarm>.note{border-bottom:0}
 .row>span.turn{grid-column:3;grid-row:1/3;color:var(--muted)}.turn .i{width:16px;height:16px;display:block;transition:transform .15s}.folder[aria-expanded=true] .turn .i{transform:rotate(90deg)}.inside{margin-left:19px;padding-left:18px;border-left:2px solid var(--line)}
 .mini:empty{display:none}
+.line{display:grid;grid-template-columns:minmax(0,1fr) 44px;border-bottom:1px solid var(--line)}.line .row{border-bottom:0}.line:has([aria-expanded=true]){border-bottom-color:transparent}.star{background:none;border:0;color:#6e6674;display:grid;place-items:center;min-height:44px;margin-right:-10px}.star:hover{color:var(--text)}.star.on{color:var(--text)}.star.on .i{fill:currentColor}.part{margin:26px 0 4px}

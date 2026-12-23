@@ -6,6 +6,7 @@ import path from 'node:path';
 import { readSwarms, checkAct, swarmAct, inSwarmCopy } from '../collector/lib/swarms.mjs';
 import { ChatHub } from '../collector/lib/chat.mjs';
 import { buildLaunch, ORCHESTRATOR_PROMPT } from '../collector/lib/launch.mjs';
+import { readPins, setPin } from '../collector/lib/pins.mjs';
 import { daysOf } from '../collector/lib/gitactivity.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'ada-sw-'));
@@ -60,6 +61,16 @@ test('starting an orchestrator adds one fixed message, and only to a new session
   assert.equal(b.command, `claude "${ORCHESTRATOR_PROMPT}" --remote-control "x"`);
   assert.doesNotMatch(buildLaunch({ folder: 'C:\\Work\\x', session: '11111111-1111-1111-1111-111111111111', orchestrator: true }).command, /orchestrator/);
   assert.equal(buildLaunch({ folder: 'C:\\Work\\x' }).command, 'claude');
+});
+test('pins: only listed folders inside the work folder, once each, and they can always be taken off', () => {
+  const root = 'C:\\Work', projects = [{ path: 'C:\\Work\\Santosh\\bank' }], o = { root, projects, file: path.join(tmp(), 'pins.json') };
+  const pin = (p, on = true) => setPin({ path: p, on }, o).ok;
+  assert.deepEqual(readPins(o.file), []);
+  assert.equal(pin('C:\\Work\\Santosh'), true); assert.equal(pin('c:/work/santosh'), true); assert.equal(pin('C:\\Work\\Santosh\\bank'), true);
+  assert.equal(readPins(o.file).length, 2);
+  for (const bad of ['C:\\Work', 'C:\\', 'C:\\Windows', 'C:\\Work\\San', 'C:\\Work\\Santosh\\..\\..', '', 5, 'x'.repeat(500)]) assert.equal(pin(bad), false, String(bad));
+  assert.equal(setPin({ path: 'C:\\Work\\Santosh', on: 'yes' }, o).ok, false);
+  o.projects = []; assert.equal(pin('C:\\Work\\Santosh', false), true); assert.equal(readPins(o.file).length, 1);
 });
 test('commits per day: today last, older than two weeks left out', () => {
   const now = new Date(2026, 11, 23, 12).getTime(), d = 86400e3;

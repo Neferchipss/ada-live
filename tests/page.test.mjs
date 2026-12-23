@@ -62,6 +62,12 @@ test('projects lie in their folders, A to Z, whatever the filter', () => {
   assert.deepEqual(shape(M.filterProjects(all, { filter: 'unsaved' }, now)), [['Santosh', 1, 1, ['bank 2']]]);
   assert.deepEqual(M.folders([], all, undefined), []);
 });
+test('pinned folders and projects come first, wherever they lie', () => {
+  const P = (path) => ({ name: path.split('\\').pop(), path: `C:\\Work\\${path}`, lastActivity: 1 });
+  const all = M.projects({ projects: [P('zeta'), P('Santosh\\bank'), P('Ababil\\tower')] }, [], now);
+  const pins = new Set(['C:\\Work\\Santosh', 'c:/work/ababil/tower', 'C:\\Work\\zeta', 'C:\\Work\\gone'].map(M.pathKey));
+  assert.deepEqual(M.pinned(all, 'C:\\Work', pins).map((f) => [f.name, f.within || '', !!f.items]), [['Santosh', '', true], ['tower', 'Ababil', false], ['zeta', '', false]]);
+});
 test('timeline: one line per change, and a merged task is listed once', () => {
   const data = { swarms: [swarm({ events: [{ at: now - min, kind: 'merged', task: 1, text: 'x' }] })], journal: [{ kind: 'commit', path: 'C:\\Work\\B', project: 'B', hash: 'abcdef123', subject: 'Fix', ct: now - 2 * min }],
     gitActivity: [{ name: 'Alpha', path: 'C:\\Work\\Alpha', commits: [{ h: '1111111', s: 'Task 1 (#3)', t: now - min }] }, { name: 'B', path: 'C:\\Work\\B', commits: [{ h: 'abcdef1', s: 'Fix', t: now - 2 * min }] }] };

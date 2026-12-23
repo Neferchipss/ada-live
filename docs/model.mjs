@@ -127,6 +127,7 @@ export function filterProjects(all, { filter = 'active', q = '' } = {}, now) {
 }
 
 const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+export const pathKey = norm;
 /** The listed projects the way they lie on the disk: one row per folder in the work folder, A to Z, projects inside.
  *  `all` decides what is a folder, so filtering never changes the shape. */
 export function folders(listed, all, root) {
@@ -136,7 +137,7 @@ export function folders(listed, all, root) {
   for (const p of listed) {
     const x = parts(p), key = x[0].toLowerCase();
     if (!holds.has(key)) { out.set(`p${norm(p.path)}`, { name: p.name, project: p }); continue; }
-    if (!out.has(key)) out.set(key, { key, name: x[0], items: [] });
+    if (!out.has(key)) out.set(key, { key, name: x[0], path: norm(root) + `\\${key}`, items: [] });
     // Files lying directly in a folder that holds projects are listed as such, not as a second folder of the same name.
     out.get(key).items.push(x.length === 1 ? { ...p, name: p.isRepo ? p.name : 'Loose files', own: true } : { ...p, name: x.slice(1).join(' / ') });
   }
@@ -146,6 +147,16 @@ export function folders(listed, all, root) {
     Object.assign(f, { count: f.items.filter((p) => !p.own || p.isRepo).length, live: f.items.some((p) => p.live), unsaved: f.items.filter((p) => p.unsaved).length, at: Math.max(...f.items.map((p) => p.at)) });
   }
   return rows;
+}
+
+/** The pinned folders and projects, A to Z. `pins` holds path keys; one that is no longer on the disk is left out. */
+export function pinned(all, root, pins) {
+  const rows = folders(all, all, root), out = [];
+  for (const f of rows) {
+    if (pins.has(f.items ? f.path : norm(f.project.path))) out.push(f);
+    for (const p of f.items || []) if (!p.own && pins.has(norm(p.path))) out.push({ name: p.name, project: p, within: f.name });
+  }
+  return out.sort(byName);
 }
 
 // ---------- timeline ----------

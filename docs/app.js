@@ -1,10 +1,11 @@
 // The Ada dashboard. Fetches the sealed feed, opens it in the browser with the password, and draws it.
-// It can send four things, each sealed with the same key: read a chat, answer a swarm's note, pause or resume a swarm,
+// It can send five things, each sealed with the same key: read a chat, answer a swarm's note, pause or resume a swarm,
+// star a folder,
 // and start an orchestrator (which also needs the PIN). The laptop refuses everything else.
-import * as M from './model.mjs?v=sm-2';
-import * as D from './draw.mjs?v=sm-2';
-import { approvalMessage, noteKey } from './approvals.mjs?v=sm-2';
-import { launchJobFor, launchRefusal } from './launch.mjs?v=sm-2';
+import * as M from './model.mjs?v=sm-3';
+import * as D from './draw.mjs?v=sm-3';
+import { approvalMessage, noteKey } from './approvals.mjs?v=sm-3';
+import { launchJobFor, launchRefusal } from './launch.mjs?v=sm-3';
 
 const { esc, icon, mins } = D;
 const $ = (s) => document.querySelector(s);
@@ -434,18 +435,36 @@ function detail(p) {
   if (links.length) rows.push(`<div>${icon('link')}<span>${links.map(([u, n]) => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${n}</a>`).join(', ')}</span></div>`);
   return rows.join('') || '<p class="muted">Nothing more to show.</p>';
 }
-function projectRow(p) {
-  const on = openRows.has(p.path);
-  return `<button type="button" class="row" data-p="${esc(p.path)}" aria-expanded="${on}"><span class="tile${p.live ? ' r' : ''}">${icon(D.projectIcon(p.name).replace('folder', 'cube'))}</span><b>${esc(p.name)}</b><span class="${p.live ? 'live' : p.unsaved ? 'warn' : 'muted'}">${esc(p.status || (p.at ? ago(p.at) : 'No changes seen'))}</span><span class="mini">${p.activity?.days?.some(Boolean) ? D.miniBars(p.activity.days) : ''}</span></button>${on ? `<div class="det">${detail(p)}</div>` : ''}`;
+const pinTries = new Map(); // path key -> { on, t }: shown at once, until the laptop's own list says the same
+let pinSaid = '';
+function pinsNow() {
+  const has = new Set((data.pins || []).map(M.pathKey));
+  for (const [k, v] of pinTries) { if (has.has(k) === v.on || S.now - v.t > 60e3) pinTries.delete(k); else v.on ? has.add(k) : has.delete(k); }
+  return has;
 }
-function folderRow(f, unfold) {
-  const on = openFolders.get(f.key) ?? unfold, line = [f.count ? M.plural(f.count, 'project') : 'Loose files', f.live ? 'being worked on' : '', f.unsaved ? `${f.unsaved} not uploaded` : ''].filter(Boolean).join(', ');
-  return `<button type="button" class="row folder" data-folder="${esc(f.key)}" aria-expanded="${on}"><span class="tile${f.live ? ' r' : ''}">${icon('folder')}</span><b>${esc(f.name)}</b><span class="${f.live ? 'live' : f.unsaved ? 'warn' : 'muted'}">${esc(line)}</span><span class="turn">${icon('next')}</span></button>${on ? `<div class="inside">${f.items.map(projectRow).join('')}</div>` : ''}`;
+// `at` tells the pinned copy of a row from the one in its folder, so opening one leaves the other alone.
+const star = (path, name, pins, at) => { const on = pins.has(M.pathKey(path)); return `<button type="button" class="star${on ? ' on' : ''}" data-key="${esc(`${at}*${path}`)}" data-star="${esc(path)}" aria-pressed="${on}" aria-label="Pin ${esc(name)} to the top">${icon('star')}</button>`; };
+function projectRow(p, pins, at = '', within = '') {
+  const k = at + p.path, on = openRows.has(k), line = [within, p.status || (p.at ? ago(p.at) : 'No changes seen')].filter(Boolean).join(', ');
+  return `<div class="line"><button type="button" class="row" data-p="${esc(k)}" aria-expanded="${on}"><span class="tile${p.live ? ' r' : ''}">${icon(D.projectIcon(p.name).replace('folder', 'cube'))}</span><b>${esc(p.name)}</b><span class="${p.live ? 'live' : p.unsaved ? 'warn' : 'muted'}">${esc(line)}</span><span class="mini">${p.activity?.days?.some(Boolean) ? D.miniBars(p.activity.days) : ''}</span></button>${p.own ? '' : star(p.path, p.name, pins, at)}</div>${on ? `<div class="det">${detail(p)}</div>` : ''}`;
+}
+function folderRow(f, unfold, pins, at = '') {
+  const k = at + f.key, on = openFolders.get(k) ?? unfold, line = [f.count ? M.plural(f.count, 'project') : 'Loose files', f.live ? 'being worked on' : '', f.unsaved ? `${f.unsaved} not uploaded` : ''].filter(Boolean).join(', ');
+  return `<div class="line"><button type="button" class="row folder" data-folder="${esc(k)}" aria-expanded="${on}"><span class="tile${f.live ? ' r' : ''}">${icon('folder')}</span><b>${esc(f.name)}</b><span class="${f.live ? 'live' : f.unsaved ? 'warn' : 'muted'}">${esc(line)}</span><span class="turn">${icon('next')}</span></button>${star(f.path, f.name, pins, at)}</div>${on ? `<div class="inside">${f.items.map((p) => projectRow(p, pins, at)).join('')}</div>` : ''}`;
 }
 function drawProjects() {
-  const q = $('#q').value, all = M.projects(data, S.sw, S.now), rows = M.folders(M.filterProjects(all, { filter: projFilter, q }, S.now), all, data.workRoot);
-  put($('#plist'), rows.map((f) => (f.items ? folderRow(f, !!q.trim()) : projectRow(f.project))).join('')
-    + (rows.length ? '<p class="fine">Bars show saved changes over the last 14 days.</p>' : `<p class="muted note">${q.trim() ? 'No project or folder has that in its name.' : projFilter === 'unsaved' ? 'Everything is uploaded.' : 'No projects here.'}</p>`));
+  const q = $('#q').value.trim(), pins = pinsNow(), all = M.projects(data, S.sw, S.now), rows = M.folders(M.filterProjects(all, { filter: projFilter, q }, S.now), all, data.workRoot);
+  const top = q || projFilter !== 'all' ? [] : M.pinned(all, data.workRoot, pins);
+  const draw = (at) => (f) => (f.items ? folderRow(f, !!q, pins, at) : projectRow(f.project, pins, at, f.within));
+  put($('#plist'), (pinSaid ? `<p class="warnl" role="status">${esc(pinSaid)}</p>` : '')
+    + (top.length ? `<h2 class="part">Pinned</h2>${top.map(draw('pin:')).join('')}<h2 class="part">All folders</h2>` : '') + rows.map(draw('')).join('')
+    + (rows.length ? '<p class="fine">Tap a star to keep a folder or project on top. Bars show saved changes over the last 14 days.</p>' : `<p class="muted note">${q ? 'No project or folder has that in its name.' : projFilter === 'unsaved' ? 'Everything is uploaded.' : 'No projects here.'}</p>`));
+}
+async function pin(path, on) {
+  const k = M.pathKey(path), mine = { on, t: Date.now() };
+  pinTries.set(k, mine); pinSaid = ''; render();
+  try { const r = await ask({ type: 'pin', path, on }); if (!r?.ok) throw new Error(r?.err || 'the laptop refused it'); }
+  catch (e) { if (pinTries.get(k) === mine) pinTries.delete(k); pinSaid = `The star was not saved. ${e.message}`; render(); }
 }
 
 /* ---- laptop ---- */
@@ -644,6 +663,7 @@ function onTap(e) {
     if (!t) { b.closest('.reply').querySelector('textarea').focus(); return; }
     act(x.key, { swarm: x.swarm, action: 'reply', note: x.note, text: t }, () => { drafts.delete(x.key); replying = ''; gone.set(x.key, Date.now()); });
   } else if ((b = hit('pause'))) act(`p${b.dataset.pause}`, { swarm: b.dataset.pause, action: b.dataset.to });
+  else if ((b = hit('star'))) pin(b.dataset.star, b.getAttribute('aria-pressed') !== 'true');
   else if ((b = hit('p'))) { const k = b.dataset.p; openRows.has(k) ? openRows.delete(k) : openRows.add(k); render(); }
   else if (hit('later')) { timeShown += 24; render(); }
   else if ((b = hit('folder'))) { openFolders.set(b.dataset.folder, b.getAttribute('aria-expanded') !== 'true'); render(); }
@@ -663,7 +683,8 @@ function lock(msg = '') {
   keyCache = { salt: null, key: null };
   data = null; S = { sw: [], ch: [], you: [], now: 0 };
   lastEtag = '';
-  for (const m of [gone, drafts, said, openRows, openFolders, open]) m.clear();
+  for (const m of [gone, drafts, said, openRows, openFolders, pinTries, open]) m.clear();
+  pinSaid = '';
   // Nothing that was readable stays in the page.
   for (const id of ['#notes', '#sw', '#mych', '#lim', '#pick', '#swarm-main', '#swarm-side', '#cmap', '#tl', '#plist', '#stats', '#temp', '#accts', '#read-log', '#start-project', '#err-bar']) { const el = $(id); el.drawn = null; el.innerHTML = ''; }
   for (const id of ['#say', '#swarm-say', '#act-say', '#lap-say', '#read-title', '#read-sub', '#stale']) $(id).textContent = '';

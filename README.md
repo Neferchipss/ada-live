@@ -26,10 +26,11 @@ A folder holding four or more linked worktrees (an agent swarm) counts as one pr
 Five pages: Home, Swarm, Activity, Projects, Laptop. Every project with an `ada-swarm` gets its own page at `#/swarm/<project>`,
 linked from its row in Projects. `collector/lib/swarms.mjs` reads the status file each swarm writes, blocks of its own included.
 
-The page can send six commands, each sealed with the password's key and accepted once, within a short time:
+The page can send seven commands, each sealed with the password's key and accepted once, within a short time:
 
 - `session-view`, `list-sessions`: read a chat. There is no way to write into one.
 - `swarm`: pause, resume, mark an orchestrator's note as seen, or answer it. Runs `ada-swarm act` in that project's folder.
+- `pin`: star a folder or project so it sits on top of Projects. Kept in `~/.ada-viewer/pins.json`.
 - `propose-launch`, `approve`, `deny`: open an orchestrator on the laptop. Needs the approval PIN.
 
 The laptop refuses everything else (`COMMANDS` in `collect.mjs`), including the old chat, uploads and jobs. Their code is still
