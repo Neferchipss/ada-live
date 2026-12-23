@@ -25,6 +25,9 @@ test('swarms: running first, a silent one is not running, old and broken ones ar
   assert.equal('at' in l[0], false);
   assert.deepEqual(readSwarms({ home: path.join(h, 'nothing') }), []);
 });
+test('a new swarm shows up before anything has happened in it', () => {
+  assert.equal(readSwarms({ home: home(view('new', { running: false, events: [], posts: [] })) }).length, 1);
+});
 test('a worker folder is recognised, a normal one is not', () => {
   assert.equal(inSwarmCopy('C:\\U\\.ada-swarm\\projects\\x\\copies\\t1', 'C:\\U\\.ada-swarm'), true);
   assert.equal(inSwarmCopy('C:\\Work\\Personal\\ada-swarm', 'C:\\U\\.ada-swarm'), false);

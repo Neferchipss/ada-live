@@ -27,9 +27,9 @@ export function readSwarms({ home = SWARM_HOME, now = Date.now() } = {}) {
       if (fs.statSync(file).size > MAX_BYTES) continue;
       const v = JSON.parse(fs.readFileSync(file, 'utf8'));
       if (v?.v !== 1 || v.id !== d.name || !Array.isArray(v.tasks) || !Number.isFinite(v.at)) continue;
-      const last = Math.max(0, ...(v.events || []).map((e) => e.at || 0));
+      const last = Math.max(0, ...[v.events, v.posts, v.blocks].flatMap((l) => (l || []).map((e) => e.at || 0))) || v.at; // brand new: when it was written
       const running = v.running === true && now - v.at < FRESH_MS;
-      if (!running && now - Math.max(last, 0) > KEEP_MS) continue;
+      if (!running && now - last > KEEP_MS) continue;
       const { at, ...rest } = v; // `at` moves every 2 s and would make every snapshot look new
       out.push({ ...rest, running, last });
     } catch { /* being written, or not ours */ }
