@@ -7,245 +7,94 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>Ada Live</title>
+  <title>Ada</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=sv-13">
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=sm-1">
 </head>
 <body>
-  <!-- Locked: nothing below is readable until the password decrypts the feed. -->
-  <main id="login" class="login">
-    <div class="login-card">
-      <div class="mark" aria-hidden="true">
-        <svg viewBox="0 0 64 64"><path d="M32 6 58 56H6Z" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="32" cy="40" r="5" fill="currentColor"/></svg>
-      </div>
-      <h1>ADA<span>live</span></h1>
-      <p class="muted">Nefer's laptop, from anywhere.</p>
-      <form id="login-form" autocomplete="on" onsubmit="return false">
-        <input id="username" name="username" value="nefer" autocomplete="username" hidden>
-        <input id="password" type="password" placeholder="Password" autocomplete="current-password" required>
-        <label class="check"><input id="remember" type="checkbox"> Remember on this device</label>
-        <button id="unlock" type="submit">Unlock</button>
-        <p id="login-error" class="error" role="alert"></p>
-      </form>
-      <p class="fine">Decrypted on this device. Jobs use safe mode by default; expanded access needs a separate approval PIN.</p>
+<svg hidden><defs><symbol id="i-next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol><symbol id="i-pulse" viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></symbol><symbol id="i-hand" viewBox="0 0 24 24"><path d="M12 7v6l4 2"/><circle cx="12" cy="12" r="9"/></symbol><symbol id="i-dots" viewBox="0 0 24 24"><path d="M5 12h.010M12 12h.010M19 12h.010" stroke-width="3"/></symbol><symbol id="i-bot" viewBox="0 0 24 24"><path d="M5 9h14v10H5zM12 9V5M9 19v2M15 19v2M2 13v3M22 13v3M9.500 13v1.500M14.500 13v1.500"/><circle cx="12" cy="4" r="1"/></symbol><symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></symbol><symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z"/></symbol><symbol id="i-laptop" viewBox="0 0 24 24"><path d="M5 5h14v10H5zM2 19h20"/></symbol><symbol id="i-build" viewBox="0 0 24 24"><path d="M14 6l4 4M12 8l4 4L7 21l-4-4zM11 5l3-2 7 7-2 3"/></symbol><symbol id="i-test" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6l-5 9a2 2 0 002 3h10a2 2 0 002-3l-5-9V3M8 15h8"/></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol><symbol id="i-merge" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.2"/><circle cx="6" cy="19" r="2.2"/><circle cx="18" cy="12" r="2.2"/><path d="M6 7.200v9.600M8 5.500c5 .5 6 2 8 5"/></symbol><symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4h13l-3 4 3 4H5"/></symbol><symbol id="i-choice" viewBox="0 0 24 24"><path d="M12 21v-7M12 14L5 7M12 14l7-7M5 12V7h5M19 12V7h-5"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol><symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4"/></symbol><symbol id="i-battery" viewBox="0 0 24 24"><path d="M2 8h17v9H2zM22 11v3M5 11v3M8.500 11v3M12 11v3"/></symbol><symbol id="i-cpu" viewBox="0 0 24 24"><path d="M6 6h12v12H6zM10 10h4v4h-4zM9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol><symbol id="i-gpu" viewBox="0 0 24 24"><path d="M2 6h20v11H2zM6 17v3M11 17v3"/><circle cx="8" cy="11.500" r="2.600"/><circle cx="16" cy="11.500" r="2.600"/></symbol><symbol id="i-disk" viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 14h16M16 17h1"/></symbol><symbol id="i-game" viewBox="0 0 24 24"><path d="M7 7h10a5 5 0 015 5c0 3-1 6-3 6-1.500 0-2.500-3-4-3H9c-1.500 0-2.500 3-4 3-2 0-3-3-3-6a5 5 0 015-5zM8 10v4M6 12h4M16 11h.010M18 13h.010"/></symbol><symbol id="i-web" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.200"/><circle cx="5" cy="18" r="2.200"/><circle cx="19" cy="18" r="2.200"/><circle cx="12" cy="13" r="2.200"/><path d="M12 7.200v3.600M10 14.300l-3.200 2.300M14 14.300l3.200 2.300"/></symbol><symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4 18a9 9 0 1116 0M12 14l4-5"/></symbol><symbol id="i-cube" viewBox="0 0 24 24"><path d="M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/></symbol><symbol id="i-skull" viewBox="0 0 24 24"><path d="M5 14a7.500 7.500 0 1114 0l-2 2v4H7v-4zM10 20v-2M14 20v-2"/><circle cx="9" cy="12" r="1.300"/><circle cx="15" cy="12" r="1.300"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.500"/><path d="M16 16l5 5"/></symbol><symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M6 6l12 12M18 6L6 18"/></symbol><symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H10l-5 4v-4H4z"/></symbol><symbol id="i-film" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM8 5v14M16 5v14M3 12h18"/></symbol><symbol id="i-lock" viewBox="0 0 24 24"><path d="M5 11h14v9H5zM8 11V8a4 4 0 018 0v3"/></symbol><symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol><symbol id="i-link" viewBox="0 0 24 24"><path d="M9 5H5v14h14v-4M13 5h6v6M19 5l-9 9"/></symbol></defs></svg>
+<!-- Locked: nothing about the laptop is on this page until the password opens the feed. -->
+<main id="login" class="login">
+  <form id="login-form" autocomplete="on" onsubmit="return false">
+    <h1 class="brand">ADA</h1>
+    <input id="username" name="username" value="nefer" autocomplete="username" hidden>
+    <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
+    <label class="check"><input id="remember" type="checkbox"> Remember on this device</label>
+    <button class="b go" id="unlock" type="submit">Unlock</button>
+    <p id="login-error" class="error" role="alert"></p>
+  </form>
+</main>
+
+<div id="app" class="app" hidden>
+  <header class="top">
+    <div class="brand">ADA<i id="conn" role="img" aria-label="Connecting"></i></div>
+    <nav class="tabs" id="tabs" aria-label="Pages"><button type="button" data-tab="home"><svg class="i" aria-hidden="true"><use href="#i-home"/></svg>Home</button><button type="button" data-tab="swarm"><svg class="i" aria-hidden="true"><use href="#i-web"/></svg>Swarm</button><button type="button" data-tab="activity"><svg class="i" aria-hidden="true"><use href="#i-pulse"/></svg>Activity</button><button type="button" data-tab="projects"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>Projects</button><button type="button" data-tab="laptop"><svg class="i" aria-hidden="true"><use href="#i-laptop"/></svg>Laptop</button></nav>
+    <button type="button" class="b go start" id="start" aria-label="Start orchestrator"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>Start<span class="long"> orchestrator</span></span></button>
+    <button type="button" class="b quiet lock" id="lock" aria-label="Lock"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg></button>
+  </header>
+  <div id="err-bar" role="alert" hidden></div>
+  <p id="stale" class="stale" role="status" hidden></p>
+
+  <main id="home" class="view" hidden>
+    <h1 class="say" id="say"></h1>
+    <div class="home">
+      <section class="notes"><h2>For you</h2><div id="notes"></div></section>
+      <section class="swarms"><h2>Swarms</h2><div id="sw"></div><h2 class="next">Your chats</h2><div id="mych"></div></section>
+      <section class="limits"><h2>Limits</h2><div id="lim"></div></section>
     </div>
   </main>
 
-  <div id="app" class="app" hidden>
-    <div id="err-bar" class="err-bar" role="alert" hidden></div>
-    <header class="top">
-      <div class="brand">ADA<span>live</span></div>
-      <div class="conn" id="conn"><i></i><span id="conn-text">connecting</span></div>
-      <button class="lock" id="lock" aria-label="Lock">
-        <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
-      </button>
-    </header>
-
-    <section class="view" id="view-now" data-view="now">
-      <div id="limits"></div>
-      <article class="presence" id="presence"></article>
-      <h2 class="sec">Accounts <small>plan limits &amp; credits</small></h2>
-      <div class="accts" id="accts"></div>
-      <h2 class="sec">Laptop <small id="pc-name"></small></h2>
-      <div class="pc" id="pc"></div>
-      <h2 class="sec">Flow <small id="flow-count"></small></h2>
-      <div class="flow" id="flow"></div>
-    </section>
-
-    <section class="view chat-view" id="view-chat" data-view="chat" hidden>
-      <header class="chat-head">
-        <span class="ch-av"><svg viewBox="0 0 64 64"><path d="M32 6 58 56H6Z" fill="none" stroke="currentColor" stroke-width="5"/><circle cx="32" cy="40" r="6" fill="currentColor"/></svg></span>
-        <div class="ch-title"><b>Ada<small id="ch-count"></small></b><div class="ch-ctx" id="chat-ctx" hidden></div><span id="chat-sub">safe by default</span></div>
-        <button id="chat-menu" class="icon-btn" type="button" aria-label="Chat options"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>
-        <div class="work-strip" id="work-strip" aria-live="polite" hidden></div>
-        <div class="sv-bar" id="sv-bar" aria-label="Conversations" hidden></div>
-      </header>
-      <div class="sv-banner" id="sv-banner" hidden></div>
-      <ol class="chat-log" id="chat-log"></ol>
-      <form class="composer" id="composer" onsubmit="return false">
-        <div class="cmp-box">
-          <div class="staged" id="staged" hidden></div>
-          <textarea id="chat-input" rows="1" placeholder="Message Ada" enterkeyhint="send"></textarea>
-          <div class="cmp-row">
-            <button type="button" id="attach-btn" class="attach-btn" aria-label="Attach files" title="Attach images, video, PDF or text (25 MB each)">
-              <svg viewBox="0 0 24 24"><path d="m20 11-8.6 8.6a5 5 0 0 1-7-7l9-9a3.3 3.3 0 0 1 4.7 4.7l-9 9a1.7 1.7 0 0 1-2.4-2.4l8.3-8.3"/></svg>
-            </button>
-            <input type="file" id="file-input" multiple hidden accept="image/*,video/*,.png,.jpg,.jpeg,.webp,.gif,.mp4,.webm,.mov,.pdf,.txt,.md,.json,.csv">
-            <button type="button" id="brain-btn" class="brain-chip" aria-label="Choose brain"></button>
-            <span class="cmp-hint" id="chat-hint"></span>
-            <button id="chat-send" type="submit" aria-label="Send">
-              <svg class="i-send" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
-              <svg class="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>
-            </button>
-          </div>
-        </div>
-      </form>
-      <div class="sv-actions" id="sv-actions" hidden>
-        <button type="button" class="sv-ask" data-sv-ask>Ask Ada about this</button>
-        <button type="button" class="sv-backbtn" data-sv-back>Back to Ada</button>
-      </div>
-      <div class="sheet mp-sheet" id="map-sheet" hidden role="dialog" aria-modal="true" aria-labelledby="map-title">
-        <div class="sheet-card mp-card-sheet">
-          <header class="mp-head"><h4 id="map-title">Chats map · 0 active</h4><button type="button" id="map-close" class="mp-x" aria-label="Close map">Close</button></header>
-          <div class="mp-body" id="map-body"></div>
-        </div>
-      </div>
-      <div class="sheet" id="brain-sheet" hidden>
-        <div class="sheet-card">
-          <div class="sheet-grab"></div>
-          <h4>Ada thinks with Claude</h4>
-          <p class="sheet-note">Applies from your next message. Ada always uses Claude; workers can still use Claude or Codex.</p>
-          <div class="model-list" id="brain-models"></div>
-        </div>
-      </div>
-      <div class="sheet" id="chat-sheet" hidden>
-        <div class="sheet-card">
-          <div class="sheet-grab"></div>
-          <h4>Chat</h4>
-          <button type="button" class="sheet-action" id="chat-reset">
-            <b>Fresh context</b>
-            <span>Start Ada on a new session. History stays here and her memory files load again. Use it when the chat gets long or drifts.</span>
-          </button>
-          <p class="sheet-note">Ada reads your Work folder and her ghost (identity, rules, memory, state). Jobs use safe mode by default. OPS runs a named operation; FULL allows wider access. Each OPS or FULL job needs your approval and PIN in time (30 minutes for OPS, 5 minutes for FULL). There is no always-on full mode.</p>
-          <p class="sheet-note">Set the separate approval PIN on the laptop with <code>node tools/set-fullmode-pin.mjs</code>.</p>
-          <button type="button" class="sheet-close" data-close>Done</button>
-        </div>
-      </div>
-    </section>
-
-    <section class="view" id="view-activity" data-view="activity" hidden>
-      <div id="act-tiles" class="tiles"></div>
-      <div id="act-attn"></div>
-      <div id="act-now"></div>
-      <details class="appr-recent" id="act-hist" hidden><summary id="act-hist-sum">Past approvals</summary><ul id="act-hist-list"></ul></details>
-      <div id="act-projects"></div>
-      <details class="chg" id="act-full">
-        <summary><h2 class="sec">Full timeline</h2></summary>
-        <div class="chips" id="act-filter">
-          <button data-f="all" class="on">All</button>
-          <button data-f="tasks">Tasks</button>
-          <button data-f="agents">Agents</button>
-          <button data-f="you">You</button>
-        </div>
-        <div class="chips" id="act-range">
-          <button data-r="today">Today</button>
-          <button data-r="7d" class="on">7 days</button>
-          <button data-r="all">All</button>
-        </div>
-        <ol class="act-list" id="act-list"></ol>
-      </details>
-    </section>
-
-    <section class="view" id="view-work" data-view="work" hidden>
-      <h2 class="sec">Work <small id="work-count"></small></h2>
-      <div class="filters">
-        <input id="search" type="search" placeholder="Search projects">
-        <div class="chips" id="work-filter">
-          <button data-f="active" class="on">Active</button>
-          <button data-f="week">This week</button>
-          <button data-f="all">All</button>
-        </div>
-        <div class="chips"><button id="unpushed-chip" type="button" aria-pressed="false">Unpushed</button></div>
-        <div class="chips kinds" id="kind-filter">
-          <button data-k="" class="on">Any type</button>
-          <button data-k="pages"><i class="k-dot" data-kind="pages"></i>Live site</button>
-          <button data-k="github"><i class="k-dot" data-kind="github"></i>GitHub</button>
-          <button data-k="git"><i class="k-dot" data-kind="git"></i>Local git</button>
-          <button data-k="local"><i class="k-dot" data-kind="local"></i>Local</button>
-        </div>
-      </div>
-      <div id="work"></div>
-    </section>
-    <div class="sheet" id="approvals-sheet" hidden role="dialog" aria-modal="true" aria-labelledby="approvals-title">
-      <div class="sheet-card appr-card">
-        <div class="sheet-grab"></div>
-        <h4 id="approvals-title">Approvals</h4>
-        <div class="appr-select" id="appr-select" hidden>
-          <button type="button" data-sel="all">Select all</button>
-          <button type="button" data-sel="ops" id="appr-sel-ops">Select ops</button>
-          <button type="button" data-sel="clear">Clear</button>
-        </div>
-        <div id="appr-list" aria-live="polite"></div>
-        <button type="button" class="sheet-close" data-close>Done</button>
-        <div class="appr-actions" id="appr-actions" hidden>
-          <button type="button" class="tl-approve" id="appr-batch-approve" data-batch="approve">Approve</button>
-          <button type="button" class="tl-cancel" id="appr-batch-deny" data-batch="deny">Deny</button>
-        </div>
-      </div>
+  <main id="swarm" class="view" hidden>
+    <h1 class="say" id="swarm-say"></h1>
+    <div class="seg pick" id="pick" role="group" aria-label="Choose a swarm"></div>
+    <div class="stage">
+      <section id="swarm-main"></section>
+      <section id="swarm-side"></section>
     </div>
-    <div class="sheet" id="batch-sheet" hidden role="dialog" aria-modal="true" aria-labelledby="batch-title">
-      <form class="sheet-card approval-card" id="batch-form" autocomplete="off" onsubmit="return false">
-        <div class="sheet-grab"></div>
-        <h4 id="batch-title">Approve jobs</h4>
-        <p class="sheet-note">One PIN approves each job below separately. Every job keeps its own approval window; pushes, publishing and deployment are prohibited.</p>
-        <ul class="batch-list" id="batch-list"></ul>
-        <label class="approval-label" for="batch-pin">Approval PIN</label>
-        <input id="batch-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="128" required>
-        <p class="error" id="batch-error" role="alert"></p>
-        <button class="tl-approve" id="batch-submit" type="submit">Approve</button>
-        <button class="sheet-close" type="button" data-close>Cancel</button>
-      </form>
-    </div>
-    <div class="sheet" id="approval-sheet" hidden role="dialog" aria-modal="true" aria-labelledby="approval-title">
-      <form class="sheet-card approval-card" id="approval-form" autocomplete="off" onsubmit="return false">
-        <div class="sheet-grab"></div>
-        <h4 id="approval-title">Approve job</h4>
-        <p class="sheet-note">Review the exact job below. This PIN authorizes this job only. FULL can change files and run commands beyond the project folder; pushes, publishing and deployment are prohibited.</p>
-        <pre class="job-instructions" id="approval-review"></pre>
-        <p class="tl-warn" id="approval-expiry" data-approval-expires="0" hidden></p>
-        <label class="approval-label" for="approval-pin">Approval PIN</label>
-        <input id="approval-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="128" required>
-        <p class="error" id="approval-error" role="alert"></p>
-        <button class="tl-approve" id="approval-submit" type="submit">Approve this job</button>
-        <button class="sheet-close" type="button" data-close>Cancel</button>
-      </form>
-    </div>
-    <div class="sheet" id="launch-sheet" hidden role="dialog" aria-modal="true" aria-labelledby="launch-title">
-      <form class="sheet-card launch-card" id="launch-form" autocomplete="off" onsubmit="return false">
-        <div class="sheet-grab"></div>
-        <h4 id="launch-title">Launch terminal</h4>
-        <p class="ln-folder" id="launch-folder"></p>
-        <div class="ln-modes" id="launch-modes" role="radiogroup" aria-label="Session">
-          <label><input type="radio" name="launch-mode" id="launch-new" value="new" checked> New session</label>
-          <label><input type="radio" name="launch-mode" id="launch-old" value="old"> Continue an old chat</label>
-        </div>
-        <div class="ln-list" id="launch-list" aria-live="polite" hidden></div>
-        <label class="ln-switch"><input type="checkbox" id="launch-remote" checked> <span><b>Remote Control</b><small>Also steer this session from the Claude app.</small></span></label>
-        <p class="tl-warn" id="launch-warn" hidden></p>
-        <label class="approval-label" for="launch-cmd">Command</label>
-        <pre class="job-instructions" id="launch-cmd"></pre>
-        <p class="sheet-note">Opens a visible terminal on the laptop with a normal interactive Claude session that you drive. It needs your approval PIN.</p>
-        <p class="error" id="launch-error" role="alert"></p>
-        <button class="tl-approve" id="launch-submit" type="submit">Continue to PIN</button>
-        <button class="sheet-close" type="button" data-close>Cancel</button>
-      </form>
-    </div>
-    <div class="viewer" id="viewer" hidden role="dialog" aria-modal="true" aria-label="Attachment viewer">
-      <button type="button" class="viewer-close" id="viewer-close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
-      <div class="viewer-body" id="viewer-body"></div>
-      <div class="viewer-cap" id="viewer-cap"></div>
-    </div>
-    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-    <nav class="tabs" id="tabs">
-      <button data-tab="now" class="on"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/></svg>Now</button>
-      <button data-tab="chat"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>Ada<i class="tab-badge" id="tab-badge" hidden></i></button>
-      <button data-tab="activity"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>Activity</button>
-      <button data-tab="work"><svg viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3z"/></svg>Work</button>
-    </nav>
-  </div>
+  </main>
 
-  <script>
-    // If the module never starts (syntax error, failed import), say so on the login form instead of doing nothing.
-    (function () {
-      function say(m) { var e = document.getElementById("login-error"); if (e && !e.textContent) e.textContent = m; }
-      window.addEventListener("error", function (ev) { say("Page failed to load: " + (ev.message || "script error")); });
-      setTimeout(function () { if (!window.__adaBooted) say("Page failed to load (the script did not start). Reload, or clear this site's cache."); }, 4000);
-    })();
-  </script>
-  <script src="app.js?v=sv-13" type="module"></script>
+  <main id="activity" class="view" hidden>
+    <h1 class="say" id="act-say"></h1>
+    <div class="stage">
+      <section><h2>Chats map</h2><div class="dia" id="cmap"></div></section>
+      <section><h2>Timeline</h2><div class="seg pick" id="tf" role="group" aria-label="Filter the timeline"><button type="button" class="on" data-f="">Everything</button><button type="button" data-f="chat">Chats</button><button type="button" data-f="up">Project changes</button></div><div id="tl"></div></section>
+    </div>
+  </main>
+
+  <main id="projects" class="view" hidden>
+    <h1 class="say">Projects</h1>
+    <div class="sbox"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><input type="search" placeholder="Search all projects" aria-label="Search all projects" id="q" autocomplete="off"></div>
+    <div class="seg pick" id="pf" role="group" aria-label="Which projects"><button type="button" class="on" data-f="active">Active</button><button type="button" data-f="unsaved">Not uploaded</button><button type="button" data-f="all">All</button></div>
+    <div id="plist"></div>
+  </main>
+
+  <main id="laptop" class="view" hidden>
+    <h1 class="say" id="lap-say"></h1>
+    <div class="stats" id="stats"></div>
+    <section class="heat"><h2>Graphics temperature</h2><div class="chart" id="temp"></div></section>
+    <h2>Accounts</h2><div id="accts"></div>
+  </main>
+</div>
+
+<dialog id="read" class="reader" aria-labelledby="read-title">
+  <header><div><h2 id="read-title"></h2><p class="muted small" id="read-sub"></p></div><button type="button" class="b" data-close>Close</button></header>
+  <div id="read-log"></div>
+</dialog>
+
+<dialog id="start-dlg" aria-labelledby="start-title">
+  <form id="start-form">
+    <h2 id="start-title">Start orchestrator</h2>
+    <p class="muted">Opens Claude on your laptop. Then talk to it in the Claude app.</p>
+    <label>Project<select id="start-project"></select></label>
+    <label>PIN<input id="start-pin" type="password" inputmode="numeric" autocomplete="off"></label>
+    <p id="start-msg" class="small" role="status"></p>
+    <div class="acts"><button class="b go" id="start-go">Start</button><button type="button" class="b quiet" data-close>Cancel</button></div>
+  </form>
+</dialog>
+<script type="module" src="app.js?v=sm-1"></script>
 </body>
 </html>

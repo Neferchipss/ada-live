@@ -110,6 +110,9 @@ export async function readGitActivity(dir, github, changed = 0) {
       })
       : [];
 
+    // Commit times of the last two weeks, for the small activity bars.
+    const recent = hasHead ? (await gitOpt(dir, ['log', '--since=14.days', '-n1000', '--format=%ct'])).split('\n').filter(Boolean).map((x) => Number(x) * 1000).filter(Number.isFinite) : [];
+
     const branches = [...new Set([branch, headRef].filter(Boolean))];
     let events = [], anyLog = false;
     for (const b of branches) {
@@ -125,7 +128,7 @@ export async function readGitActivity(dir, github, changed = 0) {
 
     return {
       repo: github.repo, url: github.url, branch, remoteBranch, ahead, behind, dirty: changed || 0,
-      lastPush, reflog: anyLog, commits, pushes,
+      lastPush, reflog: anyLog, commits, pushes, recent,
       headRef, sig: signature(dir, branch, headRef),
     };
   } catch {
@@ -152,12 +155,20 @@ export class GitActivityCache {
   }
 }
 
+/** Commits per day, 14 numbers, today last. Counted when read, so a quiet project's bars move on at midnight. */
+export function daysOf(times, now = Date.now()) {
+  const days = Array(14).fill(0), day = (t) => new Date(t).setHours(0, 0, 0, 0), today = day(now);
+  for (const t of times || []) { const back = Math.round((today - day(t)) / 86400e3); if (back >= 0 && back < 14) days[13 - back]++; }
+  return days;
+}
+
 /** Compact snapshot entry for one project (bounded; no internal fields). */
 export function compactActivity(project, a) {
   return {
     name: project.name, path: project.path, repo: a.repo, url: a.url, branch: a.branch, remoteBranch: a.remoteBranch,
     ahead: a.ahead, behind: a.behind, dirty: a.dirty, lastPush: a.lastPush, reflog: a.reflog,
     commits: a.commits.slice(0, MAX_COMMITS), pushes: a.pushes.slice(0, MAX_PUSHES + MAX_FETCHES),
+    days: daysOf(a.recent),
   };
 }
 

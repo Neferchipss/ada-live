@@ -112,6 +112,9 @@ export class ChatHub {
     this.folderSessions = services.folderSessions || folderSessions;
     this.folderKnown = services.folderKnown || folderKnown;
     this.openTerminals = services.openTerminals || null;
+    // The simplified page only looks, answers swarm notes and starts sessions. With `only`, every other command is refused.
+    this.only = services.only ? new Set(services.only) : null;
+    this.swarmAct = services.swarmAct || null;
     this.lsTimes = [];                                      // list-sessions answer times (last minute)
     this.ffmpegOk = undefined;
     try { this.policy.operations(); } catch { /* invalid ops config is reported when proposed */ }
@@ -174,6 +177,7 @@ export class ChatHub {
   handle(cmd) {
     if (!cmd || cmd.kind !== 'cmd' || typeof cmd.id !== 'string' || !cmd.id || cmd.id.length > 128) return 'not a command';
     if (!Number.isFinite(cmd.ts) || Math.abs(this.now() - cmd.ts) > CLOCK_SKEW) return 'stale';
+    if (this.only && !this.only.has(cmd.type)) return 'switched off';
     // Upload chunks are far too many for the 500-entry replay window below, so they are
     // deduplicated per upload instead (index + finished-upload ids; see uploads.mjs).
     // Session-view polls come every few seconds: they have their own bounded replay map and never touch the saved state.
@@ -199,7 +203,15 @@ export class ChatHub {
     if (cmd.type === 'reset') return this.#reset();
     if (cmd.type === 'media-get') return this.#mediaGet(cmd);
     if (cmd.type === 'propose-launch') return this.#proposeLaunch(cmd);
+    if (cmd.type === 'swarm') return this.#swarm(cmd);
     return 'unknown type';
+  }
+
+  // An answer to a swarm's orchestrator, or pause/resume. The result goes back to the page that asked.
+  #swarm(cmd) {
+    if (!this.swarmAct) return 'unknown type';
+    this.swarmAct(cmd).catch((e) => ({ ok: false, err: clip(e.message, 120) })).then((r) => { this.#svSend(cmd.id, r); this.onChange(); });
+    return null;
   }
 
   #say(cmd) {
@@ -705,6 +717,8 @@ ${list}`;
       out.push({
         agent: x.agent, session: x.id, title: clip(x.title, 80), ...where(x.cwd), source: 'terminal',
         status: state === 'working' ? (x.status === 'blocked' ? 'blocked' : 'working') : state, startedAt: x.startedAt || 0, lastAt: x.lastActivity || 0, ...(x.context ? { context: x.context } : {}),
+        // Its last word was an answer to him: it is his turn, however short ago that was.
+        ...(x.open && x.status === 'idle' && /^replied/.test(x.statusNote || '') ? { replied: true } : {}),
       });
     }
     // Delegated tasks (tools/delegate.mjs etc.) have no transcript; Ada's own jobs already appear above as jobs.
@@ -895,7 +909,7 @@ ${list}`;
     const title = by === 'ada' && s?.title ? clip(String(s.title), 60) : clip(`Terminal in ${base} · ${session ? 'continue chat' : 'new chat'}`, 60);
     const job = this.#queueJob({
       mode: 'launch', folder, agent: 'claude', model: '', title, prompt: '', by,
-      launch: { session, remote: s?.remote === true, ...(by === 'ada' && s?.name ? { name: String(s.name).slice(0, 200) } : {}) },
+      launch: { session, remote: s?.remote === true, ...(by === 'page' && s?.orchestrator === true && !session ? { orchestrator: true } : {}), ...(by === 'ada' && s?.name ? { name: String(s.name).slice(0, 200) } : {}) },
       ...(picked ? { sessionTitle: picked.title } : {}), ...(cid ? { cid } : {}),
     });
     if (!job.rejected) this.#audit(job, 'proposed');
@@ -907,7 +921,7 @@ ${list}`;
     if (typeof cmd.folder !== 'string' || !cmd.folder || cmd.folder.length > 1024) return 'bad folder';
     if (cmd.session !== undefined && cmd.session !== null && (typeof cmd.session !== 'string' || cmd.session.length > 64)) return 'bad session';
     if (typeof cmd.remote !== 'boolean') return 'bad remote';
-    const j = this.#launchJob({ folder: cmd.folder, session: cmd.session ?? null, remote: cmd.remote }, 'page', cmd.id);
+    const j = this.#launchJob({ folder: cmd.folder, session: cmd.session ?? null, remote: cmd.remote, orchestrator: cmd.orchestrator === true }, 'page', cmd.id);
     if (j.rejected) { this.#post({ role: 'system', text: j.rejected, cid: cmd.id }); this.#changed(); return j.rejected; }
     this.#post({ role: 'system', text: `Launch terminal in ${j.folder} is waiting for your PIN.`, jobs: [j.id], cid: cmd.id });
     this.#scheduleExpiry();
@@ -921,7 +935,7 @@ ${list}`;
     const L = j.launch;
     this.#changed();
     let p;
-    try { p = Promise.resolve(this.launch({ folder: L.folder, session: L.session, remote: L.remote, name: L.name, title: L.title })); }
+    try { p = Promise.resolve(this.launch({ folder: L.folder, session: L.session, remote: L.remote, name: L.name, title: L.title, ...(L.orchestrator ? { orchestrator: true } : {}) })); }
     catch (e) { p = Promise.reject(e); }
     p.then((r) => {
       if (j.status !== 'running') return;

@@ -28,6 +28,7 @@ import { fitSnapshot } from './lib/fit.mjs';
 import { FeedPublisher } from './lib/feed.mjs';
 import { buildGitActivity, unpushedList } from './lib/gitactivity.mjs';
 import { Journal, activeMap, attribute, sessionState } from './lib/journal.mjs';
+import { readSwarms, swarmAct, inSwarmCopy } from './lib/swarms.mjs';
 import { openTerminalSessions, refreshOpenTerminals, markOpen } from './lib/terminals.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -62,7 +63,10 @@ function withOpen(sessions) {
   return markOpen(sessions, openTerminalSessions({ codexSessions: sessions.filter((s) => s.agent === 'codex') }));
 }
 // An open terminal is listed even when hundreds of newer sessions would push it out.
-const claudeSessions = () => collectClaude({ keep: new Set(openTerminalSessions().map((o) => o.id)) });
+// A swarm's workers have their own page; they are not chats of Nefer's.
+const claudeSessions = () => collectClaude({ keep: new Set(openTerminalSessions().map((o) => o.id)) }).filter((s) => !inSwarmCopy(s.cwd));
+// The page no longer chats, uploads or runs jobs: these are the only commands the laptop still takes from it.
+const COMMANDS = ['session-view', 'list-sessions', 'propose-launch', 'approve', 'deny', 'swarm'];
 function externals() {
   if (Date.now() - ext.t > 8000) ext = { t: Date.now(), sessions: withOpen([...claudeSessions(), ...collectCodex()]), tasks: collectTasks() };
   return ext;
@@ -97,6 +101,13 @@ function timeline(sessions, tasks) {
   return items.filter((x) => x.t).sort((a, b) => b.t - a.t).slice(0, 60);
 }
 
+// Sessions, launches waiting for a PIN, and the last few notices (a refused launch is explained there). The old chat stays on the laptop.
+function chatPart() {
+  const v = hub?.view();
+  if (!v) return null;
+  return { sessions: v.sessions, jobs: v.jobs.filter((j) => j.mode === 'launch').slice(-10), thread: { messages: v.thread.messages.filter((m) => m.role === 'system').slice(-5) }, fullModePinSet: v.fullModePinSet, media: { relay: v.media.relay } };
+}
+
 function snapshot() {
   const claude = claudeSessions();
   const codex = collectCodex();
@@ -127,7 +138,8 @@ function snapshot() {
     projects,
     accounts,
     limits: limits.active(), // services at their usage limit: [{ service, limited, resetText, resetsAt, at }]
-    chat: hub?.view() || null,
+    chat: chatPart(),
+    swarms: readSwarms(),
     // Who is working where, per project folder (terminal sessions, Ada jobs, tasks), and what recently changed in the projects.
     activeMap: activeMap({ projects, workRoot: cfg.workRoot, sessions: ext.sessions, jobs: hub?.state.jobs || [], tasks, own: hub?.ownSessions() || new Set() }),
     journal: journal?.recent(50) || [],
@@ -256,7 +268,7 @@ if (once) {
     relayMedia: () => relay?.mediaOk,
     // Nefer's own terminals: the switcher, Map and conflict guard read them through here.
     // Launch picker: which Claude sessions a terminal has open right now (pid files), whatever their age.
-    services: { external: externals, openTerminals: () => openTerminalSessions() },
+    services: { only: COMMANDS, swarmAct: (cmd) => swarmAct(cmd), external: externals, openTerminals: () => openTerminalSessions() },
   });
   if (cfg.relayUrl && cfg.relayKey) {
     relay = new RelayClient(cfg.relayUrl, cfg.relayKey, (n) => { if (n > 0 && !streaming) streamLoop(); }, onCommand);

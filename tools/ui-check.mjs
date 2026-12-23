@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Headless, logged-in look at the live Ada Live page: phone-size screenshots of every tab
 // plus a compact JSON report (console errors, failed requests, layout facts).
-// Usage: node tools/ui-check.mjs [--url <page url>] [--tabs now,chat,activity,work] [--out <dir>]
+// Usage: node tools/ui-check.mjs [--url <page url>] [--tabs home,swarm,activity,projects,laptop] [--out <dir>]
 // Uses the dedicated profile ~/.ada-viewer/uicheck-profile (never a normal browser profile),
 // the same DevTools-protocol launch as collector/lib/higgsfield.mjs, and only navigation clicks.
 // The page passphrase is read from ~/.ada-viewer/config.json inside this process and typed
@@ -17,8 +17,8 @@ import { chromePath } from '../collector/lib/higgsfield.mjs';
 const HOME = path.join(os.homedir(), '.ada-viewer');
 export const UICHECK_PROFILE = path.join(HOME, 'uicheck-profile');
 export const DEFAULT_URL = 'https://neferchipss.github.io/ada-live/';
-export const ALL_TABS = ['now', 'chat', 'activity', 'work'];
-const FULL_PAGE_TABS = new Set(['activity', 'work']);
+export const ALL_TABS = ['home', 'swarm', 'activity', 'projects', 'laptop'];
+const FULL_PAGE_TABS = new Set(['home', 'swarm', 'activity']);
 const MOBILE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
 const LIST_MAX = 5, MSG_MAX = 300;
 
@@ -260,11 +260,11 @@ export async function run(opts, io = { log: (m) => process.stderr.write(m + '\n'
       await evalJs(`(() => { document.querySelector('#password').focus(); const r = document.querySelector('#remember'); if (r && !r.checked) r.click(); })()`);
       await send('Input.insertText', { text: passphrase });
       await evalJs(`document.querySelector('#unlock').click()`);
-      state = await waitFor((s) => s.appVisible || (s.loginError && !/Decrypting/.test(s.unlockText)), 30000);
+      state = await waitFor((s) => s.appVisible || (s.loginError && !/Unlocking/.test(s.unlockText)), 30000);
       if (!state?.appVisible) throw fail(`Login failed: ${state?.loginError || 'timed out waiting for the app'}`);
     }
-    // Wait for data to render rather than the Decrypting state, then let polling settle.
-    await waitFor((s) => s.appVisible && !/Decrypting/.test(s.unlockText), 15000);
+    // Wait for data to render rather than the unlocking state, then let polling settle.
+    await waitFor((s) => s.appVisible && !/Unlocking/.test(s.unlockText), 15000);
     await sleep(2500);
 
     result.assetVersion = assetVersion(await evalJs(`(document.querySelector('script[src*="app.js"]') || {}).src || ''`));
@@ -273,7 +273,7 @@ export async function run(opts, io = { log: (m) => process.stderr.write(m + '\n'
       const clicked = await evalJs(`(() => { const b = document.querySelector('#tabs button[data-tab="${tab}"]'); if (!b) return false; b.click(); return true; })()`);
       if (!clicked) { io.log(`no tab button for ${tab}`); continue; }
       await sleep(1200);
-      const info = await evalJs(`(() => { const v = document.querySelector('.view[data-view="${tab}"]'); return { visible: !!v && !v.hidden, textChars: v ? v.innerText.length : 0 }; })()`);
+      const info = await evalJs(`(() => { const v = document.querySelector('#${tab}'); return { visible: !!v && !v.hidden, textChars: v ? v.innerText.length : 0 }; })()`);
       result.tabs.push({ tab, ...info });
       await shot(tab);
       if (FULL_PAGE_TABS.has(tab)) await shot(tab, true);
@@ -284,28 +284,14 @@ export async function run(opts, io = { log: (m) => process.stderr.write(m + '\n'
       result.overflow.wideElements.push(...probe.wide.map((w) => `${tab}: ${w}`));
       result.suspiciousText.push(...probe.sus.map((s) => `${tab}: ${s}`));
     }
-    // Chat extras (navigation only): the Map sheet, then one session viewer if a non-Ada chip exists, then back to Ada.
-    if (opts.tabs.includes('chat')) {
-      const click = async (sel) => {
-        if (isForbiddenControl(sel)) return false;
-        return evalJs(`(() => { const b = document.querySelector(${JSON.stringify(sel)}); if (!b) return false; b.click(); return true; })()`);
-      };
-      if (await click('#tabs button[data-tab="chat"]')) {
-        await sleep(600);
-        if (await click('#sv-bar [data-sv-map]')) {
-          await sleep(900);
-          await shot('map');
-          result.map = await evalJs(`(() => { const t = document.querySelector('#map-title'); return { title: t ? t.textContent : '', nodes: document.querySelectorAll('#map-body .mp-n').length }; })()`);
-          await click('#map-close');
-          await sleep(500);
-        } else io.log('no Map chip');
-        if (await click('#sv-bar .sv-chip[data-sv]')) {
-          await sleep(2500);
-          await shot('session');
-          result.session = await evalJs(`(() => { const b = document.querySelector('#sv-banner'); return { banner: b && !b.hidden ? b.innerText.replace(/\s+/g, ' ').slice(0, 160) : '', rows: document.querySelectorAll('#chat-log > li').length }; })()`);
-          await click('#sv-bar [data-sv-ada]');
-          await sleep(500);
-        }
+    // One chat opened for reading, then closed again.
+    if (opts.tabs.includes('home')) {
+      const click = async (sel) => !isForbiddenControl(sel) && evalJs(`(() => { const b = document.querySelector(${JSON.stringify(sel)}); if (!b) return false; b.click(); return true; })()`);
+      if (await click('#tabs button[data-tab="home"]') && await sleep(600).then(() => click('#mych [data-chat]'))) {
+        await sleep(2500);
+        await shot('session');
+        result.session = await evalJs(`(() => ({ banner: document.querySelector('#read-title').textContent.slice(0, 160), rows: document.querySelectorAll('#read-log > .ln').length }))()`);
+        await click('#read [data-close]');
       }
     }
     result.ok = true;

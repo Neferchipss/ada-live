@@ -1,0 +1,65 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { readSwarms, checkAct, swarmAct, inSwarmCopy } from '../collector/lib/swarms.mjs';
+import { ChatHub } from '../collector/lib/chat.mjs';
+import { buildLaunch, ORCHESTRATOR_PROMPT } from '../collector/lib/launch.mjs';
+import { daysOf } from '../collector/lib/gitactivity.mjs';
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'ada-sw-'));
+const view = (id, x = {}) => ({ v: 1, id, name: id, dir: os.tmpdir(), at: Date.now(), running: true, tasks: [], events: [{ at: Date.now() }], posts: [{ id: 1, text: 'n' }], ...x });
+function home(...views) {
+  const h = tmp();
+  for (const v of views) { fs.mkdirSync(path.join(h, 'projects', v.id), { recursive: true }); fs.writeFileSync(path.join(h, 'projects', v.id, 'view.json'), JSON.stringify(v)); }
+  return h;
+}
+
+test('swarms: running first, a silent one is not running, old and broken ones are left out', () => {
+  const h = home(view('old', { running: false, events: [{ at: 5 }] }), view('done', { running: false }), view('crashed', { at: Date.now() - 120e3, events: [{ at: Date.now() - 120e3 }] }), view('live'));
+  fs.mkdirSync(path.join(h, 'projects', 'bad')); fs.writeFileSync(path.join(h, 'projects', 'bad', 'view.json'), '{"v":1');
+  fs.mkdirSync(path.join(h, 'projects', 'empty'));
+  const l = readSwarms({ home: h });
+  assert.deepEqual(l.map((s) => [s.id, s.running]), [['live', true], ['done', false], ['crashed', false]]);
+  assert.equal('at' in l[0], false);
+  assert.deepEqual(readSwarms({ home: path.join(h, 'nothing') }), []);
+});
+test('a worker folder is recognised, a normal one is not', () => {
+  assert.equal(inSwarmCopy('C:\\U\\.ada-swarm\\projects\\x\\copies\\t1', 'C:\\U\\.ada-swarm'), true);
+  assert.equal(inSwarmCopy('C:\\Work\\Personal\\ada-swarm', 'C:\\U\\.ada-swarm'), false);
+  assert.equal(inSwarmCopy(undefined), false);
+});
+test('the page may only pause, resume and answer notes that exist', async () => {
+  const l = [view('a')];
+  for (const [cmd, err] of [[{ swarm: 'a', action: 'stop' }, /not allowed/], [{ swarm: 'a', action: 'ok', note: 1 }, /not allowed/], [{ swarm: 'b', action: 'pause' }, /no such swarm/], [{ swarm: 'a', action: 'seen', note: 9 }, /no such note/], [{ swarm: 'a', action: 'reply', note: 1, text: '  ' }, /write what/], [{ swarm: 'a', action: 'reply', note: 1, text: 'x'.repeat(5000) }, /write what/]]) assert.match(checkAct(cmd, l).err, err);
+  assert.deepEqual(checkAct({ swarm: 'a', action: 'reply', note: 1, text: ' red ', dir: 'C:\\evil' }, l), { dir: os.tmpdir(), input: { action: 'reply', id: 1, text: 'red' } });
+  const prog = path.join(tmp(), 'p.mjs');
+  fs.writeFileSync(prog, "let s='';for await(const d of process.stdin)s+=d;const a=JSON.parse(s);if(process.argv[2]!=='act'||a.text!=='\"&calc|')process.exit(1);");
+  assert.deepEqual(await swarmAct({ swarm: 'a', action: 'reply', note: 1, text: '"&calc|' }, { swarms: l, program: prog }), { ok: true });
+  assert.equal((await swarmAct({ swarm: 'a', action: 'pause' }, { swarms: l, program: prog })).ok, false);
+  assert.match((await swarmAct({ swarm: 'a', action: 'pause' }, { swarms: l, program: null })).err, /not installed/);
+});
+test('with the simplified page, chatting, uploads and jobs are switched off on the laptop itself', async () => {
+  const sent = [], ran = [];
+  const hub = new ChatHub({ workRoot: tmp(), projects: () => [], stateDir: tmp(), mediaOut: async (o) => { sent.push(o); }, relayMedia: () => true,
+    services: { only: ['swarm', 'approve'], swarmAct: async (c) => { ran.push(c.action); return { ok: true }; }, runAgent: () => { throw new Error('must not run'); } } });
+  const cmd = (type, x = {}) => hub.handle({ kind: 'cmd', id: `${type}${Math.random()}`, ts: Date.now(), type, ...x });
+  for (const t of ['say', 'reset', 'upload-chunk', 'media-get', 'approve-batch', 'override-hold', 'kill']) assert.equal(cmd(t, { text: 'hi' }), 'switched off', t);
+  const once = { kind: 'cmd', id: 'one', ts: Date.now(), type: 'swarm', action: 'pause', swarm: 'a' };
+  assert.equal(hub.handle(once), null); assert.equal(hub.handle(once), 'replayed'); assert.equal(hub.handle({ ...once, id: 'two', ts: 5 }), 'stale');
+  await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual(ran, ['pause']); assert.equal(sent[0].sv, 'one'); assert.equal(JSON.parse(sent[0].d).ok, true);
+});
+test('starting an orchestrator adds one fixed message, and only to a new session', () => {
+  assert.doesNotMatch(ORCHESTRATOR_PROMPT, /["%^&|<>!\r\n]/);
+  const b = buildLaunch({ folder: 'C:\\Work\\x', remote: true, name: 'x', orchestrator: true });
+  assert.equal(b.command, `claude "${ORCHESTRATOR_PROMPT}" --remote-control "x"`);
+  assert.doesNotMatch(buildLaunch({ folder: 'C:\\Work\\x', session: '11111111-1111-1111-1111-111111111111', orchestrator: true }).command, /orchestrator/);
+  assert.equal(buildLaunch({ folder: 'C:\\Work\\x' }).command, 'claude');
+});
+test('commits per day: today last, older than two weeks left out', () => {
+  const now = new Date(2026, 11, 23, 12).getTime(), d = 86400e3;
+  const days = daysOf([now, now - 1000, now - d, now - 13 * d, now - 14 * d, now + 3 * d], now);
+  assert.equal(days.length, 14); assert.equal(days[13], 2); assert.equal(days[12], 1); assert.equal(days[0], 1); assert.equal(days.reduce((a, b) => a + b), 4);
+});

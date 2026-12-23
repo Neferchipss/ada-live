@@ -1,0 +1,106 @@
+// The page: what it works out from a snapshot, what it draws, and the real app.js unlocking in a stand-in browser.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import * as M from '../docs/model.mjs';
+import * as D from '../docs/draw.mjs';
+import { approvalMessage, noteKey } from '../docs/approvals.mjs';
+import { launchJobFor, launchRefusal } from '../docs/launch.mjs';
+import { installDom, sealFor } from './helpers/fake-dom.mjs';
+
+const read = (f) => fs.readFileSync(new URL(`../docs/${f}`, import.meta.url), 'utf8');
+const now = new Date(2026, 11, 23, 15).getTime(), min = 60e3, BAD = '<img src=x onerror=alert(1)>';
+const task = (id, status, x = {}) => ({ id, title: `Task ${id}`, status, phase: null, since: null, finished: null, ...x });
+const swarm = (x = {}) => {
+  const tasks = x.tasks || [task(1, 'done', { finished: now - min }), task(2, 'working', { phase: 'reviewing', since: now - 12 * min, login: 'claude' }), task(3, 'ready')];
+  return { id: 's1', name: 'Alpha', dir: 'C:\\Work\\Alpha', running: true, paused: false, guard: null, hold: null, tasks, counts: { done: tasks.filter((t) => t.status === 'done').length, total: tasks.length }, events: [], posts: [], blocks: [], last: now - min, ...x };
+};
+const chat = (session, status, x = {}) => ({ agent: 'claude', session, title: session, project: 'Alpha', source: 'terminal', status, lastAt: now - 3 * min, ...x });
+
+test('swarms: state, stage and the headline', () => {
+  const st = (x) => M.swarms({ swarms: [swarm(x)] })[0];
+  assert.equal(st().state, 'running'); assert.equal(st().workersNow[0].stage, 2);
+  assert.equal(st({ paused: true }).state, 'paused'); assert.equal(st({ guard: 'main changed' }).state, 'held');
+  const off = st({ running: false });
+  assert.equal(off.state, 'stopped'); assert.equal(off.workersNow.length, 0, 'a stopped swarm has no workers, whatever it last wrote'); assert.equal(off.rest.length, 2);
+  assert.equal(st({ running: false, tasks: [task(1, 'done')] }).state, 'finished');
+  const sw = M.swarms({ swarms: [swarm()] });
+  assert.equal(M.headline(sw, [], []), 'One worker on Alpha. Nothing needs you.');
+  assert.equal(M.headline([], [], []), 'All quiet. Nothing needs you.');
+  assert.deepEqual(M.swarms({}), []); assert.deepEqual(M.swarms(null), []);
+});
+test('chats: whose turn it is, his first', () => {
+  const list = M.chats({ chat: { sessions: [chat('done', 'idle'), chat('work', 'working'), chat('quiet', 'waiting', { lastAt: now - 50 * min }), chat('turn', 'waiting'), chat('stuck', 'blocked'), chat('answered', 'working', { replied: true }), chat('job', 'working', { source: 'job' })] } }, now);
+  assert.deepEqual(list.map((c) => c.state), ['wait', 'wait', 'wait', 'work', 'idle', 'done']);
+  assert.equal(M.openChats(list).length, 5);
+});
+test('for you: unanswered notes and waiting chats, amber first', () => {
+  const sw = M.swarms({ swarms: [swarm({ guard: 'main changed', posts: [{ id: 1, kind: 'decision', text: 'a', at: now }, { id: 2, kind: 'attention', text: 'b', at: now - min }, { id: 3, kind: 'decision', text: 'c', seen: true }, { id: 4, kind: 'decision', text: 'd', reply: 'no' }] })] });
+  const you = M.forYou(sw, M.chats({ chat: { sessions: [chat('turn', 'waiting')] } }, now), now);
+  assert.deepEqual(you.map((x) => x.key), ['gs1', 'cturn', 'ns1:2', 'ns1:1']);
+});
+test('limits: a window that has reset is empty again, weekly-only logins stay weekly-only, high ones warn', () => {
+  const data = { accounts: [
+    { service: 'claude', name: 'Claude', email: 'x', session: { pct: 90, resetsAt: now - 1 }, weekly: { pct: 10, resetsAt: now + 1e8 } },
+    { service: 'claude:3', name: 'Claude · 3', email: 'x', session: { pct: 83, resetsAt: now + 80 * min }, weekly: { pct: 55, resetsAt: now + 1e8 } },
+    { service: 'claude:5', name: 'Claude · 5', email: 'x', session: null, noSession: true, weekly: { pct: 21, resetsAt: now + 1e8 } }, { service: 'chatgpt', name: 'ChatGPT' }] };
+  assert.deepEqual(M.logins(data, now).map((l) => [l.name, l.session?.pct ?? null, l.weekly.pct, l.noSession]), [['claude', 0, 10, false], ['claude3', 83, 55, false], ['claude5', null, 21, true]]);
+  assert.deepEqual(M.limitWarnings(data, now).map((w) => w.text), ['claude3 is running high.']);
+});
+test('projects: linked to their swarm by folder, filtered, and a search looks everywhere', () => {
+  const data = { swarms: [swarm()], projects: [{ name: 'Alpha', path: 'c:/work/alpha/', lastActivity: 1 }, { name: 'Old thing', path: 'C:\\Work\\Old', lastActivity: 1 }, { name: 'Dirty', path: 'C:\\Work\\Dirty', lastActivity: 1, git: { changed: 2 } }] };
+  const all = M.projects(data, M.swarms(data), now);
+  assert.equal(all[0].swarm.id, 's1'); assert.equal(all[0].status, 'Swarm working');
+  const names = (o) => M.filterProjects(all, o, now).map((p) => p.name);
+  assert.deepEqual(names({ filter: 'active' }), ['Alpha']); assert.deepEqual(names({ filter: 'unsaved' }), ['Dirty']); assert.deepEqual(names({ filter: 'active', q: 'OLD' }), ['Old thing']);
+});
+test('timeline: one line per change, and a merged task is listed once', () => {
+  const data = { swarms: [swarm({ events: [{ at: now - min, kind: 'merged', task: 1, text: 'x' }] })], journal: [{ kind: 'commit', path: 'C:\\Work\\B', project: 'B', hash: 'abcdef123', subject: 'Fix', ct: now - 2 * min }],
+    gitActivity: [{ name: 'Alpha', path: 'C:\\Work\\Alpha', commits: [{ h: '1111111', s: 'Task 1 (#3)', t: now - min }] }, { name: 'B', path: 'C:\\Work\\B', commits: [{ h: 'abcdef1', s: 'Fix', t: now - 2 * min }] }] };
+  assert.deepEqual(M.timeline(data, M.swarms(data), [], {}, now).map((x) => x.text), ['Task 1: merged', 'Fix']);
+  assert.deepEqual(M.timeline(data, M.swarms(data), [], { filter: 'chat' }, now), []);
+});
+test('drawings never let text from the laptop become markup, and cope with nothing', () => {
+  const s = M.swarms({ swarms: [swarm({ id: BAD, name: BAD, tasks: [task(1, 'working', { title: BAD, login: BAD, phase: 'testing' })] })] });
+  const c = M.chats({ chat: { sessions: [chat(BAD, 'working', { project: BAD, context: { pct: 40 } })] } }, now);
+  for (const W of [340, 900]) for (const h of [D.swarmMap(s, W, now), D.lanes(s[0], W, now), D.chatMap(c, W, now), D.bars([[BAD, 3]], W), D.loginRing({ name: BAD, known: false })]) { assert.doesNotMatch(h, /<img/); assert.doesNotMatch(h, /NaN|undefined/); }
+  assert.equal(D.lanes({ ...s[0], workersNow: [] }, 300, now), '');
+  assert.equal(D.tempLine([null, 60], 300, ''), null);
+  assert.ok(D.tempLine([60, null, 65, 61], 300, '').html.includes('65°'));
+});
+test('PIN refusals in words, and the start it belongs to', () => {
+  const j = (n, x = {}) => ({ id: 'j', status: 'awaiting-approval', approvalExpiresAt: now + 1e6, approvalNote: n, ...x });
+  assert.equal(approvalMessage(j({ reason: 'wrong-pin', attemptsLeft: 1, at: 5 }), now).text, 'Wrong PIN. 1 try left.');
+  const l = approvalMessage(j({ reason: 'locked', lockedUntil: now + 272e3 }), now); assert.equal(l.locked, true); assert.match(l.text, /4:32/);
+  assert.equal(approvalMessage(j({ reason: 'locked', lockedUntil: now - 1 }), now).kind, 'none');
+  assert.equal(approvalMessage(j(null, { approvalExpiresAt: now - 1 }), now).kind, 'expired'); assert.equal(noteKey(j({ at: 5 })), 'j:5');
+  assert.equal(launchJobFor([{ mode: 'full', cid: 'a' }, { mode: 'launch', cid: 'a', id: 1 }], 'a').id, 1); assert.equal(launchJobFor([{ mode: 'launch' }], undefined), null);
+  assert.equal(launchRefusal([{ role: 'system', cid: 'a', text: 'no' }], 'a'), 'no');
+});
+test('the page has every part the program uses, one version everywhere, and nothing personal', () => {
+  const app = read('app.js'), html = read('index.html'), all = app + html + read('model.mjs') + read('draw.mjs');
+  const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
+  for (const m of app.matchAll(/\$\('#([\w-]+)'\)/g)) assert.ok(ids.has(m[1]) || ['week', 'one-notes'].includes(m[1]), m[1]);
+  for (const m of all.matchAll(/#i-([a-z]+)"/g)) assert.ok(ids.has(`i-${m[1]}`), m[1]);
+  for (const m of all.matchAll(/icon\('([a-z]+)'\)/g)) assert.ok(ids.has(`i-${m[1]}`), m[1]);
+  assert.equal(new Set([...all.matchAll(/\?v=([\w-]+)/g)].map((m) => m[1])).size, 1);
+  assert.doesNotMatch(all, /@gmail|C:\\\\Users/);
+});
+test('the real page unlocks, draws every tab and forgets everything when locked', async () => {
+  const t = Date.now(), snap = { v: 1, generatedAt: t, swarms: [swarm({ events: [{ at: t, kind: 'merged', task: 1, text: '' }], posts: [{ id: 1, kind: 'attention', text: BAD, at: t }], blocks: [{ name: 'Speed', value: '8 ms' }] })], accounts: [], projects: [{ name: 'Alpha', path: 'C:\\Work\\Alpha', lastActivity: t }], chat: { sessions: [chat('turn', 'waiting', { lastAt: t })], jobs: [], thread: { messages: [] } }, stats: null };
+  const d = installDom({ feed: sealFor(snap) });
+  globalThis.CSS = { escape: String };
+  await import('../docs/app.js');
+  const until = async (fn) => { for (let i = 0; i < 100 && !fn(); i++) await new Promise((r) => setTimeout(r, 50)); };
+  await new Promise((r) => setTimeout(r, 50));
+  d.els.get('password').value = 'test-pass'; await d.els.get('login-form').fire('submit');
+  await until(() => !d.els.get('app').hidden);
+  assert.equal(d.els.get('say').textContent, 'One worker on Alpha. Two things for you.');
+  assert.ok(d.els.get('notes').innerHTML.includes('&lt;img') && !d.els.get('notes').innerHTML.includes('<img'));
+  for (const tab of ['swarm', 'activity', 'projects', 'laptop', 'home']) { location.hash = `#/${tab}`; await d.els.get('tabs').fire('click', { target: { closest: () => ({ dataset: { tab } }) } }); assert.equal(d.els.get(tab).hidden, false, tab); }
+  assert.ok(d.els.get('swarm-main').innerHTML.includes('8 ms')); assert.ok(d.els.get('plist').innerHTML.includes('Alpha'));
+  assert.deepEqual(d.logged, []);
+  await d.els.get('lock').fire('click');
+  for (const id of ['notes', 'sw', 'swarm-main', 'plist', 'cmap']) assert.equal(d.els.get(id).innerHTML, '', id);
+  d.restore();
+});

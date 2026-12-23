@@ -1,0 +1,78 @@
+// The ada-swarm projects on this laptop. Each one writes ~/.ada-swarm/projects/<id>/view.json (see ada-swarm's README);
+// this only reads those files. Answers from the page go back through `ada-swarm act`, run in the project's folder.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { normPath } from './util.mjs';
+
+export const SWARM_HOME = process.env.ADA_SWARM_HOME || path.join(os.homedir(), '.ada-swarm');
+const FRESH_MS = 30e3;         // a running swarm writes every 2 s; older than this and it is not running any more
+const KEEP_MS = 30 * 86400e3;  // finished swarms stay listed for a month
+const MAX_SWARMS = 12, MAX_BYTES = 400_000;
+// What the page may do. Everything else (plans, retries, approvals) is the orchestrator's job on the laptop.
+const ACTIONS = new Set(['pause', 'resume', 'seen', 'reply']);
+
+/** Is this a worker's own folder? Those sessions belong to the swarm page, not to the list of chats. */
+export const inSwarmCopy = (cwd, home = SWARM_HOME) => normPath(cwd || '').startsWith(normPath(home) + path.sep);
+
+export function readSwarms({ home = SWARM_HOME, now = Date.now() } = {}) {
+  const root = path.join(home, 'projects');
+  let dirs = [];
+  try { dirs = fs.readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory()); } catch { return []; }
+  const out = [];
+  for (const d of dirs) {
+    try {
+      const file = path.join(root, d.name, 'view.json');
+      if (fs.statSync(file).size > MAX_BYTES) continue;
+      const v = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (v?.v !== 1 || v.id !== d.name || !Array.isArray(v.tasks) || !Number.isFinite(v.at)) continue;
+      const last = Math.max(0, ...(v.events || []).map((e) => e.at || 0));
+      const running = v.running === true && now - v.at < FRESH_MS;
+      if (!running && now - Math.max(last, 0) > KEEP_MS) continue;
+      const { at, ...rest } = v; // `at` moves every 2 s and would make every snapshot look new
+      out.push({ ...rest, running, last });
+    } catch { /* being written, or not ours */ }
+  }
+  return out.sort((a, b) => b.running - a.running || b.last - a.last).slice(0, MAX_SWARMS);
+}
+
+/** The installed ada-swarm program, or null. */
+export function swarmProgram(env = process.env) {
+  const file = path.join(env.APPDATA || path.join(os.homedir(), '.npm-global'), 'npm', 'node_modules', 'ada-swarm', 'bin', 'ada-swarm.mjs');
+  return fs.existsSync(file) ? file : null;
+}
+
+/** Checks one request from the page. Returns { err } or { dir, input }. */
+export function checkAct(cmd, swarms) {
+  if (!ACTIONS.has(cmd.action)) return { err: 'not allowed from here' };
+  const s = swarms.find((x) => x.id === cmd.swarm);
+  if (!s) return { err: 'no such swarm' };
+  const input = { action: cmd.action };
+  if (cmd.action === 'seen' || cmd.action === 'reply') {
+    if (!Number.isSafeInteger(cmd.note) || !s.posts?.some((p) => p.id === cmd.note)) return { err: 'no such note' };
+    input.id = cmd.note;
+  }
+  if (cmd.action === 'reply') {
+    const text = typeof cmd.text === 'string' ? cmd.text.trim() : '';
+    if (!text || text.length > 4000) return { err: 'write what should change' };
+    input.text = text;
+  }
+  return { dir: s.dir, input };
+}
+
+export function swarmAct(cmd, { swarms = readSwarms(), program = swarmProgram(), timeoutMs = 12e3 } = {}) {
+  const c = checkAct(cmd, swarms);
+  if (c.err) return Promise.resolve({ ok: false, err: c.err });
+  if (!program) return Promise.resolve({ ok: false, err: 'ada-swarm is not installed on the laptop' });
+  return new Promise((resolve) => {
+    let err = '';
+    // The text travels on standard input, never on a command line.
+    const p = spawn(process.execPath, [program, 'act'], { cwd: c.dir, windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'], timeout: timeoutMs });
+    p.stderr.on('data', (d) => { err = (err + d).slice(-400); });
+    p.on('error', (e) => resolve({ ok: false, err: e.message }));
+    p.on('close', (code) => resolve(code === 0 ? { ok: true } : { ok: false, err: err.trim().split('\n').pop() || 'the swarm did not answer' }));
+    p.stdin.on('error', () => {});
+    p.stdin.end(JSON.stringify(c.input));
+  });
+}

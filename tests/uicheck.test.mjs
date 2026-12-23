@@ -17,9 +17,9 @@ test('parseArgs defaults and overrides', () => {
   assert.equal(d.url, DEFAULT_URL);
   assert.deepEqual(d.tabs, ALL_TABS);
   assert.ok(d.out.endsWith(path.join('.ada-viewer', 'inbox')));
-  const o = parseArgs(['--url', 'http://x/', '--tabs', 'now, work', '--out', 'shots']);
+  const o = parseArgs(['--url', 'http://x/', '--tabs', 'home, laptop', '--out', 'shots']);
   assert.equal(o.url, 'http://x/');
-  assert.deepEqual(o.tabs, ['now', 'work']);
+  assert.deepEqual(o.tabs, ['home', 'laptop']);
   assert.throws(() => parseArgs(['--tabs', 'bogus']), /Unknown tab/);
   assert.throws(() => parseArgs(['--nope']), /Unknown/);
 });
@@ -67,7 +67,7 @@ test('only horizontally scrollable containers are exempt from the overflow check
 
 test('state-changing controls are never clickable; navigation chips are', () => {
   for (const s of ['[data-approve]', '#appr-batch-approve', '.deny', '#composer-send', '#attach-paperclip', 'input[data-pick]', '#kill', '.run-anyway']) assert.equal(isForbiddenControl(s), true, s);
-  for (const s of ['#tabs button[data-tab="chat"]', '#sv-bar [data-sv-map]', '#map-close', '#sv-bar .sv-chip[data-sv]', '#sv-bar [data-sv-ada]']) assert.equal(isForbiddenControl(s), false, s);
+  for (const s of ['#tabs button[data-tab="home"]', '#mych [data-chat]', '#read [data-close]']) assert.equal(isForbiddenControl(s), false, s);
 });
 
 test('freshUrl adds a throwaway query and assetVersion reads app.js ?v=', () => {

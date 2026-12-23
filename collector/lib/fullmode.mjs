@@ -168,8 +168,9 @@ export class FullModePolicy {
     const name = sanitizeName(raw.name || path.basename(job.folder));
     const title = sanitizeName(`Ada ${name}`, 'Ada', 60);
     const remote = raw.remote === true;
-    const { command } = buildLaunch({ folder: job.folder, session, remote, name, title });
-    return { folder: job.folder, session, remote, name, title, command };
+    const orchestrator = raw.orchestrator === true && !session ? { orchestrator: true } : {};
+    const { command } = buildLaunch({ folder: job.folder, session, remote, name, title, ...orchestrator });
+    return { folder: job.folder, session, remote, name, title, command, ...orchestrator };
   }
 
   expired(job) { return !Number.isFinite(job.approvalExpiresAt) || this.now() >= job.approvalExpiresAt; }

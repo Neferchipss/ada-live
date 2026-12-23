@@ -8,7 +8,7 @@ import { ChatHub } from '../collector/lib/chat.mjs';
 import { FullModePolicy } from '../collector/lib/fullmode.mjs';
 import { LimitTracker } from '../collector/lib/limits.mjs';
 import { activeMap, isAdaSession, sessionActive } from '../collector/lib/journal.mjs';
-import { buildSessionMap, RECENT_ID } from '../docs/session-map.mjs';
+import { chats, openChats } from '../docs/model.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'ada-tv-'));
 const MIN = 60e3;
@@ -37,10 +37,8 @@ test('a human terminal session in the folder of a running Ada job is listed and 
   const s = setup({ jobs: [{ id: 'j1', agent: 'claude', mode: 'safe', status: 'running', title: 'Ada job', startedAt: t0, createdAt: t0, session: 'job-session-0001' }] });
   s.hub.external = () => ({ sessions: [term('human-session-0001', { cwd: s.proj, startedAt: t0 + 1000 })], tasks: [] });
   assert.ok(ids(s.hub).includes('human-session-0001'));
-  const map = buildSessionMap({ chat: s.hub.view(), projects: s.projects });
-  const alpha = map.children.find((c) => c.label === 'alpha');
-  assert.ok(alpha, 'under its project, in the active branch');
-  assert.ok(alpha.children.some((c) => c.meta.session === 'human-session-0001'));
+  const shown = openChats(chats({ chat: s.hub.view() }, Date.now()));
+  assert.deepEqual(shown.map((c) => [c.session, c.project, c.state]), [['human-session-0001', 'alpha', 'work']]);
 });
 
 test('the same-folder heuristic only applies while the first prompt is unknown', () => {
@@ -79,11 +77,7 @@ test('a delegated task appears as a task entry and on the Map under its project;
   const e = list.find((x) => x.source === 'task');
   assert.ok(e && list.filter((x) => x.source === 'task').length === 1);
   assert.deepEqual([e.agent, e.session, e.project, e.subfolder, e.status], ['task', 'task-abcd1234', 'alpha', 'src', 'working']);
-  const map = buildSessionMap({ chat: { sessions: list }, projects: s.projects });
-  const alpha = map.children.find((c) => c.label === 'alpha');
-  const src = alpha.children.find((c) => c.label === 'src');
-  assert.equal(src.children[0].meta.source, 'task');
-  assert.equal(src.children[0].meta.live, 1);
+  assert.equal(openChats(chats({ chat: { sessions: list } }, now))[0].state, 'work');
 });
 
 test('a fresh low-activity session counts as active in #sessionList, activeMap and the Map; an old idle one does not', () => {
@@ -100,9 +94,7 @@ test('a fresh low-activity session counts as active in #sessionList, activeMap a
   assert.equal(list.find((e) => e.session === 'stale-session-01').status, 'idle');
   const am = activeMap({ projects: s.projects, workRoot: s.work, sessions: [fresh, stale], now });
   assert.deepEqual(am.flatMap((g) => g.workers.map((w) => w.id)), ['fresh-session-01']);
-  const map = buildSessionMap({ chat: { sessions: list }, projects: s.projects }, now);
-  const alpha = map.children.find((c) => c.label === 'alpha');
-  assert.deepEqual(alpha.children.map((c) => c.meta.session), ['fresh-session-01']);
-  const recent = map.children.find((c) => c.id === RECENT_ID);
-  assert.ok(recent.children[0].children.some((c) => c.meta.session === 'stale-session-01'));
+  assert.deepEqual(openChats(chats({ chat: { sessions: list } }, now)).map((c) => c.session), ['fresh-session-01']);
+  Object.assign(fresh, { open: true, statusNote: 'replied, waiting for you' });
+  assert.equal(chats({ chat: s.hub.view() }, now)[0].state, 'wait', 'answered a minute ago: his turn, not working');
 });

@@ -1,10 +1,12 @@
 // Live PC stats: CPU and RAM from the OS, GPU from a long-running `nvidia-smi -lms` stream.
 // Keeps ~10 minutes of history for the page's sparklines.
+import fs from 'node:fs';
 import os from 'node:os';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 
 const SAMPLE_MS = 3000;
 const HISTORY = 200; // 200 x 3 s = 10 min
+const SLOW_MS = 60e3, HOUR = 60; // battery, disk and the hour of temperatures: once a minute
 // "Throttle reasons" bitmask from nvidia-smi: the ones that mean the GPU is being held back.
 const THROTTLE = { 0x4: 'power cap', 0x20: 'thermal (SW)', 0x40: 'thermal (HW)', 0x80: 'power brake', 0x8: 'HW slowdown' };
 
@@ -15,8 +17,23 @@ export class Stats {
     this.gpuName = '';
     this.lastCpu = os.cpus();
     this.#startGpu();
+    this.hour = [];
+    this.battery = null;
     this.timer = setInterval(() => this.#sample(), SAMPLE_MS);
+    this.slow = setInterval(() => this.#slow(), SLOW_MS);
+    setTimeout(() => this.#slow(), 5000).unref?.();
     this.#sample();
+  }
+
+  #slow() {
+    this.hour.push({ t: Date.now(), temp: this.gpu?.temp ?? null });
+    if (this.hour.length > HOUR) this.hour.shift();
+    try { const d = fs.statfsSync(process.env.SystemDrive ? `${process.env.SystemDrive}\\` : '/'); this.disk = { freeGB: Math.round(d.bavail * d.bsize / 2 ** 30), totalGB: Math.round(d.blocks * d.bsize / 2 ** 30) }; } catch { this.disk = null; }
+    if (process.platform !== 'win32') return;
+    execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', '$b = Get-CimInstance Win32_Battery | Select-Object -First 1; if ($b) { "$($b.EstimatedChargeRemaining) $($b.BatteryStatus)" }'], { windowsHide: true, timeout: 20e3 }, (e, out) => {
+      const m = /^(\d+) (\d+)/.exec(String(out || '').trim());
+      this.battery = m ? { pct: Math.min(100, Number(m[1])), plugged: Number(m[2]) !== 1 } : null; // 1 = running on battery
+    });
   }
 
   #startGpu() {
@@ -68,7 +85,7 @@ export class Stats {
     this.current = {
       cpu, cpuName: os.cpus()[0]?.model?.trim(), cores: now.length,
       ramUsedGB: +(memUsed / 2 ** 30).toFixed(1), ramTotalGB: Math.round(memTotal / 2 ** 30),
-      gpuName: this.gpuName, gpu: g, uptimeH: +(os.uptime() / 3600).toFixed(1),
+      gpuName: this.gpuName, gpu: g, battery: this.battery, disk: this.disk || null, uptimeH: +(os.uptime() / 3600).toFixed(1),
     };
   }
 
@@ -77,6 +94,7 @@ export class Stats {
     const h = this.history;
     return {
       now: this.current,
+      hour: { t0: this.hour[0]?.t || null, step: SLOW_MS, temp: this.hour.map((x) => x.temp) },
       history: { t0: h[0]?.t || Date.now(), step: SAMPLE_MS, cpu: h.map((x) => x.cpu), ram: h.map((x) => x.ram), gpu: h.map((x) => x.gpu), vram: h.map((x) => x.vram), temp: h.map((x) => x.temp) },
     };
   }

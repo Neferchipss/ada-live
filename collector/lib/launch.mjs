@@ -23,6 +23,9 @@ const CMD_UNSAFE = /["%^&|<>!\r\n\t\0]|[\x00-\x1f]/;
 // Parent Claude session variables make the new TUI act as a child session (spike §2): drop the whole family.
 const CLAUDE_ENV = /^CLAUDE(CODE$|_CODE_|_PID$|_EFFORT$|$)/;
 
+// The one opening message a launch can carry. Fixed text: nothing from the page is ever added to it.
+export const ORCHESTRATOR_PROMPT = 'You are the orchestrator for this project. Run ada-swarm guide and follow it, then run ada-swarm status. Tell me where things stand and wait for me.';
+
 /** Keeps only [A-Za-z0-9 ._-], collapses spaces, clips. Empty input gives the fallback. */
 export function sanitizeName(s, fallback = 'Ada', max = NAME_MAX) {
   const v = String(s ?? '').replace(/[^A-Za-z0-9 ._-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max).trim();
@@ -41,12 +44,13 @@ export const launchEnv = (env = process.env) => Object.fromEntries(Object.entrie
  *   + remote     ... --remote-control "<name>"     (all four forms verified in the spike)
  * Returns { file, args, line, command, options } where `command` is the claude part shown to Nefer.
  */
-export function buildLaunch({ folder, session = null, remote = false, name = 'Ada', title = 'Ada' } = {}) {
+export function buildLaunch({ folder, session = null, remote = false, name = 'Ada', title = 'Ada', orchestrator = false } = {}) {
   if (typeof folder !== 'string' || !path.isAbsolute(folder) || CMD_UNSAFE.test(folder) || folder.endsWith('\\')) throw new Error('Folder cannot be used on a command line.');
   if (session !== null && (typeof session !== 'string' || !SESSION_ID.test(session))) throw new Error('Bad session id.');
   const rcName = sanitizeName(name);
   const winTitle = sanitizeName(title);
   const parts = ['claude'];
+  if (orchestrator === true && !session) parts.push(`"${ORCHESTRATOR_PROMPT}"`);
   if (session) parts.push('--resume', session.toLowerCase());
   if (remote === true) parts.push('--remote-control', `"${rcName}"`);
   const command = parts.join(' ');

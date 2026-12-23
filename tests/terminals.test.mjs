@@ -9,7 +9,7 @@ import { FullModePolicy } from '../collector/lib/fullmode.mjs';
 import { LimitTracker } from '../collector/lib/limits.mjs';
 import { activeMap, sessionState, sessionOpen, sessionActive, Journal } from '../collector/lib/journal.mjs';
 import { claimedStart, mapOpenTerminals, markOpen, openTerminalSessions } from '../collector/lib/terminals.mjs';
-import { buildSessionMap, activeCount, ribbonSessions } from '../docs/session-map.mjs';
+import { chats, openChats } from '../docs/model.mjs';
 
 const MIN = 60e3;
 const T0 = Date.UTC(2026, 9, 25, 10, 0, 0);
@@ -123,11 +123,7 @@ test('an open quiet terminal is waiting in the switcher, Activity, Map and ribbo
   assert.equal(list[0].session, 'working-session', 'working sorts before waiting');
   const am = activeMap({ projects: s.projects, workRoot: s.work, sessions: sess.map((x) => ({ ...x, cwd: s.proj })), own: new Set(['ada-owned-session']), now: T0 });
   assert.deepEqual(am.flatMap((g) => g.workers.map((w) => [w.id, w.status])), [['working-session', 'working'], ['waiting-session', 'waiting']]);
-  const map = buildSessionMap({ chat: { sessions: list }, projects: s.projects }, T0);
-  assert.equal(activeCount(map), 2, 'N active = working + waiting');
-  const alpha = map.children.find((c) => c.label === 'alpha');
-  assert.equal(alpha.meta.working, 1);
-  assert.deepEqual(ribbonSessions(list, null).map((e) => e.session).sort(), ['waiting-session', 'working-session']);
+  assert.deepEqual(openChats(chats({ chat: { sessions: list } }, T0)).map((e) => e.session).sort(), ['waiting-session', 'working-session'], 'open = working + waiting');
   // the three views agree on who is active
   const ids = (xs) => xs.sort().join();
   assert.equal(ids(list.filter((e) => e.status !== 'idle').map((e) => e.session)), ids(am.flatMap((g) => g.workers.map((w) => w.id))));

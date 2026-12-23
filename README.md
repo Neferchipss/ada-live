@@ -1,8 +1,8 @@
 # Ada Live
 
-Read-only, password-encrypted viewer for what Ada (Claude), Codex and ChatGPT are doing on this laptop.
+A password-protected dashboard for this laptop: swarms, open chats, projects, limits and health.
 
-- `docs/` — the static page (GitHub Pages). Decrypts the feed in the browser; cannot run anything.
+- `docs/` — the static page (GitHub Pages). Decrypts the feed in the browser. `model.mjs` works out what to show, `draw.mjs` draws it, `app.js` does the rest.
 - `collector/collect.mjs` — reads Claude Code + Codex session logs, delegated tasks and `C:\Work`,
   encrypts a snapshot (PBKDF2-SHA256 600k → AES-256-GCM) into `docs/data/live.enc.json`.
 - `tools/delegate.mjs` — hand a job to Codex and log it as a task.
@@ -21,27 +21,26 @@ one login at a time, in the background). Only a refused renewal shows as signed 
 The 80 newest sessions plus any open terminal are listed; a log is parsed again only when its file changed.
 A folder holding four or more linked worktrees (an agent swarm) counts as one project.
 
-## Media in the Ada chat
+## What the page can do
 
-- Ada can show files on the phone: she ends a reply with an `<attach>[{"path","caption"}]</attach>` block
-  (max 6; paths must be absolute and inside `C:\Work` or `~/.ada-viewer/inbox`; png/jpg/webp/gif, mp4/webm/mov,
-  pdf, txt/md/json/csv). Images are shrunk to 1600 px, video is converted to 720p H.264 under 20 MB with ffmpeg,
-  results are cached in `~/.ada-viewer/media-cache` (500 MB cap, oldest first).
-- The phone's paperclip uploads up to 10 files of 25 MB each (images, video, pdf, text). Chunks are sealed with the
-  page key and reassembled in `~/.ada-viewer/inbox`; Ada is told the paths (videos: up to 8 frames, plus a transcript
-  if a local whisper with a cached model is installed). Limit: 10 files / 100 MB per 10 minutes.
-- Bytes travel as sealed chunks over the relay, fetched on demand by id; the snapshot only carries small metadata.
-  This needs the relay in `relay/` redeployed once (`cd relay && npx wrangler deploy`); until then the paperclip is
-  disabled and nothing else changes.
-- ffmpeg/ffprobe must be on PATH for video and for shrinking big images; without them video is refused with a message.
+Five pages: Home, Swarm, Activity, Projects, Laptop. Every project with an `ada-swarm` gets its own page at `#/swarm/<project>`,
+linked from its row in Projects. `collector/lib/swarms.mjs` reads the status file each swarm writes, blocks of its own included.
+
+The page can send six commands, each sealed with the password's key and accepted once, within a short time:
+
+- `session-view`, `list-sessions`: read a chat. There is no way to write into one.
+- `swarm`: pause, resume, mark an orchestrator's note as seen, or answer it. Runs `ada-swarm act` in that project's folder.
+- `propose-launch`, `approve`, `deny`: open an orchestrator on the laptop. Needs the approval PIN.
+
+The laptop refuses everything else (`COMMANDS` in `collect.mjs`), including the old chat, uploads and jobs. Their code is still
+in `collector/` but switched off. The version before this change is tagged `before-simplify`.
 
 ## Active work, conflict guard and change journal
 
 - **Active-work map** (`activeMap` in the snapshot): per project folder, who is working there right now: terminal
   Claude/Codex sessions (same `working` status the session readers already compute; a `blocked` session counts for
   30 minutes), Ada chat jobs (running, queued, awaiting approval) and delegated tasks. Ada's own sessions are left
-  out. The chat strip groups rows by project and shows the subfolder and a source label.
-- **Conflict guard**: before a safe or full job starts, `ChatHub` looks for an active terminal session or task whose
+  out. - **Conflict guard**: before a safe or full job starts, `ChatHub` looks for an active terminal session or task whose
   folder equals, contains or sits inside the job's folder. If there is one the job stays `queued` with a
   `holdReason`, is re-checked on every pump and collector tick, and starts by itself when clear. After 10 minutes
   a notice is posted in chat. **Run anyway** sends the sealed `override-hold` command, which only skips this check:
@@ -50,7 +49,7 @@ A folder holding four or more linked worktrees (an agent swarm) counts as one pr
 - **Change journal** (`~/.ada-viewer/journal.json`, newest 400 entries, 30 days): on each git refresh, new commits,
   branch changes and uncommitted file *names* (never contents; secret-looking names are dropped), credited to the
   session or job that was working in that project, plus a line when a terminal session goes from working to idle.
-  The last 50 show under Activity → Recent changes, and Ada gets a digest of what changed since her last turn.
+  The last 50 show in the timeline under Activity, and Ada gets a digest of what changed since her last turn.
 
 ### Proposed follow-up: Claude Code hooks (design note, not implemented)
 
