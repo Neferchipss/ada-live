@@ -1,8 +1,8 @@
 // One project's own page: a map of its areas with the workers in them, the team by account, and what is new.
 // The swarm sends the areas, the map and the colours (`page` in the project's ada-swarm.json); nothing about a project is written here.
 // Every value that comes from a snapshot goes through esc(), and names used in styles are checked.
-import { esc, icon, mins } from './draw.mjs?v=sm-6';
-import { plural, loginWord } from './model.mjs?v=sm-6';
+import { esc, icon, mins } from './draw.mjs?v=sm-7';
+import { plural, loginWord } from './model.mjs?v=sm-7';
 
 const list = (x) => (Array.isArray(x) ? x : []);
 const WORD = /^[a-z][a-z0-9-]{0,30}$/, COLOUR = /^#[0-9a-f]{6}$/i, FONT = /^[A-Za-z][A-Za-z0-9 ]{0,40}$/;
@@ -69,7 +69,7 @@ export function team(s) {
   return names.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).map((name) => {
     const mine = s.workersNow.filter((w) => w.login === name), want = seats[name] || { opus: 0, sonnet: 0 }, l = info.get(name);
     const row = (kind, n) => { const on = mine.filter((w) => (w.model === 'opus') === (kind === 'opus')); return [...on.map((w) => ({ kind, w })), ...Array(Math.max(0, n - on.length)).fill(0).map(() => ({ kind, w: null }))]; };
-    return { name, title: loginWord(name), places: [...row('opus', want.opus), ...row('sonnet', want.sonnet)], note: [Number.isFinite(l?.week) ? `${l.week}% of its week used` : '', l?.note ? String(l.note) : ''].filter(Boolean).join(', ') };
+    return { name, title: loginWord(name), places: [...row('opus', want.opus), ...row('sonnet', want.sonnet)], note: Number.isFinite(l?.week) ? `${l.week}% of its week used` : l?.note ? String(l.note) : '' };
   });
 }
 /** pic: the picture's address, or '' while there is none. */

@@ -138,3 +138,21 @@ test('a project with its own page: rooms, seats and words, and nothing from the 
   for (const h of [P.roomHtml(room), P.newsHtml(s.finishedTasks[0], now, ''), P.placeHtml(crew[1].places[0], now), P.placeHtml(crew[0].places[0], now), P.areaList(room, s), P.coachHtml(s, now), P.tally(s, 1), P.sentence(s)]) { assert.doesNotMatch(h, /<img|undefined|NaN/); }
   for (const [doing, words] of [['writing a/door.gd', 'Writing door.gd'], ['running ada-swarm play rooms/hall/trial_hall.tscn --do "x"', 'Playing it: hall'], ['running godot --headless --script res://tests/run_all.gd', 'Running the tests'], ['reading my24-1-start.png', 'Looking at a picture of it'], ['using Grep', 'Searching the files'], ['', 'Thinking']]) assert.equal(P.saying({ doing }), words, doing);
 });
+test("the project's own page: same version everywhere, only icons and ids that exist, nothing about any project in it", () => {
+  const html = read('game/index.html'), js = read('game/game.js'), all = html + js + read('game/feed.mjs') + read('game/style.css');
+  assert.deepEqual([...new Set([...(all + read('app.js')).matchAll(/\?v=([\w-]+)/g)].map((m) => m[1]))].length, 1);
+  for (const m of (js + read('project.mjs')).matchAll(/icon\('([\w-]+)'\)/g)) assert.ok(html.includes(`id="i-${m[1]}"`), `icon ${m[1]}`);
+  for (const m of js.matchAll(/\$\('#([\w-]+)'\)/g)) if (m[1] !== 'own-fonts') assert.ok(html.includes(`id="${m[1]}"`), `#${m[1]}`);
+  for (const m of js.matchAll(/: '(merge|check|eye|build|choice|pause|play|flag|edit)'/g)) assert.ok(html.includes(`id="i-${m[1]}"`), m[1]);
+  assert.doesNotMatch(all, /[\w.]+@[\w.]+\.\w+|C:\\\\|Desktop/);
+});
+test("the project's own page opens the feed with the password, refuses a wrong one, and asks the laptop only while it is connected", async () => {
+  const { openFeed } = await import('../docs/game/feed.mjs');
+  const env = await sealFor({ generatedAt: now, swarms: [] }, 'right'), store = new Map(), got = [];
+  Object.assign(globalThis, { localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) }, fetch: async () => ({ ok: true, json: async () => env }) });
+  const make = () => openFeed({ config: { source: 'local', path: 'x', pollSec: 3600 }, onData: (d) => got.push(d) });
+  const a = make(); await assert.rejects(a.unlock('wrong', true), { name: 'OperationError' }); assert.equal(a.isOpen(), false); assert.equal(store.size, 0);
+  await a.unlock('right', true); assert.equal(got.length, 1); assert.equal(a.isOpen(), true); await assert.rejects(a.ask({ type: 'swarm' }), /not connected/);
+  const b = make(); assert.equal(await b.restore(), true); assert.equal(got.length, 2);
+  a.lock(); b.lock(); assert.equal(store.size, 0); assert.equal(await make().restore(), false);
+});

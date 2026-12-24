@@ -1,0 +1,1 @@
+{ "name": "Project", "short_name": "Project", "start_url": "./", "display": "standalone", "background_color": "#15141a", "theme_color": "#15141a", "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }] }
