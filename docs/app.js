@@ -2,11 +2,10 @@
 // It can send five things, each sealed with the same key: read a chat, answer a swarm's note, pause or resume a swarm,
 // star a folder,
 // and start an orchestrator (which also needs the PIN). The laptop refuses everything else.
-import * as M from './model.mjs?v=sm-5';
-import * as D from './draw.mjs?v=sm-5';
-import { approvalMessage, noteKey } from './approvals.mjs?v=sm-5';
-import { launchJobFor, launchRefusal } from './launch.mjs?v=sm-5';
-import * as P from './project.mjs?v=sm-5';
+import * as M from './model.mjs?v=sm-6';
+import * as D from './draw.mjs?v=sm-6';
+import { approvalMessage, noteKey } from './approvals.mjs?v=sm-6';
+import { launchJobFor, launchRefusal } from './launch.mjs?v=sm-6';
 
 const { esc, icon, mins } = D;
 const $ = (s) => document.querySelector(s);
@@ -309,7 +308,6 @@ function render() {
   const now = Date.now(), sw = M.swarms(data), ch = M.chats(data, now);
   for (const [k, t] of gone) if (now - t > 60e3) gone.delete(k);
   S = { now, sw, ch, you: M.forYou(sw, ch, now).filter((x) => !gone.has(x.key)) };
-  if (page !== 'swarm') dress(null);
   guarded('the connection', drawConnection);
   guarded(`the ${page} page`, { home: drawHome, swarm: drawSwarm, activity: drawActivity, projects: drawProjects, laptop: drawLaptop }[page]);
   guarded('the start window', syncStart);
@@ -376,10 +374,6 @@ function drawSwarm() {
     return;
   }
   const busy = S.sw.filter((s) => s.workersNow.length), n = busy.reduce((a, s) => a + s.workersNow.length, 0);
-  const own = !!one?.page && S.sw.length > 0;
-  $('#own').hidden = !own; $('#swarm-stage').hidden = own; $('#swarm-say').hidden = own;
-  if (own) { put(main, ''); put(side, ''); return drawOwn(one); }
-  dress(null);
   text($('#swarm-say'), one ? one.name : n ? `${M.count(n, 'worker')} on ${busy.length === 1 ? busy[0].name : M.count(busy.length, 'project').toLowerCase()}.` : 'No workers running.');
   if (!one) {
     put(main, `<div class="dia">${D.swarmMap(S.sw, width(main) || 340, S.now)}</div>`);
@@ -388,74 +382,6 @@ function drawSwarm() {
   const week = $('#week'), days = M.finishedPerDay(one ? [one] : S.sw, S.now), names = DAYS(7);
   if (week) put(week, D.bars(days.map((v, i) => [names[i], v]), width(week) || 300, 'finished'));
 }
-
-/* ---- a project with its own page: map, team, what is new ---- */
-const pics = new Map(); // "swarm:task" -> { at, src, asked }
-let picBusy = false;
-/** The newest picture of a task, asked from the laptop one at a time. '' until it is here. */
-function picture(s, t) {
-  if (!t?.picture) return '';
-  const k = `${s.id}:${t.id}`, had = pics.get(k) || { at: 0, src: '', asked: 0 };
-  if (had.at !== t.picture && !picBusy && wsLive && Date.now() - had.asked > 12e3) {
-    picBusy = true; had.asked = Date.now(); pics.set(k, had);
-    ask({ type: 'swarm-picture', swarm: s.id, task: t.id }).then((r) => { if (r.ok && /^[A-Za-z0-9+/=]+$/.test(r.jpg || '')) Object.assign(had, { at: r.at, src: `data:image/jpeg;base64,${r.jpg}` }); }).catch(() => {}).finally(() => { picBusy = false; if (password !== null || keyCache.key) render(); });
-  }
-  return had.src;
-}
-/** The project's colours reach the whole page, the bar at the top included. */
-let dressed = '';
-function dress(s) {
-  const key = s ? JSON.stringify(s.page.look || {}) : '';
-  if (key === dressed) return;
-  dressed = key;
-  const b = document.body, { vars, fonts } = P.lookOf(s?.page);
-  for (const k of [...(b.style || [])]) if (k.startsWith('--')) b.style.removeProperty(k);
-  b.classList.toggle('dressed', !!s);
-  if (s) for (const [k, v] of Object.entries(vars)) b.style.setProperty(k, v);
-  if (fonts.length && !document.querySelector('#own-fonts')) { const l = document.createElement('link'); l.id = 'own-fonts'; l.rel = 'stylesheet'; l.href = P.fontAddress(fonts); document.head.appendChild(l); }
-}
-function drawOwn(s) {
-  dress(s);
-  const root = $('#own'), rooms = P.areas(s), wide = P.rows(s.page.map?.wide), tall = P.rows(s.page.map?.tall), crew = P.team(s), mine = S.you.filter((x) => x.swarm === s.id);
-  const news = [...s.merging, ...s.finishedTasks].slice(0, 30), shape = [s.id, rooms.map((a) => a.id), wide, tall, crew.map((c) => [c.name, c.places.length]), Math.min(news.length, newsShown)];
-  put(root, `<!--${esc(JSON.stringify(shape))}--><div class="hero"><div class="h-text"><h1>${esc(s.name)}</h1><p class="h-line">${esc(s.page.line || '')}</p><p class="h-n" data-part="count"></p><p class="h-now" data-part="now"></p><dl class="tally" data-part="tally"></dl><div data-part="acts"></div></div>`
-    + `<figure class="yard"><div class="plan${wide && tall ? '' : ' loose'}">${rooms.map((a) => `<button type="button" class="room" data-area="${a.id}"></button>`).join('')}</div><figcaption>${icon('spark')}A room gets brighter as its pieces go in. Each dot is a worker: the big orange ones are Opus, the small white ones Sonnet. Press a room to look inside.</figcaption></figure></div>`
-    + `<section class="stitch"><h2>The team, live</h2>${crew.map((c) => `<div class="acc"><div class="acc-h"><h3>${esc(c.title)}</h3><p data-note="${esc(c.name)}"></p></div><div class="seats">${c.places.map((_, i) => `<div data-seat="${esc(c.name)}|${i}"></div>`).join('')}</div></div>`).join('')}<p class="coach" data-part="coach"></p></section>`
-    + `<div class="stitch halves"><section class="book"><h2>New in the game</h2>${news.length ? news.slice(0, newsShown).map((_, i) => `<div data-news="${i}"></div>`).join('') : '<p class="none">Nothing is in yet. The first pieces show up here with a picture.</p>'}${news.length > newsShown ? '<button type="button" class="b" data-more-news="1">Show more</button>' : ''}</section>`
-    + `<div class="h-side"><section><h2>For you</h2><div id="one-notes"></div></section><section><h2>Just happened</h2><div data-part="feed"></div></section></div></div>`
-    + `<section class="stitch"><h2>Every piece</h2><div class="pieces">${rooms.map((a) => `<div data-list="${a.id}"></div>`).join('')}</div></section>${s.blocks.length ? '<section class="stitch"><h2>Good to know</h2><div class="blocks" data-part="blocks"></div></section>' : ''}`);
-  const part = (n) => root.querySelector(`[data-part="${n}"]`), plan = root.querySelector('.plan');
-  if (!part('count') || !plan) return;
-  plan.style.setProperty('--wide', wide || 'none'); plan.style.setProperty('--tall', tall || 'none');
-  put(part('count'), `<b>${s.counts.done}</b><span>of ${s.counts.total} pieces are in the game</span>`);
-  text(part('now'), P.sentence(s)); put(part('tally'), P.tally(s, mine.filter((x) => x.amber).length));
-  const line = said.get(`p${s.id}`);
-  put(part('acts'), `${s.running ? `<button type="button" class="b" data-pause="${esc(s.id)}" data-to="${s.paused ? 'resume' : 'pause'}">${icon(s.paused ? 'play' : 'pause')}${s.paused ? 'Resume the team' : 'Pause the team'}</button>` : ''}${line ? `<p class="fine" role="status">${esc(line)}</p>` : ''}`);
-  for (const a of rooms) {
-    const el = root.querySelector(`.room[data-area="${a.id}"]`);
-    if (wide && tall) el.style.gridArea = a.id;
-    el.style.setProperty('--lit', a.share.toFixed(2)); el.classList.toggle('busy', a.workers.length > 0); el.classList.toggle('full', a.share === 1);
-    put(el, P.roomHtml(a)); put(root.querySelector(`[data-list="${a.id}"]`), P.areaList(a, s));
-  }
-  for (const c of crew) {
-    text(root.querySelector(`[data-note="${CSS.escape(c.name)}"]`), c.note);
-    c.places.forEach((p, i) => put(root.querySelector(`[data-seat="${CSS.escape(`${c.name}|${i}`)}"]`), P.placeHtml(p, S.now, p.w ? picture(s, p.w) : '')));
-  }
-  news.slice(0, newsShown).forEach((t, i) => put(root.querySelector(`[data-news="${i}"]`), P.newsHtml(t, S.now, picture(s, t))));
-  put(part('coach'), P.coachHtml(s, S.now)); put(part('feed'), feedOf([s], false));
-  drawNotes(root.querySelector('#one-notes'), mine, 'Nothing right now.');
-  if (part('blocks')) { put(part('blocks'), s.blocks.map(blockHtml).join('')); for (const el of part('blocks').querySelectorAll('[data-bars]')) put(el, D.bars(s.blocks[el.dataset.bars].bars, width(el) || 220, '', 90, false)); }
-  if ($('#piece').open) drawPiece();
-}
-let newsShown = 6, peek = null; // what the window shows: { area } or { task }
-function drawPiece() {
-  const s = S.sw.find((x) => x.id === swarmId) || (S.sw.length === 1 ? S.sw[0] : null);
-  if (!s || !peek) return;
-  if (peek.area) { const a = P.areas(s).find((x) => x.id === peek.area); if (a) put($('#piece-body'), `<h2 id="piece-title">${esc(a.name)}</h2><p>${esc(a.about || '')}</p><ul class="in-room">${a.tasks.map((t) => P.pieceRow(t, s)).join('') || '<li>Nothing planned here yet.</li>'}</ul>`); return; }
-  const t = s.tasks.find((x) => x.id === peek.task), w = s.workersNow.find((x) => x.id === peek.task), src = picture(s, t);
-  if (t) put($('#piece-body'), `<h2 id="piece-title">${esc(t.title)}</h2><p>${esc([P.stateWord(t, s), w ? P.saying(w) : '', t.finished ? ago(t.finished) : '', t.sent ? `sent back ${t.sent === 1 ? 'once' : `${t.sent} times`}` : ''].filter(Boolean).join(', '))}</p>${src ? `<img src="${src}" alt="The newest picture of it">` : ''}${t.said ? `<p>${esc(t.said)}</p>` : ''}${t.why ? `<p>${esc(t.why)}</p>` : ''}`);
-}
-function openPiece(what) { peek = what; $('#piece-body').drawn = null; drawPiece(); if (!$('#piece').open) $('#piece').showModal(); }
 
 function drawOne(s, main, side) {
   const { done, total } = s.counts, active = s.workersNow.length + s.merging.length, wait = Math.max(0, total - done - active);
@@ -735,9 +661,6 @@ function onTap(e) {
   const hit = (n) => e.target.closest(`[data-${n}]`);
   let b;
   if ((b = hit('chat'))) { const [agent, session] = b.dataset.chat.split('|'); openReader(agent, session); }
-  else if ((b = hit('piece'))) openPiece({ task: Number(b.dataset.piece) });
-  else if ((b = hit('area'))) openPiece({ area: b.dataset.area });
-  else if (hit('more-news')) { newsShown += 12; render(); }
   else if ((b = hit('swarm'))) go('swarm', b.dataset.swarm);
   else if ((b = hit('task'))) { const id = Number(b.dataset.task); pickedTask = pickedTask === id ? 0 : id; render(); }
   else if ((b = hit('ok'))) { const x = noteOf(b.dataset.ok); if (x) act(x.key, { swarm: x.swarm, action: 'seen', note: x.note }, () => gone.set(x.key, Date.now())); }
@@ -762,18 +685,17 @@ function chooseIn(group, fn) {
 function lock(msg = '') {
   clearTimeout(timer);
   disconnectRelay();
-  dress(null); peek = null;
-  for (const d of ['#read', '#start-dlg', '#piece']) if ($(d).open) $(d).close();
+  for (const d of ['#read', '#start-dlg']) if ($(d).open) $(d).close();
   for (const p of pending.values()) { clearTimeout(p.timer); p.rej(new Error('Locked.')); }
   pending.clear();
   password = null;
   keyCache = { salt: null, key: null };
   data = null; S = { sw: [], ch: [], you: [], now: 0 };
   lastEtag = '';
-  for (const m of [pics, gone, drafts, said, openRows, openFolders, pinTries, open]) m.clear();
+  for (const m of [gone, drafts, said, openRows, openFolders, pinTries, open]) m.clear();
   pinSaid = '';
   // Nothing that was readable stays in the page.
-  for (const id of ['#notes', '#sw', '#mych', '#lim', '#pick', '#swarm-main', '#swarm-side', '#own', '#piece-body', '#cmap', '#tl', '#plist', '#stats', '#temp', '#accts', '#read-log', '#start-project', '#err-bar']) { const el = $(id); el.drawn = null; el.innerHTML = ''; }
+  for (const id of ['#notes', '#sw', '#mych', '#lim', '#pick', '#swarm-main', '#swarm-side', '#cmap', '#tl', '#plist', '#stats', '#temp', '#accts', '#read-log', '#start-project', '#err-bar']) { const el = $(id); el.drawn = null; el.innerHTML = ''; }
   for (const id of ['#say', '#swarm-say', '#act-say', '#lap-say', '#read-title', '#read-sub', '#stale']) $(id).textContent = '';
   shownErrors.clear();
   try { localStorage.removeItem(STORE_KEY); } catch {}
@@ -829,7 +751,7 @@ async function boot() {
   $('#start-form').addEventListener('submit', (e) => { e.preventDefault(); submitStart(); });
   $('#start-dlg').addEventListener('close', closeStart);
   $('#read').addEventListener('close', closeReader);
-  for (const d of ['#read', '#start-dlg', '#piece']) $(d).addEventListener('click', (e) => { if (e.target === $(d) || e.target.closest('[data-close]')) $(d).close(); });
+  for (const d of ['#read', '#start-dlg']) $(d).addEventListener('click', (e) => { if (e.target === $(d) || e.target.closest('[data-close]')) $(d).close(); });
   $('#app').addEventListener('click', onTap);
   $('#app').addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('svg')) { e.preventDefault(); onTap(e); } });
   $('#app').addEventListener('input', (e) => { if (e.target.dataset?.draft) drafts.set(e.target.dataset.draft, e.target.value); });
