@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { readSwarms, checkAct, swarmAct, inSwarmCopy } from '../collector/lib/swarms.mjs';
+import { readSwarms, checkAct, swarmAct, swarmPicture, inSwarmCopy } from '../collector/lib/swarms.mjs';
 import { ChatHub } from '../collector/lib/chat.mjs';
 import { buildLaunch, ORCHESTRATOR_PROMPT } from '../collector/lib/launch.mjs';
 import { AppUse } from '../collector/lib/apps.mjs';
@@ -91,4 +91,12 @@ test('commits per day: today last, older than two weeks left out', () => {
   const now = new Date(2026, 11, 23, 12).getTime(), d = 86400e3;
   const days = daysOf([now, now - 1000, now - d, now - 13 * d, now - 14 * d, now + 3 * d], now);
   assert.equal(days.length, 14); assert.equal(days[13], 2); assert.equal(days[12], 1); assert.equal(days[0], 1); assert.equal(days.reduce((a, b) => a + b), 4);
+});
+test('pictures: only the ones a listed swarm keeps, made small once', async () => {
+  const h = home(view('a', { tasks: [{ id: 3 }] })), l = readSwarms({ home: h }), dir = path.join(h, 'projects', 'a', 'pictures'); let n = 0;
+  const get = (cmd) => swarmPicture(cmd, { swarms: l, home: h, shrink: async () => { n++; return Buffer.from('small'); } });
+  for (const cmd of [{ swarm: 'b', task: 3 }, { swarm: 'a', task: 4 }, { swarm: 'a', task: '../../x' }, { swarm: 'a' }]) assert.equal((await get(cmd)).err, 'no such task');
+  assert.equal((await get({ swarm: 'a', task: 3 })).err, 'no picture yet');
+  fs.mkdirSync(dir); fs.writeFileSync(path.join(dir, 't3.png'), 'x');
+  const r = await get({ swarm: 'a', task: 3 }); assert.equal(Buffer.from(r.jpg, 'base64').toString(), 'small'); assert.ok(r.at); await get({ swarm: 'a', task: 3 }); assert.equal(n, 1);
 });

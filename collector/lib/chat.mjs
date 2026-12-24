@@ -115,6 +115,7 @@ export class ChatHub {
     // The simplified page only looks, answers swarm notes and starts sessions. With `only`, every other command is refused.
     this.only = services.only ? new Set(services.only) : null;
     this.swarmAct = services.swarmAct || null;
+    this.swarmPicture = services.swarmPicture || null;
     this.setPin = services.setPin || null;
     this.lsTimes = [];                                      // list-sessions answer times (last minute)
     this.ffmpegOk = undefined;
@@ -206,13 +207,14 @@ export class ChatHub {
     if (cmd.type === 'propose-launch') return this.#proposeLaunch(cmd);
     if (cmd.type === 'swarm') return this.#answer(this.swarmAct, cmd);
     if (cmd.type === 'pin') return this.#answer(this.setPin, cmd);
+    if (cmd.type === 'swarm-picture') return this.#answer(this.swarmPicture, cmd, true);
     return 'unknown type';
   }
 
   // Swarm notes, pause/resume, pins. The result goes back to the page that asked.
-  #answer(service, cmd) {
+  #answer(service, cmd, quiet = false) {
     if (!service) return 'unknown type';
-    service(cmd).catch((e) => ({ ok: false, err: clip(e.message, 120) })).then((r) => { this.#svSend(cmd.id, r); this.onChange(); });
+    service(cmd).catch((e) => ({ ok: false, err: clip(e.message, 120) })).then((r) => { this.#svSend(cmd.id, r); if (!quiet) this.onChange(); });
     return null;
   }
 

@@ -61,6 +61,30 @@ export function checkAct(cmd, swarms) {
   return { dir: s.dir, input };
 }
 
+const kept = new Map(); // small copies of pictures already sent
+/** The newest picture of one task, small enough for a phone. Only the pictures a listed swarm keeps itself. */
+export async function swarmPicture(cmd, { swarms = readSwarms(), home = SWARM_HOME, shrink = small } = {}) {
+  const s = swarms.find((x) => x.id === cmd.swarm), t = s?.tasks.find((x) => x.id === cmd.task);
+  if (!t || !Number.isSafeInteger(cmd.task)) return { ok: false, err: 'no such task' };
+  const file = path.join(home, 'projects', s.id, 'pictures', `t${t.id}.png`);
+  let st;
+  try { st = fs.statSync(file); } catch { return { ok: false, err: 'no picture yet' }; }
+  const key = `${file}|${Math.round(st.mtimeMs)}`;
+  if (!kept.has(key)) {
+    const jpg = await shrink(file);
+    if (!jpg?.length || jpg.length > 600_000) return { ok: false, err: 'the picture could not be made small' };
+    for (const k of [...kept.keys()].filter((k) => k.startsWith(`${file}|`)).concat(kept.size > 80 ? [kept.keys().next().value] : [])) kept.delete(k);
+    kept.set(key, jpg.toString('base64'));
+  }
+  return { ok: true, at: Math.round(st.mtimeMs), jpg: kept.get(key) };
+}
+function small(file) {
+  return new Promise((resolve) => {
+    const out = [], p = spawn('ffmpeg', ['-v', 'error', '-i', file, '-frames:v', '1', '-vf', "scale='min(720,iw)':-2", '-q:v', '6', '-f', 'mjpeg', 'pipe:1'], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], timeout: 15e3 });
+    p.stdout.on('data', (d) => out.push(d)); p.on('error', () => resolve(null)); p.on('close', (code) => resolve(code === 0 ? Buffer.concat(out) : null));
+  });
+}
+
 export function swarmAct(cmd, { swarms = readSwarms(), program = swarmProgram(), timeoutMs = 12e3 } = {}) {
   const c = checkAct(cmd, swarms);
   if (c.err) return Promise.resolve({ ok: false, err: c.err });

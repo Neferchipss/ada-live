@@ -100,7 +100,7 @@ test('PIN refusals in words, and the start it belongs to', () => {
   assert.equal(launchRefusal([{ role: 'system', cid: 'a', text: 'no' }], 'a'), 'no');
 });
 test('the page has every part the program uses, one version everywhere, and nothing personal', () => {
-  const app = read('app.js'), html = read('index.html'), all = app + html + read('model.mjs') + read('draw.mjs');
+  const app = read('app.js'), html = read('index.html'), all = app + html + read('model.mjs') + read('draw.mjs') + read('project.mjs');
   const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
   for (const m of app.matchAll(/\$\('#([\w-]+)'\)/g)) assert.ok(ids.has(m[1]) || ['week', 'one-notes'].includes(m[1]), m[1]);
   for (const m of all.matchAll(/#i-([a-z]+)"/g)) assert.ok(ids.has(`i-${m[1]}`), m[1]);
@@ -125,4 +125,16 @@ test('the real page unlocks, draws every tab and forgets everything when locked'
   await d.els.get('lock').fire('click');
   for (const id of ['notes', 'sw', 'swarm-main', 'plist', 'cmap']) assert.equal(d.els.get(id).innerHTML, '', id);
   d.restore();
+});
+test('a project with its own page: rooms, seats and words, and nothing from the laptop becomes markup or style', async () => {
+  const P = await import('../docs/project.mjs');
+  const page = { line: BAD, look: { ground: '#5c101b', ink: 'red;}', display: 'Khand', text: BAD }, areas: [{ id: 'guns', name: BAD, about: BAD }, { id: 'x"y', name: 'no' }], map: { wide: ['guns guns'], tall: ['guns" evil'] } };
+  const [s] = M.swarms({ swarms: [swarm({ page, crew: { seats: { claude: { opus: 1, sonnet: 2 }, claude4: { opus: 1, sonnet: 1 } }, logins: [{ name: 'claude4', week: 7, note: BAD }] }, coach: { looked: null, said: null },
+    tasks: [task(1, 'done', { area: 'guns', title: BAD, said: BAD, finished: now }), task(2, 'working', { area: 'guns', model: 'opus', login: 'claude4', phase: 'reviewing', doing: 'writing guns/door.gd', since: now }), task(3, 'ready', { area: null })] })] });
+  assert.deepEqual(P.lookOf(page), { vars: { '--ground': '#5c101b', '--display-font': "'Khand'" }, fonts: ['Khand'] });
+  assert.equal(P.rows(page.map.wide), '"guns guns"'); assert.equal(P.rows(page.map.tall), ''); assert.equal(P.rows(undefined), '');
+  const [room, ...more] = P.areas(s); assert.equal(more.length, 0); assert.deepEqual([room.done, room.tasks.length, room.workers.length, room.share], [1, 2, 1, 0.5]);
+  const crew = P.team(s); assert.deepEqual(crew.map((c) => [c.title, c.places.map((p) => (p.w ? p.w.id : 0))]), [['Claude 1', [0, 0, 0]], ['Claude 4', [2, 0]]]);
+  for (const h of [P.roomHtml(room), P.newsHtml(s.finishedTasks[0], now, ''), P.placeHtml(crew[1].places[0], now), P.placeHtml(crew[0].places[0], now), P.areaList(room, s), P.coachHtml(s, now), P.tally(s, 1), P.sentence(s)]) { assert.doesNotMatch(h, /<img|undefined|NaN/); }
+  for (const [doing, words] of [['writing a/door.gd', 'Writing door.gd'], ['running ada-swarm play rooms/hall/trial_hall.tscn --do "x"', 'Playing it: hall'], ['running godot --headless --script res://tests/run_all.gd', 'Running the tests'], ['reading my24-1-start.png', 'Looking at a picture of it'], ['using Grep', 'Searching the files'], ['', 'Thinking']]) assert.equal(P.saying({ doing }), words, doing);
 });

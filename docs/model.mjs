@@ -88,6 +88,9 @@ export function swarmLine(s) {
   return `${n}, ${s.workersNow.length ? plural(s.workersNow.length, 'worker') : s.merging.length ? 'merging' : 'getting ready'}`;
 }
 
+/** claude2 -> Claude 2, the way he says it. */
+export const loginWord = (n) => String(n || '').replace(/^claude(\d*)$/, (_, d) => `Claude ${d || 1}`);
+
 // ---------- limits ----------
 export const HIGH = 70;
 /** claude, claude2 … as he starts them on the laptop. */

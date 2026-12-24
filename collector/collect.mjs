@@ -29,7 +29,7 @@ import { FeedPublisher } from './lib/feed.mjs';
 import { buildGitActivity, unpushedList } from './lib/gitactivity.mjs';
 import { Journal, activeMap, attribute, sessionState } from './lib/journal.mjs';
 import { readPins, setPin } from './lib/pins.mjs';
-import { readSwarms, swarmAct, inSwarmCopy } from './lib/swarms.mjs';
+import { readSwarms, swarmAct, swarmPicture, inSwarmCopy } from './lib/swarms.mjs';
 import { openTerminalSessions, refreshOpenTerminals, markOpen } from './lib/terminals.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -67,7 +67,7 @@ function withOpen(sessions) {
 // A swarm's workers have their own page; they are not chats of Nefer's.
 const claudeSessions = () => collectClaude({ keep: new Set(openTerminalSessions().map((o) => o.id)) }).filter((s) => !inSwarmCopy(s.cwd));
 // The page no longer chats, uploads or runs jobs: these are the only commands the laptop still takes from it.
-const COMMANDS = ['session-view', 'list-sessions', 'propose-launch', 'approve', 'deny', 'swarm', 'pin'];
+const COMMANDS = ['session-view', 'list-sessions', 'propose-launch', 'approve', 'deny', 'swarm', 'swarm-picture', 'pin'];
 function externals() {
   if (Date.now() - ext.t > 8000) ext = { t: Date.now(), sessions: withOpen([...claudeSessions(), ...collectCodex()]), tasks: collectTasks() };
   return ext;
@@ -270,7 +270,7 @@ if (once) {
     relayMedia: () => relay?.mediaOk,
     // Nefer's own terminals: the switcher, Map and conflict guard read them through here.
     // Launch picker: which Claude sessions a terminal has open right now (pid files), whatever their age.
-    services: { only: COMMANDS, swarmAct: (cmd) => swarmAct(cmd), setPin: async (cmd) => setPin(cmd, { projects: work.list(), root: cfg.workRoot }), external: externals, openTerminals: () => openTerminalSessions() },
+    services: { only: COMMANDS, swarmAct: (cmd) => swarmAct(cmd), swarmPicture: (cmd) => swarmPicture(cmd), setPin: async (cmd) => setPin(cmd, { projects: work.list(), root: cfg.workRoot }), external: externals, openTerminals: () => openTerminalSessions() },
   });
   if (cfg.relayUrl && cfg.relayKey) {
     relay = new RelayClient(cfg.relayUrl, cfg.relayKey, (n) => { if (n > 0 && !streaming) streamLoop(); }, onCommand);
