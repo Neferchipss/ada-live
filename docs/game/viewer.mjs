@@ -1,7 +1,7 @@
 // The model at the top of an entry's window: it is there at once, next and previous are prepared beforehand, and everything
 // that can be done with it is on or right under the picture. turntable.mjs does the drawing and is only loaded when needed.
-import * as A from '../art.mjs?v=sm-22';
-import { standing, travels } from '../moves.mjs?v=sm-22';
+import * as A from '../art.mjs?v=sm-23';
+import { standing, travels } from '../moves.mjs?v=sm-23';
 
 const KEPT = 'viewer-look', HINT = 'viewer-hint';
 const PHONE_FLAT = '(orientation:landscape) and (max-height:500px) and (pointer:coarse)';
@@ -13,7 +13,7 @@ const keyOf = (s, a) => `${s.id}:${a.id}:${a.model.v}`;
  * dialog: the entry window. data(): { s, l, kind } as the page has it now. models: where the bytes come from.
  * still(s, a): a picture of the entry the page already has. go(id): show another entry. put(el, html): the page's own drawing.
  */
-export function viewer({ dialog, data, models, still, go, put, load = () => import('./turntable.mjs?v=sm-22') }) {
+export function viewer({ dialog, data, models, still, go, put, load = () => import('./turntable.mjs?v=sm-23') }) {
   const $ = (id) => dialog.querySelector(`#${id}`);
   const stage = $('v-stage'), at = $('v-at');
   const look = { light: 'day', look: 'colour', bones: false, person: false, ...read(KEPT, {}) };
