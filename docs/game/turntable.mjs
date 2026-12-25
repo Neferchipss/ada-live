@@ -90,7 +90,7 @@ export async function putOnTable(canvas, bytes, { real = false, still = false, o
   const marks = new T.LineSegments(new T.BufferGeometry(), new T.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: .28 })), at = [];
   for (let i = 0; i < 72; i++) { const a = i / 72 * Math.PI * 2, r = wide * 1.3, l = i % 18 ? (i % 6 ? .025 : .05) : .1; at.push(Math.cos(a) * r, 0, Math.sin(a) * r, Math.cos(a) * r * (1 - l), 0, Math.sin(a) * r * (1 - l)); }
   marks.geometry.setAttribute('position', new T.Float32BufferAttribute(at, 3)); stand.add(marks);
-  const sun = new T.DirectionalLight(), s = sun.shadow; sun.castShadow = true; s.mapSize.set(1024, 1024); s.radius = 3; s.normalBias = reach * .004; s.bias = -.0004;
+  const sun = new T.DirectionalLight(), s = sun.shadow; sun.castShadow = true; s.mapSize.set(1536, 1536); s.radius = 4; s.normalBias = reach * .004; s.bias = -.0004;
   Object.assign(s.camera, { left: -reach * 1.7, right: reach * 1.7, top: reach * 1.7, bottom: -reach * 1.7, near: .01, far: reach * 14 }); scene.add(sun, sun.target); sun.target.position.y = size.y * .4;
 
   const turn = new OrbitControls(eye, canvas);

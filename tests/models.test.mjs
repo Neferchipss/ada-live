@@ -72,6 +72,7 @@ test('locking removes what is kept, also of a model that is still coming', async
   await models.get(swarm, entry(1)); assert.equal(shelf.data.size, 1);
   const late = models.get(swarm, entry(2)).catch((e) => e.message); await models.clear();
   assert.match(await late, /Locked/); await wait(30); assert.equal(shelf.data.size, 0);
+  await models.fill(swarm, [entry(3)]); assert.equal(shelf.data.size, 1, 'after signing in again it goes on as before');
 });
 test('when nothing can be kept, a model still opens and nothing is fetched ahead', async () => {
   const no = async () => { throw new Error('no storage'); }, feed = laptop(), { models } = storeFor(feed, { get: no, put: no, note: no, list: no, remove: no, clear: no });
@@ -93,6 +94,7 @@ test('models are fetched quietly: those with movements first, one at a time, nev
   const held = new Promise((r) => { release = r; }), busy = laptop({ answer: async (cmd, r) => { if (cmd.art === 9) await held; return r; } }), two = storeFor(busy).models;
   const his = two.get(swarm, entry(9)); await two.fill(swarm, [entry(1)]); assert.ok(busy.asks.every((c) => c.art === 9), 'nothing else while he waits');
   release(); same(await his);
+  await two.fill(swarm, [entry(1)]); assert.equal(busy.asks.filter((c) => c.art === 1).length, 3, 'and it goes on afterwards');
   const off = laptop(); off.live = false; await storeFor(off).models.fill(swarm, [entry(1)]); assert.equal(off.asks.length, 0);
 });
 

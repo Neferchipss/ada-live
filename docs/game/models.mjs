@@ -33,7 +33,7 @@ export function deviceShelf(name = 'ada-models') {
 
 /** feed: the page's sealed feed. shelf: where models are kept. */
 export function modelStore({ feed, shelf = deviceShelf(), cap = CAP, saving = () => !!globalThis.navigator?.connection?.saveData, pause = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
-  const memory = new Map(), jobs = new Map(), failed = new Map();
+  const memory = new Map(), jobs = new Map(), failed = new Map(), have = new Set(); // have: seen on the shelf, not looked at again
   let turns = 0, urgent = 0, quiet = false, usable = true, wanted = null;
   const keyOf = (s, a) => `${s.id}:${a.id}:${a.model.v}`, nameOf = (s, a) => feed.nameFor(`${s.id}|${a.id}`);
   const remember = (key, bytes) => { memory.delete(key); while (memory.size >= HELD) memory.delete(memory.keys().next().value); memory.set(key, bytes); };
@@ -115,7 +115,7 @@ export function modelStore({ feed, shelf = deviceShelf(), cap = CAP, saving = ()
         if (job.turn !== turns) throw stop('Locked.');
         await keepIt(s, a, packed, job.turn);
         return bytes;
-      })().finally(() => { if (jobs.get(key) === job) jobs.delete(key); if (job.urgent) urgent--; });
+      })().finally(() => { if (jobs.get(key) === job) jobs.delete(key); if (job.urgent && job.turn === turns) urgent--; });
     }
     if (heard) job.listeners.add(heard);
     if (!quietly && !job.urgent) { job.urgent = true; urgent++; }
@@ -139,20 +139,20 @@ export function modelStore({ feed, shelf = deviceShelf(), cap = CAP, saving = ()
       const turn = turns, seen = new Set();
       try {
         while (turn === turns && usable && !urgent && feed.isLive() && !saving()) {
-          const { s: now, entries: l } = wanted, a = l.find((x) => !seen.has(keyOf(now, x)) && !(Date.now() - failed.get(keyOf(now, x)) < AGAIN_AFTER));
+          const { s: now, entries: l } = wanted, a = l.find((x) => { const k = keyOf(now, x); return !have.has(k) && !seen.has(k) && !(Date.now() - failed.get(k) < AGAIN_AFTER); });
           if (!a) break;
           const key = keyOf(now, a); seen.add(key);
           try {
-            if (await stored(now, a)) continue;
+            if (await stored(now, a)) { have.add(key); continue; }
             await shelf.list(); // nowhere to keep it: then there is no point
           } catch { usable = false; break; }
-          await load(now, a, { quietly: true }).catch(() => { failed.set(key, Date.now()); });
+          await load(now, a, { quietly: true }).then(() => have.add(key), () => failed.set(key, Date.now()));
         }
       } finally { quiet = false; }
     },
     /** Locked: nothing of the models stays, not here and not on the device. */
     async clear() {
-      turns++; urgent = 0; wanted = null; memory.clear(); jobs.clear(); failed.clear();
+      turns++; urgent = 0; wanted = null; memory.clear(); jobs.clear(); failed.clear(); have.clear();
       await shelf.clear().catch(() => {});
     },
   };
