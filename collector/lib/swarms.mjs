@@ -8,6 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { normPath } from './util.mjs';
 import { agentWork } from './agents.mjs';
 import { withModels, modelPart } from './models3d.mjs';
+import { pictures } from './pictures.mjs';
 
 export const SWARM_HOME = process.env.ADA_SWARM_HOME || path.join(os.homedir(), '.ada-swarm');
 const FRESH_MS = 30e3;         // a running swarm writes every 2 s; older than this and it is not running any more
@@ -117,6 +118,7 @@ const kept = new Map(); // small copies of pictures already sent
 /** The newest picture of one task, small enough for a phone. Only the pictures a listed swarm keeps itself. */
 export async function swarmPicture(cmd, { swarms = readSwarms(), home = SWARM_HOME, shrink = small } = {}) {
   const s = swarms.find((x) => x.id === cmd.swarm), big = cmd.big === true;
+  if (cmd.thumbs != null) return pictures(cmd, { swarms, home });
   if (cmd.model === true) { const root = path.join(home, 'projects', String(s?.id)); return modelPart(cmd, { swarm: s, list: s ? artKept(path.join(root, 'state.db')) : [], root }); }
   let file = null, st;
   if (cmd.art != null) file = artFile(s, cmd, home);

@@ -31,6 +31,7 @@ import { Journal, activeMap, attribute, sessionState } from './lib/journal.mjs';
 import { readPins, setPin } from './lib/pins.mjs';
 import { readSwarms, swarmAct, swarmPicture, inSwarmCopy, SWARM_HOME } from './lib/swarms.mjs';
 import { knownPart } from './lib/models3d.mjs';
+import { aheadPictures, knownPictures } from './lib/pictures.mjs';
 import { openTerminalSessions, refreshOpenTerminals, markOpen } from './lib/terminals.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -141,7 +142,7 @@ function snapshot() {
     accounts,
     limits: limits.active(), // services at their usage limit: [{ service, limited, resetText, resetsAt, at }]
     chat: chatPart(),
-    swarms: readSwarms(),
+    swarms: ((l) => (aheadPictures(l, { home: SWARM_HOME }), l))(readSwarms()),
     pins: readPins(),
     // Who is working where, per project folder (terminal sessions, Ada jobs, tasks), and what recently changed in the projects.
     activeMap: activeMap({ projects, workRoot: cfg.workRoot, sessions: ext.sessions, jobs: hub?.state.jobs || [], tasks, own: hub?.ownSessions() || new Set() }),
@@ -271,7 +272,7 @@ if (once) {
     relayMedia: () => relay?.mediaOk,
     // Nefer's own terminals: the switcher, Map and conflict guard read them through here.
     // Launch picker: which Claude sessions a terminal has open right now (pid files), whatever their age.
-    services: { only: COMMANDS, swarmAct: (cmd) => swarmAct(cmd), swarmPicture: async (cmd) => knownPart(cmd, SWARM_HOME) || swarmPicture(cmd), setPin: async (cmd) => setPin(cmd, { projects: work.list(), root: cfg.workRoot }), external: externals, openTerminals: () => openTerminalSessions() },
+    services: { only: COMMANDS, swarmAct: (cmd) => swarmAct(cmd), swarmPicture: async (cmd) => knownPart(cmd, SWARM_HOME) || knownPictures(cmd, SWARM_HOME) || swarmPicture(cmd), setPin: async (cmd) => setPin(cmd, { projects: work.list(), root: cfg.workRoot }), external: externals, openTerminals: () => openTerminalSessions() },
   });
   if (cfg.relayUrl && cfg.relayKey) {
     relay = new RelayClient(cfg.relayUrl, cfg.relayKey, (n) => { if (n > 0 && !streaming) streamLoop(); }, onCommand);

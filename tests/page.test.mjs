@@ -227,7 +227,7 @@ test('the cards of the art page: his words first, then the pictures, and what he
   const ways = (choice, state = 'made') => A.items({ ...s, art: [{ ...art[5], state, card: card({ looks: 0, choices: ['Draw it', BAD], choice }) }] })[0];
   assert.deepEqual([ways(null), ways(0), ways(null, 'yes')].map(A.wordsState), ['choose', 'chosen', '']); assert.match(A.cardHtml(ways(null)), /data-card-way="6" data-way="1"/); assert.doesNotMatch(A.cardHtml(ways(0)), /data-way/); assert.match(A.stateOf(ways(0))[1], /You chose: Draw it/); assert.ok(!A.cardHtml(ways(1)).includes(BAD)); assert.equal(A.toRead([ways(null), ways(0)]).length, 1);
 });
-test('the art page: the steps of an entry, concepts and assets apart, and a board that says what is happening', async () => {
+test('the art page: the steps of an entry, concepts and assets apart, and a gallery that says what is happening', async () => {
   const A = await import('../docs/art.mjs'), e = (id, x = {}) => ({ id, title: `T${id}`, group: 'Places', state: 'made', holds: [], from: [], rounds: [], steps: [], ...x });
   const tasks = [task(1, 'done'), task(2, 'working', { phase: 'fixing' }), task(3, 'ready'), task(4, 'queued')];
   const st = (name, side, x) => ({ name, side, ...x }), sketch = st('Sketch', 'concept', { done: true }), r = (n, kind, answer) => ({ n, at: n, ask: true, kind, says: 's', pics: [{ says: '' }], answer });
@@ -246,9 +246,16 @@ test('the art page: the steps of an entry, concepts and assets apart, and a boar
   assert.deepEqual(l.map((a) => a.phase), ['asset', 'asset', 'asset', 'asset', 'asset', 'concept', 'asset', 'concept']);
   assert.deepEqual(l.map((a) => A.stateOf(a)[1]), ['Shape: being fixed', 'In the game', 'Shape: 1 of 2 done', 'Say which roof you want.', 'Not started yet', 'Read it, change what you like', 'Waits for your yes', 'Not started yet']);
   assert.equal(A.sumLine(l), '2 concepts, 6 assets, 1 of them in the game'); assert.equal(A.sumLine([of(8)]), '1 concept, no assets');
-  const board = A.boardHtml(l, ''); assert.deepEqual([...board.matchAll(/data-row="(\d+)"/g)].map((m) => Number(m[1])), [4, 7, 1, 3, 5, 2], 'what needs him, what is worked on, the rest, finished');
-  assert.match(A.rowHtml(of(1)), /is-now[^>]*>[\s\S]*>Shape<[\s\S]*being worked on[\s\S]*>In the game</);
-  const page = A.pageHtml(s, l, '', null); assert.match(page, /Concepts<\/h2>[\s\S]*card concept[\s\S]*Assets<\/h2>[\s\S]*card asset/);
+  // the gallery: what needs him first, what is worked on, the rest, finished; without a picture only the name
+  const ids = (h) => [...h.matchAll(/data-art="(\d+)"/g)].map((m) => Number(m[1]));
+  assert.deepEqual(ids(A.galleryHtml(l)), [7, 4, 6, 1, 3, 5, 8, 2]); assert.equal((A.galleryHtml(l).match(/data-see=/g) || []).length, 1, 'only one of them has a picture');
+  assert.match(A.galleryHtml(l), /class="g-card asset"[\s\S]*Still without a picture/);
+  assert.deepEqual(ids(A.galleryHtml(l, '', 'concept')), [6, 8]); assert.deepEqual(ids(A.galleryHtml(l, '', 'in')), [2]); assert.deepEqual(ids(A.galleryHtml(l, '', '', 7)), [4, 6, 1, 3, 5, 8, 2], 'the one that is large at the top is not there twice');
+  assert.match(A.underHtml(of(1)), /<b>T1<\/b>[\s\S]*Asset[\s\S]*is-now[\s\S]*>Being fixed</);
+  assert.deepEqual([1, 2, 3, 4, 7].map((i) => A.shortState(of(i))[0]), ['Being fixed', 'In the game', 'Under way', 'Waits for you', 'Waits for your yes']);
+  for (const a of l) assert.ok(A.shortState(a)[0].split(' ').length <= 4, A.shortState(a)[0]);
+  const many = [['Props', 1], ['Weapons', 2], ['People', 3], ['Zoo', 4], ['Animals', 5], ['Vehicles', 6]].map(([group, id]) => ({ ...of(8), id, group }));
+  assert.deepEqual(A.gallery(many).map((g) => g.name), ['People', 'Vehicles', 'Animals', 'Weapons', 'Props', 'Zoo']);
   const win = A.entryHtml(s, of(7), '', () => '', now); assert.match(win, /strip-of concept[\s\S]*data-look="1\.1"[\s\S]*strip-of asset[\s\S]*data-look="2\.1"/); assert.match(win, /class="steps"[\s\S]*Paint[\s\S]*data-piece="4"/);
 });
 test("the project's own page: same version everywhere, only icons and ids that exist, nothing about any project in it", () => {
@@ -269,10 +276,10 @@ test("the project's own page opens the feed with the password, refuses a wrong o
   const b = make(); assert.equal(await b.restore(), true); assert.equal(got.length, 2);
   a.lock(); b.lock(); assert.equal(store.size, 0); assert.equal(await make().restore(), false);
 });
-test('the turntable: only entries with a model lead to it, it says what it shows, and text never becomes markup', async () => {
+test('the turntable: only entries with a model lead to it, their cards come alive, it says what it shows, and text never becomes markup', async () => {
   const A = await import('../docs/art.mjs'), e = (id, x = {}) => ({ id, title: BAD, group: '', state: 'made', holds: [], from: [], rounds: [], card: { n: 1, at: 1, role: '', details: [], looks: 0, credits: 0, choices: [] }, ...x });
-  const [s] = M.swarms({ swarms: [swarm({ tasks: [], art: [e(1, { model: { v: 'abc', bytes: 5, game: true } }), e(2), e(3, { model: { v: 7 } })] })] }), l = A.items(s), page = A.pageHtml(s, l, '', null);
-  assert.deepEqual(l.map(A.hasModel), [true, false, false]); assert.equal((page.match(/data-shelf=/g) || []).length, 1); assert.match(A.cardHtml(l[0]), /data-model="1"/); assert.doesNotMatch(A.cardHtml(l[1]), /data-model/); assert.doesNotMatch(A.pageHtml(s, l.slice(1), '', null), /In 3D/); assert.ok(!page.includes(BAD));
+  const [s] = M.swarms({ swarms: [swarm({ tasks: [], art: [e(1, { model: { v: 'abc', bytes: 5, game: true } }), e(2), e(3, { model: { v: 7 } })] })] }), l = A.items(s), page = A.galleryHtml(l);
+  assert.deepEqual(l.map(A.hasModel), [true, false, false]); assert.equal((page.match(/data-alive/g) || []).length, 1); assert.match(page, /data-art="1" data-alive/); assert.match(A.entryHtml(s, l[0], '', () => '', now), /data-model="1"/); assert.doesNotMatch(A.entryHtml(s, l[1], '', () => '', now), /data-model/); assert.ok(A.fromModel(l[0])); assert.ok(!page.includes(BAD));
   const on = { light: 'day', look: 'mesh', turning: true, person: false, move: BAD }, real = A.tableHtml({ tris: 60033, size: [1.79, 1.6, 4.2], moves: [BAD, 'Walk Turn Left', 'Walk Loop'], bones: 55 }, { ...on, move: 'Walk Loop' }), copy = A.tableHtml({ tris: 5, size: null, moves: [] }, on);
   assert.match(real, /4\.2 m long, 1\.8 m wide, 1\.6 m high\. 60,033 triangles/); assert.match(real, /data-look="mesh" aria-pressed="true"/); assert.match(real, /data-flip="person"/); assert.match(real, /55 bones/); assert.match(real, /data-flip="bones" aria-pressed="false"/); assert.match(real, /data-move="Walk Loop" aria-pressed="true"/); assert.doesNotMatch(real, /<select/); assert.equal(A.walkOf(['Run', 'Walk Turn Left', 'Walk Loop']), 'Walk Loop'); assert.equal(A.walkOf(['Idle']), ''); assert.ok(!real.includes(BAD)); assert.doesNotMatch(copy, /person|data-move| long|Skeleton|Walk|Pause/); assert.equal(A.tableHtml(null, on), '');
   const js = read('game/game.js'), html = read('game/index.html'); for (const id of ['table', 't-room', 't-say', 't-tools', 'table-title']) { assert.ok(html.includes(`id="${id}"`), id); assert.ok(js.includes(`#${id}`), id); }

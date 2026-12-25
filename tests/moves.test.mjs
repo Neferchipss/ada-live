@@ -44,6 +44,4 @@ test('the buttons of the movements: one each, the playing one marked, a few firs
   const some = A.tableHtml(facts(MANY), { ...on, move: 'Turn' });
   assert.equal((some.match(/data-move=/g) || []).length, 8); assert.match(some, /data-move="Turn" aria-pressed="true"/, 'the playing one stays in view'); assert.match(some, /All 21 movements/);
   assert.equal((A.tableHtml(facts(MANY), { ...on, all: true }).match(/data-move=/g) || []).length, 21);
-  const a = { id: 1, title: 'A', group: '', state: 'made', holds: [], from: [], rounds: [], model: { v: 'a', game: false, moves: EIGHT } };
-  assert.match(A.pageHtml({ tasks: [] }, [a], '', null), /Moves: walk, run, eat and 4 more/); assert.doesNotMatch(A.pageHtml({ tasks: [] }, [{ ...a, model: { v: 'a' } }], '', null), /Moves:/);
 });

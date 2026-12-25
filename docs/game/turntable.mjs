@@ -3,7 +3,8 @@ import * as T from '../vendor/three/three.module.min.js';
 import { GLTFLoader } from '../vendor/three/GLTFLoader.js';
 import { OrbitControls } from '../vendor/three/OrbitControls.js';
 import { RoomEnvironment } from '../vendor/three/RoomEnvironment.js';
-import { standing, travels, playsOnce, footSpeed } from '../moves.mjs?v=sm-21';
+import { standing, travels, playsOnce, footSpeed } from '../moves.mjs?v=sm-22';
+import { fit as frame, eyeAt } from './camera.mjs?v=sm-22';
 
 // how it can be lit: the light of the room, one strong light (from where, its colour and strength) and the ground under it
 const LIGHTS = {
@@ -66,7 +67,7 @@ function floorOf(radius, step) {
 }
 
 /** Puts a model on the table. Gives back what the page can do with it, or throws when this device can't show it. */
-export async function putOnTable(canvas, bytes, { real = false, still = false, onMove = () => {} } = {}) {
+export async function putOnTable(canvas, bytes, { real = false, still = false, card = false, onMove = () => {} } = {}) {
   const gl = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   gl.toneMapping = T.ACESFilmicToneMapping; gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFSoftShadowMap;
   const scene = new T.Scene(), eye = new T.PerspectiveCamera(32, 1, .01, 200), pm = new T.PMREMGenerator(gl);
@@ -94,9 +95,22 @@ export async function putOnTable(canvas, bytes, { real = false, still = false, o
   Object.assign(s.camera, { left: -reach * 1.7, right: reach * 1.7, top: reach * 1.7, bottom: -reach * 1.7, near: .01, far: reach * 14 }); scene.add(sun, sun.target); sun.target.position.y = size.y * .4;
 
   const turn = new OrbitControls(eye, canvas);
+  // on a card nothing is to be done with it: a tap and a scroll go through to the page
+  if (card) { turn.enabled = false; canvas.style.touchAction = 'auto'; canvas.style.pointerEvents = 'none'; }
   Object.assign(turn, { enableDamping: true, dampingFactor: .08, enablePan: true, minDistance: reach * .5, maxDistance: reach * 9, maxPolarAngle: Math.PI * .56, autoRotate: !still, autoRotateSpeed: 1.1 });
   let dirty = true, open = true, who = null, lines = [], look = 'colour', bones = null; const joints = new Set(); model.traverse((o) => { if (o.isSkinnedMesh) for (const b of o.skeleton.bones) joints.add(b); });
+  // for a card: points of the model and of its disc, so that the camera can go as close as the picture allows
+  let facing = 0; // a walking model that looks the other way is shown from that side
+  const near = () => {
+    const points = [], rim = [], v = new T.Vector3(), all = meshes.reduce((n, { o }) => n + o.geometry.attributes.position.count, 0), step = Math.max(1, Math.floor(all / 900));
+    model.updateMatrixWorld(true);
+    for (const { o } of meshes) { o.skeleton?.update(); for (let i = 0; i < o.geometry.attributes.position.count; i += step) points.push(o.getVertexPosition(i, v).applyMatrix4(o.matrixWorld).toArray()); }
+    for (let i = 0; i < 16; i++) rim.push([Math.cos(i / 8 * Math.PI) * wide, 0, Math.sin(i / 8 * Math.PI) * wide]);
+    const t = Math.tan(T.MathUtils.degToRad(eye.fov / 2)), az = -.7 + facing, el = .22, found = frame([{ points, x: .92, y: .9 }, { points: rim, x: 1.25, y: 1.02 }], az, el, t * eye.aspect, t);
+    turn.target.set(...found.target); eye.position.set(...eyeAt({ target: found.target, az, el, dist: found.dist })); eye.near = reach * .02; eye.far = reach * 40; turn.minDistance = 0; turn.maxDistance = Infinity; eye.updateProjectionMatrix(); turn.update(); dirty = true;
+  };
   const home = () => {
+    if (card) { near(); return; }
     const tall = who ? Math.max(size.y, TALL) : size.y, half = T.MathUtils.degToRad(eye.fov / 2), far = Math.max(tall / 2 / Math.tan(half), (who ? wide * 1.35 : wide) / Math.tan(half) / Math.min(eye.aspect, 1.9)) * (eye.aspect < 1 ? 1.06 : 1.3) + wide * .45;
     turn.target.set(0, tall * .47, 0); eye.position.set(-.62, .3, .78).normalize().multiplyScalar(far).add(turn.target); eye.near = reach * .02; eye.far = reach * 40; eye.updateProjectionMatrix(); turn.update(); dirty = true;
   };
@@ -197,7 +211,7 @@ export async function putOnTable(canvas, bytes, { real = false, still = false, o
     turning(on) { turn.autoRotate = on; dirty = true; },
     person(on) { if (on && !who) { who = person(); who.position.set(size.x <= size.z ? size.x / 2 + .5 : 0, 0, size.x <= size.z ? 0 : size.z / 2 + .5); stand.add(who); } else if (!on && who) { stand.remove(who); who.traverse((o) => o.geometry?.dispose()); who = null; } home(); shade(); },
     /** Plays one movement, blending over from the one before. '': it stands. */
-    move(name, blend) { play(name, blend); return playing; },
+    move(name, blend) { play(name, blend); if (card) { facing = speed > 0 ? Math.PI : 0; near(); } return playing; },
     paused(on) { rate = on ? 0 : 1; },
     slow(on) { pace = on ? .5 : 1; },
     /** The skeleton, with the body half see-through around it. */
@@ -207,6 +221,8 @@ export async function putOnTable(canvas, bytes, { real = false, still = false, o
       table.look(look);
     },
     home() { touched = false; home(); },
+    /** The picture as it is now, as a file. */
+    still() { gl.shadowMap.needsUpdate = true; turn.update(); gl.render(scene, eye); return new Promise((ok) => canvas.toBlob(ok, 'image/webp', .84)); },
     close() {
       open = false; gl.setAnimationLoop(null); watch.disconnect(); turn.dispose(); table.bones(false); table.look('colour'); table.person(false);
       scene.traverse((o) => { o.geometry?.dispose(); for (const m of [o.material].flat().filter(Boolean)) { for (const v of Object.values(m)) if (v?.isTexture) v.dispose(); m.dispose(); } });

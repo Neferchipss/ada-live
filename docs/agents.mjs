@@ -1,7 +1,7 @@
 // The agents of a team on the stats page: who they are, what each one is on now, and what came out of its work so far.
 // Pieces and their results come from the tasks; sessions, hours, checks and advice from `s.agents` (see collector/lib/agents.mjs).
-import { esc, mins } from './draw.mjs?v=sm-21';
-import { modelWord, loginWord } from './model.mjs?v=sm-21';
+import { esc, mins } from './draw.mjs?v=sm-22';
+import { modelWord, loginWord } from './model.mjs?v=sm-22';
 
 const list = (x) => (Array.isArray(x) ? x : []), num = (x) => (Number.isFinite(x) ? x : 0);
 const ABOUT = {

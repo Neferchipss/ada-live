@@ -1,10 +1,10 @@
-// The art page of a project: what waits for a yes, how far every asset is, a card for every entry (concepts and assets apart), and what happened.
+// The art page of a project: what waits for a yes, a gallery with one large picture for every entry (concepts and assets apart), and what happened.
 // An entry is a concept until its concept steps are done, then an asset.
 // Pictures are asked for one at a time, by numbers only. Every value that comes from a snapshot goes through esc().
-import { esc, icon, mins } from './draw.mjs?v=sm-21';
-import { plural } from './model.mjs?v=sm-21';
-import { pieceRow, dayName, clock } from './project.mjs?v=sm-21';
-import { moveList, standing, movesInShort } from './moves.mjs?v=sm-21';
+import { esc, icon, mins } from './draw.mjs?v=sm-22';
+import { plural } from './model.mjs?v=sm-22';
+import { pieceRow, dayName, clock } from './project.mjs?v=sm-22';
+import { moveList, standing, movesInShort } from './moves.mjs?v=sm-22';
 
 const list = (x) => (Array.isArray(x) ? x : []), num = (x) => (Number.isFinite(x) ? x : 0), last = (l) => l[l.length - 1];
 export const askedRound = (a) => last(list(a.rounds).filter((r) => r.ask)) || null;
@@ -124,58 +124,86 @@ export function sumLine(l) {
   const s = `${count(l.length - assets.length, 'concept')}, ${count(assets.length, 'asset')}${assets.length ? `, ${inGame || 'none'} of them in the game` : ''}`;
   return s[0].toUpperCase() + s.slice(1);
 }
-/** The progress board without what changes often: a row for every asset, by group, the most urgent group and row first. */
-export function boardHtml(l, group = '') {
-  const rows = wall(l, group).filter((a) => a.phase === 'asset').sort((a, b) => urgency(a) - urgency(b) || a.id - b.id), names = [...new Set(rows.map((a) => a.group))];
-  if (!rows.length) return '<p class="muted">No assets yet. A concept moves here when you have said yes to it.</p>';
-  return names.map((g) => `<div class="p-group">${names.length > 1 || g ? `<h3>${esc(g || 'Other')}</h3>` : ''}<ul>${rows.filter((a) => a.group === g).map((a) => `<li><button type="button" class="p-row" data-art="${a.id}"><span class="shot p-shot${face(a) ? '' : ' none'}" data-thumb="${a.id}">${icon('cube')}</span><span class="p-in" data-row="${a.id}"></span></button></li>`).join('')}</ul></div>`).join('');
+/** What is happening with it, in four words at most. */
+export function shortState(a) {
+  const [, , cls] = stateOf(a), w = wordsState(a), k = a.track;
+  if (a.state === 'asks') return ['Waits for your yes', 'you'];
+  if (w === 'choose') return ['You choose', 'you'];
+  if (w === 'read') return ['Waits for you', 'you'];
+  if (k.every((x) => x.st === 'done')) return ['In the game', 'in'];
+  if (cls === 'you') return ['Waits for you', 'you'];
+  const now = k.find((x) => x.st === 'now' && busy(x.ts));
+  if (now) {
+    const phase = now.ts.find((x) => x.status === 'working')?.phase, doing = DOING[phase];
+    const by = [[/paint/i, 'painted'], [/shape|model|build/i, 'shaped'], [/mov|anim|rig/i, 'animated'], [/picture|photo|concept|sketch/i, 'drawn']].find(([r]) => r.test(now.name));
+    return [doing ? `B${doing.slice(1)}` : `Being ${by ? by[1] : 'worked on'}`, ''];
+  }
+  if (k.some((x) => x.st !== 'done' && x.ts.some((t) => t.status === 'stuck'))) return ['Stuck for now', ''];
+  if (a.state === 'no') return ['Change under way', ''];
+  if (w === 'go' && !a.rounds.length) return ['Pictures come next', ''];
+  return [k.some((x) => x.st === 'now') ? 'Under way' : k.some((x) => x.st === 'done') ? 'Waiting its turn' : 'Not started yet', ''];
 }
-export function rowHtml(a) {
-  const [i, words, cls] = stateOf(a);
-  return `<span class="p-name"><b>${esc(a.title)}</b><span class="a-state ${cls}">${icon(i)}${esc(words)}</span></span>${trackHtml(a)}`;
+export const PHASE_FILTERS = { '': 'Everything', concept: 'Concepts', asset: 'Assets', in: 'In the game' };
+const inGame = (a) => a.track.every((k) => k.st === 'done');
+const KINDS = ['people', 'vehicles', 'animals', 'weapons', 'props'];
+const place = (g) => { const i = KINDS.indexOf(g.toLowerCase()); return g ? (i < 0 ? KINDS.length : i) : KINDS.length + 1; };
+/** Should the card show the model itself: nothing else to show, or an asset of which only drawings exist. */
+export function fromModel(a) {
+  const f = face(a);
+  return !f || (a.phase === 'asset' && !f.task && a.rounds.find((r) => r.n === f.round)?.kind !== 'asset' && !!a.model?.game);
 }
-/** The cards of the two kinds, in the order they are shown. Those with a picture and those with only words stand apart, so that the small ones stay small. */
-export function sections(l, group = '') {
-  const all = wall(l, group), split = (x) => {
-    const seen = x.filter(face), bare = x.filter((a) => !face(a)), first = bare.some((a) => stateOf(a)[2] === 'you') && !seen.some((a) => stateOf(a)[2] === 'you');
-    return (first ? [bare, seen] : [seen, bare]).filter((y) => y.length);
-  };
-  return { concept: split(all.filter((a) => a.phase === 'concept')), asset: split(all.filter((a) => a.phase === 'asset').sort((a, b) => urgency(a) - urgency(b))) };
+/** Is there anything to look at? Else it only gets its name at the end of its group. */
+export const seen = (a) => !!face(a) || hasModel(a);
+/** The entries the gallery shows, by group, what needs him first. without: the one that is large at the top already. */
+export function gallery(l, group = '', phase = '', without = 0) {
+  const all = l.filter((a) => a.id !== without && (!group || a.group === group) && (!phase || (phase === 'in' ? inGame(a) : a.phase === phase))).sort((a, b) => urgency(a) - urgency(b) || a.id - b.id);
+  return [...new Set(all.map((a) => a.group))].sort((a, b) => place(a) - place(b) || a.localeCompare(b)).map((name) => { const mine = all.filter((a) => a.group === name); return { name, cards: mine.filter(seen), bare: mine.filter((a) => !seen(a)) }; });
 }
+/** The frames only: the pictures and the words under them are put in one by one, so that nothing flickers. */
+export function galleryHtml(l, group = '', phase = '', without = 0) {
+  const all = gallery(l, group, phase, without);
+  if (!all.length) return `<p class="muted">${l.length ? 'Nothing of this kind yet.' : 'No art yet.'}</p>`;
+  return all.map((g) => `<section class="g-group">${g.name || all.length > 1 ? `<h2>${esc(g.name || 'Other')}</h2>` : ''}`
+    + (g.cards.length ? `<ul class="g-grid">${g.cards.map((a) => `<li class="g-card ${a.phase}" data-card="${a.id}"><button type="button" data-art="${a.id}"${hasModel(a) ? ' data-alive' : ''}><span class="g-pic" data-see="${a.id}"><span class="g-wait">${esc(a.title)}</span></span><span class="g-under" data-tile="${a.id}"></span></button></li>`).join('')}</ul>` : '')
+    + (g.bare.length ? `<div class="g-bare"><h3>Still without a picture</h3><ul>${g.bare.map((a) => `<li><button type="button" class="${a.phase}${stateOf(a)[2] === 'you' ? ' you' : ''}" data-art="${a.id}">${esc(a.title)}<span class="sr">, ${PHASES[a.phase][1]}, ${shortState(a)[0]}</span></button></li>`).join('')}</ul></div>` : '')
+    + '</section>').join('');
+}
+/** Under the picture: the name, the thread of steps, and a few words about now. */
+export function underHtml(a) {
+  const [words, cls] = shortState(a);
+  return `<span class="g-top"><b>${esc(a.title)}</b>${isA(a)}</span>${trackHtml(a, true)}<span class="g-now${cls ? ` ${cls}` : ''}">${words}</span>`;
+}
+
 export const groups = (l) => [...new Set(l.map((a) => a.group).filter(Boolean))].sort((a, b) => a.localeCompare(b));
 const rank = (a) => (a.state === 'asks' ? 0 : ['read', 'choose'].includes(wordsState(a)) ? 1 : { no: 2, made: 3, yes: 4 }[a.state]);
 // what came within the same quarter of an hour stays in the order it was made in
 const quarter = (a) => Math.floor(num(face(a)?.at) / 9e5);
 export const wall = (l, group = '') => l.filter((a) => !group || a.group === group).sort((a, b) => rank(a) - rank(b) || quarter(b) - quarter(a) || a.id - b.id);
 
-export const shape = (l, group, on) => ['art', waiting(l).length > 0, on?.id, on?.q.n, on?.q.pics.length, Object.values(sections(l, group)).map((x) => x.map((y) => y.map((a) => [a.id, !!face(a), !!a.card?.looks]))), groups(l), l.filter(hasModel).map((a) => [a.id, !!a.model.game])];
+export const shape = (l, on) => ['art', waiting(l).length > 0, on?.id, on?.q.n, on?.q.pics.length, l.length > 0];
 export function pageHtml(s, l, group, on) {
-  const n = waiting(l).length, r = toRead(l).length, two = sections(l, group);
-  const card = (kind, a) => `<li class="card ${kind}${a.card?.looks ? ' tall' : ''}${face(a) ? '' : ' bare'}"><div class="c-in">${face(a) ? `<div class="c-frame"><button type="button" class="c-pic" data-art="${a.id}" data-see="${a.id}" aria-label="Every picture of ${esc(a.title)}"></button></div>` : ''}<div class="c-say" data-tile="${a.id}"></div></div></li>`;
-  const cards = (kind, title, lede, none) => `<section class="stitch of-${kind}"><h2>${title}</h2><p class="lede">${lede}</p>${two[kind].length ? two[kind].map((x) => `<ul class="cards ${kind}s${face(x[0]) ? '' : ' bares'}">${x.map((a) => card(kind, a)).join('')}</ul>`).join('') : `<p class="muted">${none}</p>`}</section>`;
-  return `<header class="s-head"><h1>Art</h1><p>${n ? `<b>${plural(n, 'picture')} ${n === 1 ? 'waits' : 'wait'} for your yes.</b> ` : ''}${r ? `<b>${plural(r, 'card')} ${r === 1 ? 'waits' : 'wait'} for you.</b> ` : ''}Nothing goes into the game before you say yes.</p></header>`
+  const n = waiting(l).length, r = toRead(l).length;
+  return `<header class="s-head g-head"><h1>Art</h1><p>${n ? `<b>${plural(n, 'picture')} ${n === 1 ? 'waits' : 'wait'} for your yes.</b> ` : ''}${r ? `<b>${plural(r, 'card')} ${r === 1 ? 'waits' : 'wait'} for you.</b> ` : ''}<span data-part="sum"></span></p></header>`
     + (on ? `<section class="screen" aria-label="Waiting for your yes"><div class="s-film"><button type="button" class="s-big" data-art="${on.id}" data-part="big" aria-label="Open ${esc(on.title)}"></button>${on.q.pics.length > 1 ? `<div class="s-pick${on.card?.looks ? ' tall' : ''}" role="group" aria-label="Choose one" data-part="pick"></div>` : ''}</div><div class="s-say"><h2>${esc(on.title)}</h2><p class="s-words">${esc(on.q.says)}</p>${turn(on)}<div data-part="facts"></div><div data-part="answer"></div></div></section>` : '')
     + (n > 1 ? '<div class="s-more" data-part="more"></div>' : '')
-    + (l.length ? '<section class="stitch progress"><h2 data-part="sum"></h2><div class="chips" role="group" aria-label="Show one kind" data-part="kinds"></div><div class="p-board" data-part="board"></div></section>' : '')
-    + cards('concept', 'Concepts', 'How it should look. Nothing is built yet.', 'No concepts open.')
-    + cards('asset', 'Assets', 'The real thing, being built or already in the game.', 'No assets yet.')
-    + (l.some(hasModel) ? `<section class="stitch"><h2>In 3D</h2><p class="lede">Finished models. Open one, turn it, come close, and put a person next to it.</p><ul class="shelf">${l.filter(hasModel).sort((a, b) => a.id - b.id).map((a) => `<li><button type="button" data-model="${a.id}"><span class="shot" data-shelf="${a.id}">${icon('cube')}</span><b>${esc(a.title)}</b><span>${a.model.game ? 'In the game' : 'Not in the game yet'}</span>${movesInShort(a.model.moves) ? `<span>Moves: ${esc(movesInShort(a.model.moves))}</span>` : ''}</button></li>`).join('')}</ul></section>` : '')
-    + '<section class="stitch"><h2>What happened</h2><div data-part="happened"></div></section>';
+    + (l.length ? '<div class="g-filters"><div class="g-filter" role="group" aria-label="Which kind" data-part="kinds"></div><div class="g-filter" role="group" aria-label="How far" data-part="phases"></div></div>' : '')
+    + '<div class="gallery" data-part="gallery"></div>'
+    + '<details class="stitch happened"><summary>What happened</summary><div data-part="happened"></div></details>';
 }
-export const kindsHtml = (l, group) => { const g = groups(l); return g.length < 2 ? '' : [['', 'Everything', l.length], ...g.map((x) => [x, x, l.filter((a) => a.group === x).length])].map(([id, name, n]) => `<button type="button" data-kind="${esc(id)}" aria-pressed="${id === group}">${esc(name)}<span>${n}</span></button>`).join(''); };
+export const kindsHtml = (l, group) => { const g = groups(l); return g.length < 2 ? '' : [['', 'All kinds', l.length], ...[...g].sort((a, b) => place(a) - place(b) || a.localeCompare(b)).map((x) => [x, x, l.filter((a) => a.group === x).length])].map(([id, name, n]) => `<button type="button" data-kind="${esc(id)}" aria-pressed="${id === group}">${esc(name)} <span>${n}</span></button>`).join(''); };
+export const phasesHtml = (phase) => Object.entries(PHASE_FILTERS).map(([id, name]) => `<button type="button" data-phase="${id}" aria-pressed="${id === phase}">${name}</button>`).join('');
 /** From the card up to where he can say yes, or choose one of several. */
 const toScreen = (a) => `<div class="acts"><button type="button" class="b yes" data-screen="${a.id}" data-up>${a.q.pics.length > 1 ? `See all ${a.q.pics.length} and choose` : 'Look and say yes'}</button></div>`;
-/** The words of one card. editing: its details are open, line: what became of the last try. Boxes are named c<entry>:<detail>. */
+/** The words of one card, in the entry's window. editing: its details are open, line: what became of the last try. Boxes are named c<entry>:<detail>. */
 export function cardHtml(a, editing = false, line = '', live = true) {
-  const c = a.card, [i, words, cls] = stateOf(a), w = wordsState(a), key = `c${a.id}`, box = (n, name, text) => `<label><span>${esc(name)}</span><textarea data-draft="${key}:${n}" rows="1" maxlength="600">${esc(text)}</textarea></label>`;
+  const c = a.card, w = wordsState(a), key = `c${a.id}`, box = (n, name, text) => `<label><span>${esc(name)}</span><textarea data-draft="${key}:${n}" rows="1" maxlength="600">${esc(text)}</textarea></label>`;
   const make = c?.looks ? `the ${c.looks === 1 ? 'picture' : `${c.looks} pictures`}${c.credits ? `, ${plural(c.credits, 'credit')}` : ''}` : '', said = line || (c?.sent ? 'Saved.' : live ? '' : 'The laptop isn’t connected right now, so nothing can be sent.');
-  const head = `${isA(a)}<h3>${esc(a.title)}</h3>${c?.role ? `<p class="c-role">${esc(c.role)}</p>` : ''}<p class="a-state ${cls}">${icon(i)}${esc(words)}</p>${trackHtml(a, true)}${turn(a)}`, foot = said ? `<p class="ans" role="status">${esc(said)}</p>` : '';
-  if (!c) return head + foot;
-  if (editing) return `${head}<div class="c-edit">${c.details.map((d, n) => box(n, d.name, d.text)).join('')}${c.details.some((d) => d.name === 'Anything else') ? '' : box(c.details.length, 'Anything else', '')}</div><div class="acts"><button type="button" class="b go" data-card-save="${a.id}">Save</button>${w === 'read' || w === 'go' ? `<button type="button" class="b yes" data-card-make="${a.id}">Save and make ${esc(make)}</button>` : ''}<button type="button" class="b quiet" data-card-cancel="${a.id}">Cancel</button></div>${foot}`;
-  const dl = `<dl>${c.details.map((d) => `<div><dt>${esc(d.name)}</dt><dd>${esc(d.text)}</dd></div>`).join('')}</dl>`;
-  // the words stay folded where they are settled, or where there is no picture yet; never when he has to read them
-  const fold = (a.phase === 'asset' || !face(a)) && a.state !== 'asks' && w !== 'read' && w !== 'choose' && c.details.length;
-  return `${head}${fold ? `<details class="c-words"><summary>Description</summary>${dl}</details>` : dl}${a.state === 'asks' && a.q ? toScreen(a) : c.sent ? '' : `${w === 'choose' ? `<div class="c-ways">${c.choices.map((x, n) => `<button type="button" class="b" data-card-way="${a.id}" data-way="${n}">${esc(x)}</button>`).join('')}</div>` : ''}<div class="acts">${w === 'read' ? `<button type="button" class="b yes" data-card-go="${a.id}">${icon('check')}Make ${esc(make)}</button>` : ''}<button type="button" class="b" data-card-edit="${a.id}">${icon('edit')}Change the details</button></div>`}${foot}`;
+  const foot = said ? `<p class="ans" role="status">${esc(said)}</p>` : '';
+  if (!c) return foot;
+  const role = c.role ? `<p class="c-role">${esc(c.role)}</p>` : '';
+  if (editing) return `${role}<div class="c-edit">${c.details.map((d, n) => box(n, d.name, d.text)).join('')}${c.details.some((d) => d.name === 'Anything else') ? '' : box(c.details.length, 'Anything else', '')}</div><div class="acts"><button type="button" class="b go" data-card-save="${a.id}">Save</button>${w === 'read' || w === 'go' ? `<button type="button" class="b yes" data-card-make="${a.id}">Save and make ${esc(make)}</button>` : ''}<button type="button" class="b quiet" data-card-cancel="${a.id}">Cancel</button></div>${foot}`;
+  const dl = c.details.length ? `<dl>${c.details.map((d) => `<div><dt>${esc(d.name)}</dt><dd>${esc(d.text)}</dd></div>`).join('')}</dl>` : '';
+  return `${role}${dl}${a.state === 'asks' && a.q ? toScreen(a) : c.sent ? '' : `${w === 'choose' ? `<div class="c-ways">${c.choices.map((x, n) => `<button type="button" class="b" data-card-way="${a.id}" data-way="${n}">${esc(x)}</button>`).join('')}</div>` : ''}<div class="acts">${w === 'read' ? `<button type="button" class="b yes" data-card-go="${a.id}">${icon('check')}Make ${esc(make)}</button>` : ''}<button type="button" class="b" data-card-edit="${a.id}">${icon('edit')}Change the details</button></div>`}${foot}`;
 }
 /** What he wrote into the boxes of a card, one text per detail and one for anything else. null: he changed nothing. */
 export function cardTexts(a, drafts) {
@@ -223,7 +251,7 @@ export function entryHtml(s, a, look, src, now) {
   const pieces = (l) => (l.length ? `<ul class="in-room">${l.map((t) => pieceRow(t, s)).join('')}</ul>` : ''), rest = tasks.filter((t) => !a.track.some((k) => k.ts.includes(t)));
   const cap = (x) => x[0].toUpperCase() + x.slice(1);
   return `<h2 id="piece-title">${esc(a.title)}</h2>${isA(a)}<p class="a-state ${cls}">${icon(i)}${esc(words)}</p>${turn(a)}<div class="e-cols"><div class="e-pics">${on ? `<span class="shot large ${on.side}">${big ? `<img src="${esc(big)}" alt="${esc(on.t ? on.t.title : on.r.says)}">` : 'The picture is on its way.'}</span><p>${esc(on.t ? on.t.title : [on.r.says, on.p.says].filter(Boolean).join(' '))}</p>${on.r?.answer ? `<p class="said">${on.r.answer.yes ? 'You said yes' : `You: “${esc(on.r.answer.text)}”`}, ${esc(mins(now - on.r.answer.at) === 'now' ? 'just now' : `${mins(now - on.r.answer.at)} ago`)}</p>` : ''}` : ''}</div>`
-    + `<div class="e-steps"><h3>Steps</h3><ol class="steps">${a.track.map((k) => `<li class="is-${k.st}"><i aria-hidden="true"></i><p><b>${esc(k.name)}</b><span>${cap(SAID[k.st])}</span></p>${k.wait ? `<p class="wait">${esc(k.wait)}</p>` : ''}${pieces(k.ts)}</li>`).join('')}</ol>${rest.length ? `<h3>Other pieces</h3>${pieces(rest)}` : ''}</div><div class="e-all">${strip('concept', 'Concept', 'No concept picture yet.')}${strip('asset', 'Asset', 'Nothing built to show yet.')}</div></div>`;
+    + `<div class="e-steps"><div class="e-words" data-part="words"></div><h3>Steps</h3><ol class="steps">${a.track.map((k) => `<li class="is-${k.st}"><i aria-hidden="true"></i><p><b>${esc(k.name)}</b><span>${cap(SAID[k.st])}</span></p>${k.wait ? `<p class="wait">${esc(k.wait)}</p>` : ''}${pieces(k.ts)}</li>`).join('')}</ol>${rest.length ? `<h3>Other pieces</h3>${pieces(rest)}` : ''}</div><div class="e-all">${strip('concept', 'Concept', 'No concept picture yet.')}${strip('asset', 'Asset', 'Nothing built to show yet.')}</div></div>`;
 }
 /** The picture the window opens with. */
 export const firstLook = (a) => { const f = face(a); return !f ? '' : f.task ? `t${f.task}` : `${f.round}.${f.pic}`; };

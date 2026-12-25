@@ -32,7 +32,7 @@ export function deviceShelf(name = 'ada-models') {
 }
 
 /** feed: the page's sealed feed. shelf: where models are kept. */
-export function modelStore({ feed, shelf = deviceShelf(), cap = CAP, saving = () => !!globalThis.navigator?.connection?.saveData, pause = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+export function modelStore({ feed, shelf = deviceShelf(), cap = CAP, saving = () => !!globalThis.navigator?.connection?.saveData, busy = () => false, pause = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const memory = new Map(), jobs = new Map(), failed = new Map(), have = new Set(); // have: seen on the shelf, not looked at again
   let turns = 0, urgent = 0, quiet = false, usable = true, wanted = null;
   const keyOf = (s, a) => `${s.id}:${a.id}:${a.model.v}`, nameOf = (s, a) => feed.nameFor(`${s.id}|${a.id}`);
@@ -63,7 +63,7 @@ export function modelStore({ feed, shelf = deviceShelf(), cap = CAP, saving = ()
 
   /** Waits until this job may send its next request. */
   async function myTurn(job) {
-    while (job.turn === turns && feed.isLive() && ((!job.urgent && urgent) || feed.asked() >= (job.urgent ? PER_MINUTE : QUIET_PER_MINUTE))) await pause(400);
+    while (job.turn === turns && feed.isLive() && ((!job.urgent && (urgent || busy())) || feed.asked() >= (job.urgent ? PER_MINUTE : QUIET_PER_MINUTE))) await pause(400);
     if (job.turn !== turns) throw stop('Locked.');
   }
   /** One part, asked for up to three times. The pieces that did arrive are kept between the tries. */
@@ -130,6 +130,14 @@ export function modelStore({ feed, shelf = deviceShelf(), cap = CAP, saving = ()
       const turn = turns, bytes = await load(s, a, { heard });
       if (turn === turns) remember(key, bytes);
       return bytes;
+    },
+    /** The model if it is already here, in memory or on the device, else null. Nothing is asked of the laptop. */
+    async peek(s, a) {
+      const had = memory.get(keyOf(s, a)) || null;
+      if (had) return had;
+      const turn = turns, packed = await stored(s, a);
+      if (!packed || turn !== turns) return null;
+      try { return await unpack(packed); } catch { return null; }
     },
     /** Fetches what is missing, one model at a time, those with movements first. Call it as often as you like. */
     async fill(s, entries) {
