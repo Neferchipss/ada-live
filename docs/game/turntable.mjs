@@ -20,6 +20,19 @@ function person() {
   for (const s of [-1, 1]) { add(.07, .72, s * .085, .46); add(.046, .5, s * .215, 1.07, 0, s * .09); add(.045, .1, s * .09, .05, .05); }
   return g;
 }
+/** The bones of a model as lines with a dot at every joint, drawn through the body so that all of them can be seen. */
+class Bones extends T.SkeletonHelper {
+  constructor(root) {
+    super(root); this.material.dispose(); this.geometry.deleteAttribute('color');
+    this.material = new T.LineBasicMaterial({ color: WIRE, depthTest: false, transparent: true }); this.renderOrder = 3;
+    this.dots = new T.Points(new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(new Float32Array(this.bones.length * 3), 3)), new T.PointsMaterial({ color: 0xffffff, size: 5 * Math.min(window.devicePixelRatio || 1, 2), sizeAttenuation: false, depthTest: false, transparent: true }));
+    this.dots.renderOrder = 4; this.dots.frustumCulled = false; this.frustumCulled = false; this.add(this.dots);
+  }
+  updateMatrixWorld(force) {
+    if (this.dots) { const at = this.dots.geometry.attributes.position, v = new T.Vector3(), back = new T.Matrix4().copy(this.root.matrixWorld).invert(); this.bones.forEach((b, i) => { v.setFromMatrixPosition(b.matrixWorld).applyMatrix4(back); at.setXYZ(i, v.x, v.y, v.z); }); at.needsUpdate = true; }
+    super.updateMatrixWorld(force);
+  }
+}
 /** One material that shows the shape and nothing else. */
 const clay = (double) => new T.MeshStandardMaterial({ color: CLAY, roughness: .82, metalness: 0, side: double ? T.DoubleSide : T.FrontSide });
 
@@ -53,9 +66,9 @@ export async function putOnTable(canvas, bytes, { real = false, still = false } 
 
   const turn = new OrbitControls(eye, canvas);
   Object.assign(turn, { enableDamping: true, dampingFactor: .08, enablePan: true, minDistance: reach * .5, maxDistance: reach * 9, maxPolarAngle: Math.PI * .56, autoRotate: !still, autoRotateSpeed: 1.1 });
-  let dirty = true, moving = null, open = true, who = null, lines = [], look = 'colour';
+  let dirty = true, moving = null, open = true, who = null, lines = [], look = 'colour', bones = null; const joints = new Set(); model.traverse((o) => { if (o.isSkinnedMesh) for (const b of o.skeleton.bones) joints.add(b); });
   const home = () => {
-    const tall = who ? Math.max(size.y, TALL) : size.y, half = T.MathUtils.degToRad(eye.fov / 2), far = Math.max(tall / 2 / Math.tan(half), (who ? wide * 1.35 : wide) / Math.tan(half) / Math.min(eye.aspect, 1.9)) * 1.3 + wide * .45;
+    const tall = who ? Math.max(size.y, TALL) : size.y, half = T.MathUtils.degToRad(eye.fov / 2), far = Math.max(tall / 2 / Math.tan(half), (who ? wide * 1.35 : wide) / Math.tan(half) / Math.min(eye.aspect, 1.9)) * (eye.aspect < 1 ? 1.06 : 1.3) + wide * .45;
     turn.target.set(0, tall * .47, 0); eye.position.set(-.62, .3, .78).normalize().multiplyScalar(far).add(turn.target); eye.near = reach * .02; eye.far = reach * 40; eye.updateProjectionMatrix(); turn.update(); dirty = true;
   };
   const fit = () => { const { clientWidth: w, clientHeight: h } = canvas.parentElement; if (!w || !h) return; gl.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); gl.setSize(w, h, false); eye.aspect = w / h; eye.updateProjectionMatrix(); dirty = true; };
@@ -65,26 +78,33 @@ export async function putOnTable(canvas, bytes, { real = false, still = false } 
   gl.setAnimationLoop(() => { const dt = Math.min(clock.getDelta(), .1); if (!open || document.hidden) return; turn.update(dt); if (moving) { mixer.update(dt); dirty = true; } if (dirty) { dirty = false; gl.render(scene, eye); } });
 
   const table = {
-    facts: { tris: Math.round(tris), size: real ? [size.x, size.y, size.z] : null, moves: gltf.animations.map((a) => a.name) },
+    facts: { tris: Math.round(tris), size: real ? [size.x, size.y, size.z] : null, moves: gltf.animations.map((a) => a.name), bones: joints.size },
     light(name) { const l = LIGHTS[name] || LIGHTS.day; scene.environmentIntensity = l.room; sun.color.set(l.tint); sun.intensity = l.sun; sun.position.set(...l.from).multiplyScalar(reach * 2); scene.background.set(l.back); disc.material.color.set(l.disc); gl.toneMappingExposure = l.expose; dirty = true; },
     /** colour: as it will look, clay: only its shape, mesh: its shape with every edge */
     look(name) {
       look = name; for (const l of lines) { l.parent?.remove(l); l.material.dispose(); } lines = [];
       for (const { o, own } of meshes) {
-        if (o.material !== own) o.material.dispose?.();
+        if (o.material !== own) for (const m of [o.material].flat()) m.dispose();
         o.material = look === 'colour' ? own : clay([own].flat().some((m) => m.side === T.DoubleSide));
         if (look !== 'mesh') continue;
         const m = new T.MeshBasicMaterial({ color: WIRE, wireframe: true, transparent: true, opacity: .3 }), l = o.isSkinnedMesh ? new T.SkinnedMesh(o.geometry, m) : new T.Mesh(o.geometry, m);
         if (o.isSkinnedMesh) l.bind(o.skeleton, o.bindMatrix); l.frustumCulled = false; l.position.copy(o.position); l.quaternion.copy(o.quaternion); l.scale.copy(o.scale); l.renderOrder = 1; o.parent.add(l); lines.push(l);
       }
+      if (bones) for (const { o } of meshes) { if (look === 'colour') o.material = Array.isArray(o.material) ? o.material.map((m) => m.clone()) : o.material.clone(); for (const m of [o.material].flat()) Object.assign(m, { transparent: true, opacity: .42, depthWrite: true }); }
       dirty = true;
     },
     turning(on) { turn.autoRotate = on; dirty = true; },
     person(on) { if (on && !who) { who = person(); who.position.set(size.x <= size.z ? size.x / 2 + .5 : 0, 0, size.x <= size.z ? 0 : size.z / 2 + .5); stand.add(who); } else if (!on && who) { stand.remove(who); who.traverse((o) => o.geometry?.dispose()); who = null; } home(); },
     move(name) { const c = gltf.animations.find((a) => a.name === name); mixer?.stopAllAction(); moving = c ? mixer.clipAction(c).reset().play() : null; dirty = true; },
+    /** The skeleton, with the body half see-through around it. */
+    bones(on) {
+      if (on === !!bones) return;
+      if (on) { bones = new Bones(model); scene.add(bones); } else { scene.remove(bones); bones.dots.geometry.dispose(); bones.dots.material.dispose(); bones.dispose(); bones = null; }
+      table.look(look);
+    },
     home,
     close() {
-      open = false; gl.setAnimationLoop(null); watch.disconnect(); turn.dispose(); table.look('colour'); table.person(false);
+      open = false; gl.setAnimationLoop(null); watch.disconnect(); turn.dispose(); table.bones(false); table.look('colour'); table.person(false);
       scene.traverse((o) => { o.geometry?.dispose(); for (const m of [o.material].flat().filter(Boolean)) { for (const v of Object.values(m)) if (v?.isTexture) v.dispose(); m.dispose(); } });
       scene.environment.dispose(); pm.dispose(); gl.dispose(); gl.forceContextLoss();
     },

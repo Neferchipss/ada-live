@@ -1,8 +1,8 @@
 // The art page of a project: a card for every concept (its words first, then its pictures), what waits for a yes, and what happened.
 // Pictures are asked for one at a time, by numbers only. Every value that comes from a snapshot goes through esc().
-import { esc, icon, mins } from './draw.mjs?v=sm-17';
-import { plural } from './model.mjs?v=sm-17';
-import { pieceRow, dayName, clock } from './project.mjs?v=sm-17';
+import { esc, icon, mins } from './draw.mjs?v=sm-18';
+import { plural } from './model.mjs?v=sm-18';
+import { pieceRow, dayName, clock } from './project.mjs?v=sm-18';
 
 const list = (x) => (Array.isArray(x) ? x : []), num = (x) => (Number.isFinite(x) ? x : 0), last = (l) => l[l.length - 1];
 export const askedRound = (a) => last(list(a.rounds).filter((r) => r.ask)) || null;
@@ -27,12 +27,14 @@ export const waiting = (l) => l.filter((a) => a.state === 'asks' && a.q).sort((a
 /** The way to the turntable, for an entry that has a 3D model. */
 export const hasModel = (a) => typeof a.model?.v === 'string';
 const turn = (a) => (hasModel(a) ? `<button type="button" class="b turn" data-model="${a.id}">${icon('cube')}Turn it in 3D</button>` : '');
-/** What the turntable says about a model, and what he can change there. facts: null while it is on its way. on: { light, look, turning, person, move } */
+/** Which of the movements is the plain walk: 'Walk Loop' rather than 'Walk Turn Left'. */
+export const walkOf = (moves) => { const l = list(moves).filter((x) => /walk/i.test(x)); return l.find((x) => !/turn|left|right|back|start|stop|lean/i.test(x)) || l[0] || ''; };
+/** What the turntable says about a model, and what he can change there. facts: null while it is on its way. on: { light, look, turning, person, bones, move } */
 export function tableHtml(facts, on) {
   if (!facts) return '';
   const m = (x) => `${(x < .1 ? x.toFixed(2) : x.toFixed(1)).replace(/\.0$/, '')} m`, [x, y, z] = facts.size || [], pick = (key, name, l) => `<div class="seg" role="group" aria-label="${name}">${Object.entries(l).map(([v, t]) => `<button type="button" data-${key}="${v}" aria-pressed="${on[key] === v}">${t}</button>`).join('')}</div>`;
   const flip = (key, t) => `<button type="button" class="flip" data-flip="${key}" aria-pressed="${!!on[key]}">${t}</button>`;
-  return `<p class="t-facts">${facts.size ? `${m(Math.max(x, z))} long, ${m(Math.min(x, z))} wide, ${m(y)} high. ` : ''}${num(facts.tris).toLocaleString('en-IN')} triangles.</p><div class="t-tools">${pick('light', 'Light', { day: 'Day', evening: 'Evening', night: 'Night' })}${pick('look', 'What it shows', { colour: 'Colours', clay: 'Only the shape', mesh: 'Mesh' })}${facts.moves.length ? `<label class="t-move">Movement<select data-move><option value="">Stands still</option>${facts.moves.map((x) => `<option value="${esc(x)}"${on.move === x ? ' selected' : ''}>${esc(x.replace(/_/g, ' '))}</option>`).join('')}</select></label>` : ''}<div class="seg">${flip('turning', 'Turns by itself')}${facts.size ? flip('person', 'Person next to it') : ''}<button type="button" class="flip" data-home>Start view</button></div></div>`;
+  return `<p class="t-facts">${facts.size ? `${m(Math.max(x, z))} long, ${m(Math.min(x, z))} wide, ${m(y)} high. ` : ''}${num(facts.tris).toLocaleString('en-IN')} triangles.${facts.bones ? ` ${facts.bones} bones.` : ''}</p><div class="t-tools">${pick('light', 'Light', { day: 'Day', evening: 'Evening', night: 'Night' })}${pick('look', 'What it shows', { colour: 'Colours', clay: 'Only the shape', mesh: 'Mesh' })}${facts.bones || facts.moves.length ? `<div class="seg">${facts.bones ? flip('bones', 'Skeleton') : ''}${walkOf(facts.moves) ? `<button type="button" class="flip" data-walk aria-pressed="${on.move === walkOf(facts.moves)}">Walk</button>` : ''}</div>` : ''}${facts.moves.length ? `<label class="t-move">Movement<select data-move><option value="">Stands still</option>${facts.moves.map((x) => `<option value="${esc(x)}"${on.move === x ? ' selected' : ''}>${esc(x.replace(/_/g, ' '))}</option>`).join('')}</select></label>` : ''}<div class="seg">${flip('turning', 'Turns by itself')}${facts.size ? flip('person', 'Person next to it') : ''}<button type="button" class="flip" data-home>Start view</button></div></div>`;
 }
 
 /** Which picture stands for an entry: the newest one, his own choice, or what a worker has just made. */

@@ -1,10 +1,10 @@
 // One project's own page. It opens the same sealed feed as the main dashboard and shows the project that has a page.
-import * as M from '../model.mjs?v=sm-17';
-import * as D from '../draw.mjs?v=sm-17';
-import * as P from '../project.mjs?v=sm-17';
-import * as S from '../stats.mjs?v=sm-17';
-import * as A from '../art.mjs?v=sm-17';
-import { openFeed } from './feed.mjs?v=sm-17';
+import * as M from '../model.mjs?v=sm-18';
+import * as D from '../draw.mjs?v=sm-18';
+import * as P from '../project.mjs?v=sm-18';
+import * as S from '../stats.mjs?v=sm-18';
+import * as A from '../art.mjs?v=sm-18';
+import { openFeed } from './feed.mjs?v=sm-18';
 
 const { esc, icon, mins } = D, $ = (s) => document.querySelector(s);
 let feed = null, data = null, now = 0, newsShown = 8, peek = null, replying = '', busy = '', picBusy = false, dressed = '', area = '', allNotes = false, drawnAt = 0, kind = '', screen = 0, editing = 0;
@@ -192,12 +192,12 @@ async function openModel(id) {
   const s = project(), a = A.items(s, answered, changed).find((x) => x.id === id), box = $('#table');
   if (!a || !A.hasModel(a)) return;
   closeModel();
-  const me = turned = { id, facts: null, on: { light: 'day', look: 'colour', turning: !matchMedia('(prefers-reduced-motion:reduce)').matches, person: false, move: '' } }, say = (t) => text($('#t-say'), t);
+  const me = turned = { id, facts: null, on: { light: 'day', look: 'colour', turning: !matchMedia('(prefers-reduced-motion:reduce)').matches, person: false, bones: false, move: '' } }, say = (t) => text($('#t-say'), t);
   text($('#table-title'), a.title); put($('#t-tools'), ''); say('Fetching the model from the laptop.');
   if ($('#piece').open) $('#piece').close();
   if (!box.open) box.showModal();
   try {
-    const code = import('./turntable.mjs?v=sm-17'), bytes = await modelOf(s, a, (x) => { if (turned === me) say(`Fetching the model from the laptop, ${Math.round(x * 100)}%.`); }), { putOnTable } = await code;
+    const code = import('./turntable.mjs?v=sm-18'), bytes = await modelOf(s, a, (x) => { if (turned === me) say(`Fetching the model from the laptop, ${Math.round(x * 100)}%.`); }), { putOnTable } = await code;
     if (turned !== me) return;
     say('Putting it on the table.');
     const c = document.createElement('canvas'); c.setAttribute('aria-label', `${a.title}, a 3D model to turn`); c.tabIndex = 0; $('#t-room').prepend(c);
@@ -216,6 +216,7 @@ function tapTable(e) {
   if (b.dataset.light) table.light(on.light = b.dataset.light);
   else if (b.dataset.look) table.look(on.look = b.dataset.look);
   else if (b.dataset.flip) { const k = b.dataset.flip; on[k] = !on[k]; table[k](on[k]); }
+  else if ('walk' in b.dataset) { const w = A.walkOf(turned.facts.moves), idle = turned.facts.moves.find((x) => /^idle/i.test(x)) || ''; table.move(on.move = on.move === w ? idle : w); }
   else if ('home' in b.dataset) table.home();
   drawTools();
 }
