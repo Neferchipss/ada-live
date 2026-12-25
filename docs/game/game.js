@@ -1,12 +1,14 @@
 // One project's own page. It opens the same sealed feed as the main dashboard and shows the project that has a page.
-import * as M from '../model.mjs?v=sm-7';
-import * as D from '../draw.mjs?v=sm-7';
-import * as P from '../project.mjs?v=sm-7';
-import { openFeed } from './feed.mjs?v=sm-7';
+import * as M from '../model.mjs?v=sm-8';
+import * as D from '../draw.mjs?v=sm-8';
+import * as P from '../project.mjs?v=sm-8';
+import * as S from '../stats.mjs?v=sm-8';
+import { openFeed } from './feed.mjs?v=sm-8';
 
 const { esc, icon, mins } = D, $ = (s) => document.querySelector(s);
-let feed = null, data = null, now = 0, newsShown = 6, peek = null, replying = '', busy = '', picBusy = false, dressed = '';
+let feed = null, data = null, now = 0, newsShown = 8, peek = null, replying = '', busy = '', picBusy = false, dressed = '', area = '', allNotes = false, drawnAt = 0;
 const gone = new Map(), drafts = new Map(), said = new Map(), pics = new Map(); // pics: task -> { at, src, asked }
+const inView = new Set(); // tasks whose picture in the long row can be seen right now
 
 function put(el, html) {
   if (!el || el.drawn === html) return false;
@@ -20,9 +22,14 @@ function put(el, html) {
 const text = (el, s) => { if (el && el.textContent !== s) el.textContent = s; };
 const ago = (t) => { const m = mins(Date.now() - t); return m === 'now' ? 'just now' : `${m} ago`; };
 
+/** #stats, #name and #name/stats: which project, and which of the two pages. */
+export function where(hash = location.hash) {
+  const [a, b] = decodeURIComponent((hash || '').slice(1)).split('/');
+  return a === 'stats' ? { name: '', stats: true } : { name: a, stats: b === 'stats' };
+}
 /** The project this page is about: the one named after # in the address, or else the one that is running. */
 export function project() {
-  const all = M.swarms(data).filter((s) => s.page), name = decodeURIComponent((location.hash || '').slice(1));
+  const all = M.swarms(data).filter((s) => s.page), { name } = where();
   return all.find((s) => s.id === name) || all.find((s) => s.running) || all[0] || null;
 }
 function dress(s) {
@@ -46,7 +53,10 @@ function picture(s, t) {
 }
 
 const EVENT_ICON = { merged: 'merge', finished: 'check', approved: 'eye', work: 'build', plan: 'choice', planner: 'choice', split: 'choice', pause: 'pause', start: 'play', resume: 'play', stop: 'pause', problem: 'flag', failed: 'flag', stuck: 'flag', 'sent back': 'edit' };
-const feedHtml = (s) => (s.events.length ? `<ol class="feed">${[...s.events].sort((a, b) => b.at - a.at).slice(0, 10).map((e) => `<li>${icon(EVENT_ICON[e.kind] || 'dots')}<span>${esc(M.eventText(s, e))}</span><time>${esc(mins(now - e.at))}</time></li>`).join('')}</ol>` : '<p class="muted">Nothing yet.</p>');
+const feedHtml = (s) => {
+  const l = [...s.events].sort((a, b) => b.at - a.at).map((e) => [e, P.happened(s, e)]).filter(([, t], i, l) => t && t !== l[i - 1]?.[1]).slice(0, 10);
+  return l.length ? `<ol class="feed">${l.map(([e, t]) => `<li>${icon(EVENT_ICON[e.kind] || 'dots')}<span>${esc(t)}</span><time>${esc(mins(now - e.at))}</time></li>`).join('')}</ol>` : '<p class="muted">Nothing yet.</p>';
+};
 const web = (u) => (/^https:\/\/[^\s"'<>]+$/i.test(u || '') ? u : '');
 function blockHtml(b, i) {
   const pct = Number.isFinite(b.progress) ? Math.max(0, Math.min(100, b.progress)) : null, link = web(b.link), list = Array.isArray(b.list) ? b.list : [];
@@ -56,26 +66,37 @@ function noteHtml(x) {
   const line = said.get(x.key), guard = x.type === 'guard';
   const acts = guard ? '' : replying === x.key ? `<div class="reply"><textarea data-draft="${esc(x.key)}" aria-label="What should change?" placeholder="What should change?" maxlength="4000"></textarea><div class="acts"><button type="button" class="b go" data-send="${esc(x.key)}">Send</button><button type="button" class="b quiet" data-cancel="${esc(x.key)}">Cancel</button></div></div>`
     : `<div class="acts"><button type="button" class="b" data-ok="${esc(x.key)}">${icon('check')}Got it</button><button type="button" class="b quiet" data-change="${esc(x.key)}">${icon('edit')}Change this</button></div>`;
-  return `<article class="note"><div class="kind${x.amber ? ' look' : ''}">${icon(x.amber ? 'eye' : 'choice')}${esc(guard ? 'The team is on hold' : M.noteLabel(x.kind))}</div><p>${esc(x.text)}</p>${acts}${line ? `<p class="ans" role="status">${esc(line)}</p>` : ''}</article>`;
+  return `<article class="note"><div class="kind${x.amber ? ' look' : ''}">${icon(x.amber ? 'eye' : 'choice')}${esc(guard ? 'The team is on hold' : M.noteLabel(x.kind))}</div><p>${esc(x.words)}</p>${x.words === x.text.trim() ? '' : `<details data-why="${esc(x.key)}"><summary>Why</summary><p>${esc(x.text)}</p></details>`}${acts}${line ? `<p class="ans" role="status">${esc(line)}</p>` : ''}</article>`;
 }
-const forYou = (s) => M.forYou([s], [], now).filter((x) => !gone.has(x.key));
+/** What he may want to know or change. A decision about a piece that is finished is settled, so it leaves by itself. */
+const forYou = (s) => M.forYou([s], [], now).filter((x) => !gone.has(x.key)).map((x) => ({ ...x, post: s.posts.find((p) => p.id === x.note) })).filter((x) => !x.post?.late).map((x) => ({ ...x, words: x.post?.plain || (x.type === 'guard' ? x.text : P.short(x.text)) }));
+function notesHtml(l) {
+  const most = 3, show = allNotes || l.length <= most + 1 ? l : l.slice(0, most);
+  return l.length ? show.map(noteHtml).join('') + (l.length > most + 1 ? `<button type="button" class="b" data-notes>${allNotes ? 'Show fewer' : `Show ${l.length - most} more`}</button>` : '') : '<p class="muted">Nothing right now.</p>';
+}
 
 function render() {
   if (!data || !feed?.isOpen()) return;
   now = Date.now();
   for (const [k, t] of gone) if (now - t > 60e3) gone.delete(k);
-  const s = project(), root = $('#own'), age = now - (data.generatedAt || 0), old = age > 150e3;
+  const s = project(), root = $('#own'), stats = where().stats, age = now - (data.generatedAt || 0), old = age > 150e3;
   put($('#live'), `<i class="lamp"></i>${esc(old ? `The laptop last answered ${ago(data.generatedAt)}. This is how things were then.` : feed.isLive() ? 'Live' : 'Updates every minute')}`);
   $('.line')?.classList.toggle('off', old);
   if (!s) { dress(null); text($('title'), 'Project'); put(root, '<p class="muted">No project with its own page is running on the laptop.</p>'); return; }
   dress(s); text($('title'), `${s.name}: ${s.counts.done} of ${s.counts.total}`);
-  const rooms = P.areas(s), wide = P.rows(s.page.map?.wide), tall = P.rows(s.page.map?.tall), crew = P.team(s), mine = forYou(s);
-  const news = [...s.merging, ...s.finishedTasks].slice(0, 30), shape = [s.id, rooms.map((a) => a.id), wide, tall, crew.map((c) => [c.name, c.places.length]), Math.min(news.length, newsShown), !!s.blocks.length];
-  put(root, `<!--${esc(JSON.stringify(shape))}--><div class="hero"><div class="h-text"><h1>${esc(s.name)}</h1><p class="h-line">${esc(s.page.line || '')}</p><p class="h-n" data-part="count"></p><p class="h-now" data-part="now"></p><dl class="tally" data-part="tally"></dl><div data-part="acts"></div></div>`
+  put($('#pages'), ['', 'stats'].map((v) => `<a href="#${esc(v ? (where().name ? `${where().name}/stats` : 'stats') : where().name)}"${stats === !!v ? ' aria-current="page"' : ''}>${v ? 'Stats' : 'Overview'}</a>`).join(''));
+  if (stats) { renderStats(s, root); if ($('#piece').open) drawPiece(s); return; }
+  const rooms = P.areas(s), wide = P.rows(s.page.map?.wide), tall = P.rows(s.page.map?.tall), crew = P.team(s, now), mine = forYou(s);
+  const all = [...s.merging, ...s.finishedTasks], news = all.slice(0, newsShown), groups = P.newsGroups(news, now), strip = P.pictured(s);
+  const shape = ['overview', s.id, rooms.map((a) => a.id), wide, tall, crew.map((c) => [c.name, c.workers.map((w) => w.id)]), groups.map((g) => [g.name, g.tasks.map((t) => t.id)]), !!s.blocks.length, strip.length > 0];
+  put(root, `<!--${esc(JSON.stringify(shape))}--><div class="hero"><div class="h-text"><h1>${esc(s.name)}</h1><p class="h-line">${esc(s.page.line || '')}</p><p class="h-n" data-part="count"></p><p class="h-now" data-part="now"></p><dl class="tally" data-part="tally"></dl><div class="acts" data-part="acts"></div></div>`
     + `<figure class="yard"><div class="plan${wide && tall ? '' : ' loose'}">${rooms.map((a) => `<button type="button" class="room" data-area="${a.id}"></button>`).join('')}</div><figcaption>${icon('spark')}A room gets brighter as its pieces go in. Each dot is a worker: the big orange ones are Opus, the small white ones Sonnet. Press a room to look inside.</figcaption></figure></div>`
-    + `<section class="stitch"><h2>The team, live</h2>${crew.map((c) => `<div class="acc"><div class="acc-h"><h3>${esc(c.title)}</h3><p data-note="${esc(c.name)}"></p></div><div class="seats">${c.places.map((_, i) => `<div data-seat="${esc(c.name)}|${i}"></div>`).join('')}</div></div>`).join('')}<p class="coach" data-part="coach"></p></section>`
-    + `<div class="stitch halves"><section class="book"><h2>New in the game</h2>${news.length ? news.slice(0, newsShown).map((_, i) => `<div data-news="${i}"></div>`).join('') : '<p class="none">Nothing is in yet. The first pieces show up here with a picture.</p>'}${news.length > newsShown ? '<button type="button" class="b" data-more="1">Show more</button>' : ''}</section>`
+    + `<div class="stitch halves"><section class="book"><h2>New in the game</h2>${groups.length ? groups.map((g) => `<h3>${esc(g.name)}</h3>${g.tasks.map((t) => `<div data-news="${t.id}"></div>`).join('')}`).join('') : '<p class="none">Nothing is in yet. The first pieces show up here with a picture.</p>'}${all.length > newsShown ? '<button type="button" class="b" data-more>Show more</button>' : ''}</section>`
     + `<div class="h-side"><section><h2>For you</h2><div data-part="notes"></div></section><section><h2>Just happened</h2><div data-part="feed"></div></section></div></div>`
+    + `<section class="stitch"><h2>The team, live</h2>${crew.map((c) => `<div class="acc"><div class="acc-h"><h3>${esc(c.title)}</h3><p data-note="${esc(c.name)}"></p></div>${c.workers.length ? `<div class="seats">${c.workers.map((w) => `<div data-seat="${Number(w.id)}"></div>`).join('')}</div>` : ''}<p class="free" data-free="${esc(c.name)}"></p></div>`).join('')}<div class="coach" data-part="coach"></div></section>`
+    + `<section class="stitch"><h2>The merge train</h2><p class="lede">Finished pieces go into the game together. Every test runs on the whole train. If one fails, the train turns back and is split, until the piece that doesn’t fit is found.</p><div class="train" data-part="train"></div></section>`
+    + `<section class="stitch"><h2>The task board</h2><div class="chips" role="group" aria-label="Show one part of the game" data-part="filter"></div><div class="board" data-part="board"></div></section>`
+    + (strip.length ? '<section class="stitch"><h2>How it came together</h2><p class="lede">One picture of every finished piece, the newest first. Swipe or scroll sideways.</p><ol class="strip" data-part="strip" tabindex="0" aria-label="Pictures of finished pieces"></ol></section>' : '')
     + `<section class="stitch"><h2>Every piece</h2><div class="pieces">${rooms.map((a) => `<div data-list="${a.id}"></div>`).join('')}</div></section>${s.blocks.length ? '<section class="stitch"><h2>Good to know</h2><div class="blocks" data-part="blocks"></div></section>' : ''}`);
   const part = (n) => root.querySelector(`[data-part="${n}"]`), plan = root.querySelector('.plan');
   plan.style.setProperty('--wide', wide || 'none'); plan.style.setProperty('--tall', tall || 'none');
@@ -91,14 +112,44 @@ function render() {
     put(el, P.roomHtml(a)); put(root.querySelector(`[data-list="${a.id}"]`), P.areaList(a, s));
   }
   for (const c of crew) {
-    text(root.querySelector(`[data-note="${CSS.escape(c.name)}"]`), c.note);
-    c.places.forEach((p, i) => put(root.querySelector(`[data-seat="${CSS.escape(`${c.name}|${i}`)}"]`), P.placeHtml(p, now, p.w ? picture(s, p.w) : '')));
+    text(root.querySelector(`[data-note="${CSS.escape(c.name)}"]`), c.note); text(root.querySelector(`[data-free="${CSS.escape(c.name)}"]`), c.free);
+    for (const w of c.workers) put(root.querySelector(`[data-seat="${Number(w.id)}"]`), P.placeHtml(w, now, picture(s, w)));
   }
-  news.slice(0, newsShown).forEach((t, i) => put(root.querySelector(`[data-news="${i}"]`), P.newsHtml(t, now, picture(s, t))));
+  for (const t of news) put(root.querySelector(`[data-news="${Number(t.id)}"]`), P.newsHtml(t, now, picture(s, t)));
+  put(part('train'), P.trainHtml(s)); put(part('filter'), P.filterHtml(s, area)); put(part('board'), P.boardHtml(s, area, now));
+  if (part('strip')) { if (put(part('strip'), P.stripHtml(strip, now))) watchStrip(part('strip')); drawStrip(s); }
   put(part('coach'), P.coachHtml(s, now)); put(part('feed'), feedHtml(s));
-  if (put(part('notes'), mine.length ? mine.map(noteHtml).join('') : '<p class="muted">Nothing right now.</p>')) for (const t of part('notes').querySelectorAll('textarea')) t.value = drafts.get(t.dataset.draft) || '';
+  const open = [...part('notes').querySelectorAll('details[open]')].map((d) => d.dataset.why);
+  if (put(part('notes'), notesHtml(mine))) { for (const t of part('notes').querySelectorAll('textarea')) t.value = drafts.get(t.dataset.draft) || ''; for (const d of part('notes').querySelectorAll('details')) d.open = open.includes(d.dataset.why); }
   if (part('blocks')) { put(part('blocks'), s.blocks.map(blockHtml).join('')); for (const el of part('blocks').querySelectorAll('[data-bars]')) put(el, D.bars(s.blocks[el.dataset.bars].bars, el.clientWidth || 220, '', 90, false)); }
   if ($('#piece').open) drawPiece(s);
+}
+
+/* the long row of pictures: each one is asked for when it comes into view */
+let watcher = null;
+function watchStrip(el) {
+  watcher?.disconnect(); inView.clear();
+  watcher = new IntersectionObserver((l) => { for (const x of l) inView[x.isIntersecting ? 'add' : 'delete'](Number(x.target.dataset.pic)); const s = project(); if (s) drawStrip(s); }, { rootMargin: '0px 300px' });
+  for (const x of el.querySelectorAll('[data-pic]')) watcher.observe(x);
+}
+function drawStrip(s) {
+  for (const id of inView) { const el = $('#own').querySelector(`.strip [data-pic="${id}"]`), src = el && picture(s, s.tasks.find((t) => t.id === id)); if (src) put(el, `<img src="${src}" alt="">`); }
+}
+/* the stats page: drawn again every half minute, or when something new came in */
+function renderStats(s, root) {
+  const pad = window.innerWidth < 700 ? 82 : 116, app = Math.min(1440, window.innerWidth) - 36, width = Math.max(240, Math.round((window.innerWidth >= 1000 ? app / 2 : app) - pad)), key = `stats ${s.id} ${width} ${s.counts.done} ${s.workersNow.length} ${s.stats?.sessions?.length}`;
+  if (root.key === key && Date.now() - drawnAt < 30e3 && root.querySelector('.counts')) return;
+  const open = [...root.querySelectorAll('details')].map((d) => d.open);
+  root.key = key; drawnAt = Date.now();
+  if (put(root, `<header class="s-head"><h1>${esc(s.name)}</h1><p>How fast it is being built, and where the time goes.</p></header>${S.statsHtml(s, now, width)}`)) root.querySelectorAll('details').forEach((d, i) => { d.open = !!open[i]; });
+}
+/* a small label at the mark under the mouse, the finger or the keyboard */
+function tip(e) {
+  const el = e.target.closest?.('[data-tip]'), t = $('#tip');
+  if (!el) { t.hidden = true; return; }
+  text(t, el.dataset.tip); t.hidden = false;
+  const b = el.getBoundingClientRect(), w = t.offsetWidth, x = Math.max(8, Math.min(window.innerWidth - w - 8, (e.clientX || b.left + b.width / 2) - w / 2));
+  t.style.left = `${x}px`; t.style.top = `${Math.max(8, b.top - t.offsetHeight - 8)}px`;
 }
 
 /* the window with one room, or one piece of the game */
@@ -106,7 +157,7 @@ function drawPiece(s) {
   if (!s || !peek) return;
   if (peek.area) { const a = P.areas(s).find((x) => x.id === peek.area); if (a) put($('#piece-body'), `<h2 id="piece-title">${esc(a.name)}</h2><p>${esc(a.about || '')}</p><ul class="in-room">${a.tasks.map((t) => P.pieceRow(t, s)).join('') || '<li>Nothing planned here yet.</li>'}</ul>`); return; }
   const t = s.tasks.find((x) => x.id === peek.task), w = s.workersNow.find((x) => x.id === peek.task), src = picture(s, t);
-  if (t) put($('#piece-body'), `<h2 id="piece-title">${esc(t.title)}</h2><p>${esc([P.stateWord(t, s), w ? P.saying(w) : '', t.finished ? ago(t.finished) : '', t.sent ? `sent back ${t.sent === 1 ? 'once' : `${t.sent} times`}` : ''].filter(Boolean).join(', '))}</p>${src ? `<img src="${src}" alt="The newest picture of it">` : ''}${t.said ? `<p>${esc(t.said)}</p>` : ''}${t.why ? `<p>${esc(t.why)}</p>` : ''}`);
+  if (t) put($('#piece-body'), `<h2 id="piece-title">${esc(t.title)}</h2><p>${esc([P.stateWord(t, s), w ? P.saying({ ...w, words: s.page?.words }) : '', t.finished ? ago(t.finished) : '', t.sent ? `sent back ${t.sent === 1 ? 'once' : `${t.sent} times`}` : ''].filter(Boolean).join(', '))}</p>${src ? `<img src="${src}" alt="The newest picture of it">` : ''}${P.newsText(t) ? `<p>${esc(P.newsText(t))}</p>` : ''}${t.waits?.length ? `<p>Waits for:</p><ul class="in-room">${t.waits.map((id) => s.tasks.find((x) => x.id === id)).filter(Boolean).map((x) => P.pieceRow(x, s)).join('')}</ul>` : ''}${t.why ? `<p>${esc(t.why)}</p>` : ''}`);
 }
 function show(what) { peek = what; $('#piece-body').drawn = null; drawPiece(project()); if (!$('#piece').open) $('#piece').showModal(); }
 
@@ -122,6 +173,8 @@ function tap(e) {
   if ((b = hit('piece'))) show({ task: Number(b.dataset.piece) });
   else if ((b = hit('area'))) show({ area: b.dataset.area });
   else if (hit('more')) { newsShown += 12; render(); }
+  else if ((b = hit('filter'))) { area = b.dataset.filter; render(); }
+  else if (hit('notes')) { allNotes = !allNotes; render(); }
   else if ((b = hit('pause'))) act(`p${b.dataset.pause}`, { swarm: b.dataset.pause, action: b.dataset.to });
   else if ((b = hit('change'))) { replying = b.dataset.change; said.delete(replying); render(); $('#own').querySelector('textarea')?.focus(); }
   else if ((b = hit('cancel'))) { replying = ''; render(); }
@@ -137,10 +190,11 @@ function tap(e) {
 /** Nothing that was readable stays in the page. */
 function lock(msg = '') {
   feed?.lock();
-  data = null; peek = null; replying = ''; newsShown = 6;
+  data = null; peek = null; replying = ''; newsShown = 8; area = ''; allNotes = false; watcher?.disconnect(); inView.clear(); $('#tip').hidden = true;
   for (const m of [gone, drafts, said, pics]) m.clear();
   if ($('#piece').open) $('#piece').close();
-  for (const id of ['#own', '#piece-body', '#live']) { const el = $(id); el.drawn = null; el.innerHTML = ''; }
+  $('#own').key = ''; text($('#tip'), '');
+  for (const id of ['#own', '#piece-body', '#live', '#pages']) { const el = $(id); el.drawn = null; el.innerHTML = ''; }
   dress(null); text($('title'), 'Project');
   $('#app').hidden = true; $('#login').hidden = false; $('#login-error').textContent = msg; $('#password').value = '';
 }
@@ -158,7 +212,8 @@ async function boot() {
   let hide = null;
   // A hidden page lets go of the laptop after a minute, so that it stops sending.
   document.addEventListener('visibilitychange', () => { clearTimeout(hide); if (document.hidden) hide = setTimeout(() => feed?.sleep(true), 60e3); else if (feed?.isOpen()) feed.sleep(false); });
-  window.addEventListener('hashchange', render); window.addEventListener('resize', render); setInterval(render, 5000);
+  window.addEventListener('hashchange', () => { $('#tip').hidden = true; render(); window.scrollTo(0, 0); });
+  for (const ev of ['pointerover', 'pointerdown', 'pointermove']) $('#own').addEventListener(ev, tip); $('#own').addEventListener('pointerleave', () => { $('#tip').hidden = true; }); window.addEventListener('resize', render); setInterval(render, 5000);
   ready = (async () => {
     let config = { source: 'local', path: '../data/live.enc.json', pollSec: 10 };
     if (!['localhost', '127.0.0.1'].includes(location.hostname)) try { config = await (await fetch('../config.json', { cache: 'no-store' })).json(); } catch {}

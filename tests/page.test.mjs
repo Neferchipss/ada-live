@@ -129,17 +129,49 @@ test('the real page unlocks, draws every tab and forgets everything when locked'
 test('a project with its own page: rooms, seats and words, and nothing from the laptop becomes markup or style', async () => {
   const P = await import('../docs/project.mjs');
   const page = { line: BAD, look: { ground: '#5c101b', ink: 'red;}', display: 'Khand', text: BAD }, areas: [{ id: 'guns', name: BAD, about: BAD }, { id: 'x"y', name: 'no' }], map: { wide: ['guns guns'], tall: ['guns" evil'] } };
-  const [s] = M.swarms({ swarms: [swarm({ page, crew: { seats: { claude: { opus: 1, sonnet: 2 }, claude4: { opus: 1, sonnet: 1 } }, logins: [{ name: 'claude4', week: 7, note: BAD }] }, coach: { looked: null, said: null },
+  const [s] = M.swarms({ swarms: [swarm({ page, crew: { seats: { claude: { opus: 1, sonnet: 2 }, claude4: { opus: 1, sonnet: 1 } }, logins: [{ name: 'claude4', free: 31, week: 7, note: BAD }] }, coach: { looked: null, said: null },
     tasks: [task(1, 'done', { area: 'guns', title: BAD, said: BAD, finished: now }), task(2, 'working', { area: 'guns', model: 'opus', login: 'claude4', phase: 'reviewing', doing: 'writing guns/door.gd', since: now }), task(3, 'ready', { area: null })] })] });
   assert.deepEqual(P.lookOf(page), { vars: { '--ground': '#5c101b', '--display-font': "'Khand'" }, fonts: ['Khand'] });
   assert.equal(P.rows(page.map.wide), '"guns guns"'); assert.equal(P.rows(page.map.tall), ''); assert.equal(P.rows(undefined), '');
   const [room, ...more] = P.areas(s); assert.equal(more.length, 0); assert.deepEqual([room.done, room.tasks.length, room.workers.length, room.share], [1, 2, 1, 0.5]);
-  const crew = P.team(s); assert.deepEqual(crew.map((c) => [c.title, c.places.map((p) => (p.w ? p.w.id : 0))]), [['Claude 1', [0, 0, 0]], ['Claude 4', [2, 0]]]);
-  for (const h of [P.roomHtml(room), P.newsHtml(s.finishedTasks[0], now, ''), P.placeHtml(crew[1].places[0], now), P.placeHtml(crew[0].places[0], now), P.areaList(room, s), P.coachHtml(s, now), P.tally(s, 1), P.sentence(s)]) { assert.doesNotMatch(h, /<img|undefined|NaN/); }
-  for (const [doing, words] of [['writing a/door.gd', 'Writing door.gd'], ['running ada-swarm play rooms/hall/trial_hall.tscn --do "x"', 'Playing it: hall'], ['running godot --headless --script res://tests/run_all.gd', 'Running the tests'], ['reading my24-1-start.png', 'Looking at a picture of it'], ['using Grep', 'Searching the files'], ['', 'Thinking']]) assert.equal(P.saying({ doing }), words, doing);
+  const crew = P.team(s, now); assert.deepEqual(crew.map((c) => [c.title, c.workers.map((w) => w.id), c.free.slice(0, 40)]), [['Claude 1', [], '3 places are free: 1 Opus and 2 Sonnet. '], ['Claude 4', [2], 'One place is free: 1 Sonnet. No piece is']]);
+  for (const h of [P.roomHtml(room), P.newsHtml(s.finishedTasks[0], now, ''), P.placeHtml(crew[1].workers[0], now), P.areaList(room, s), P.coachHtml(s, now), P.tally(s, 1), P.sentence(s), P.boardHtml(s, '', now), P.filterHtml(s, 'guns'), P.trainHtml(s), P.stripHtml(s.finishedTasks, now)]) { assert.doesNotMatch(h, /<img|undefined|NaN/); }
+});
+test('workers, notes and news speak in simple words, never in commands, file names or numbers of tasks', async () => {
+  const P = await import('../docs/project.mjs'), words = [['make.py match', 'Comparing it with the photo']];
+  for (const [doing, said] of [['writing a/door.gd', 'Writing the code'], ['running ada-swarm play rooms/hall/trial_hall.tscn --do "x"', 'Playing it: hall'], ['running godot --headless --script res://tests/run_all.gd', 'Running the tests'], ['reading my24-1-start.png', 'Looking at a picture of it'], ['reading notes/plan.md', 'Reading the notes'], ['using Grep', 'Looking through the project'],
+    ['running python tools/make.py match car', 'Comparing it with the photo'], ['running python tools/other.py car', 'Using its own tools'], ['running until grep -q done log.txt; do sleep 5; done', 'Waiting for a test to finish'], ['running cd x && git diff HEAD', 'Going over its changes'], ['some C:/odd/path {x}', 'Working on it'], ['reporting', 'Handing it in'], ['', 'Thinking']]) assert.equal(P.saying({ doing, words }), said, doing);
+  const s = { tasks: [task(4, 'done', { title: 'The door' }), task(5, 'ready', { title: 'The lamp' })] }, line = (kind, text, id = 4) => P.happened(s, { kind, text, task: id });
+  assert.equal(line('merged', '#4 merged into main'), '“The door” is in the game.'); assert.equal(line('merged', 'Merged #4 #5', null), 'In the game now: “The door”, “The lamp”.'); assert.equal(line('split', 'tests/a.gd failed', null), 'Some finished pieces don’t work together yet. They are tested in smaller groups now.');
+  assert.match(line('sent back', 'A reviewer: `x` is null in a.gd'), /^The check found mistakes in “The door”/); assert.match(line('sent back', 'tests/a.gd failed'), /^A test failed on “The door”/); assert.equal(line('model', '#4 goes to Opus'), ''); assert.equal(line('login', 'claude3: limit reached, moving to another login'), 'Claude 3 has reached its limit. Its work moves to another account.');
+  assert.equal(P.newsText({ news: 'You can open doors.', said: 'x' }), 'You can open doors.'); assert.equal(P.newsText({ said: 'Fixed `open()` in door.gd' }), ''); assert.equal(P.newsText({ said: 'The door opens.' }), 'The door opens.');
+  assert.equal(P.short('Coach: **The door** goes first. Because of the many reasons that follow here.'), 'The door goes first.');
+});
+test('the board, the train and the row of pictures', async () => {
+  const P = await import('../docs/project.mjs'), page = { areas: [{ id: 'guns', name: 'Guns' }, { id: 'yard', name: 'The yard' }] };
+  const [s] = M.swarms({ swarms: [swarm({ page, stats: { trains: [{ start: now - 3e5, end: now - 6e4, ids: [1], ok: true }, { start: null, end: now, ids: [1, 6], ok: false }] }, tasks: [
+    task(1, 'done', { area: 'guns', title: 'The pistol', finished: now - 6e5, picture: 5 }), task(2, 'working', { area: 'guns', title: 'The shotgun', phase: 'building', since: now - 6e4 }), task(3, 'working', { area: 'yard', title: 'The wall', phase: 'reviewing', since: now }),
+    task(4, 'ready', { area: 'yard', title: 'The gate', waits: [3] }), task(5, 'ready', { area: 'yard', title: 'The lamp', model: 'opus', waits: [] }), task(6, 'queued', { area: 'guns', title: 'The katta', queued: now })] })] });
+  const at = (area) => P.board(s, area).map((c) => c.tasks.map((t) => t.id));
+  assert.deepEqual(at(''), [[5], [4], [2], [3, 6], [1]]); assert.deepEqual(at('guns'), [[], [], [2], [6], [1]]);
+  const h = P.boardHtml(s, '', now); assert.match(h, /Waits for “The wall”/); assert.match(h, /Needs Opus/); assert.match(h, /10 min ago/); assert.match(P.boardHtml(s, 'guns', now), /Nothing is ready to start/);
+  const tr = P.trainHtml(s); assert.match(tr, /On the next train<\/h3><ol><li><button type="button" data-piece="6">The katta/); assert.match(tr, /<b>Arrived<\/b> with The pistol, tested in 4 min/); assert.match(tr, /<b>Turned back<\/b> with 2 pieces: The pistol, The katta/);
+  assert.deepEqual(P.pictured(s).map((t) => t.id), [1]); assert.match(P.stripHtml(P.pictured(s), now), /data-pic="1"/);
+  assert.deepEqual(P.newsGroups([{ finished: now - 6e4 }, { finished: now - 12e4 }, { finished: now - 3 * 864e5 }], now).map((g) => g.tasks.length), [2, 1]);
+});
+test('the stats page: right numbers, drawn with much, little or no data, and text never becomes markup', async () => {
+  const S = await import('../docs/stats.mjs'), page = { areas: [{ id: 'guns', name: BAD }] }, H = 36e5;
+  const done = Array.from({ length: 24 }, (_, i) => task(i + 1, 'done', { area: 'guns', title: BAD, created: now - 9 * H, started: now - 8 * H + i * 6e5, finished: now - 8 * H + i * 6e5 + 30 * 6e4, sent: i % 4 === 0 ? 2 : 0 }));
+  const stats = { stages: { wait: 60, build: 20, check: 5, between: 6, going: 4, of: 24 }, sent: { review: 9, tests: 3 }, agents: { [BAD]: { done: 24, first: 18, sent: 12, minutes: 20 } }, models: { opus: { done: 4, first: 3, minutes: 30 } }, accounts: { claude4: { done: 24, first: 18, minutes: 20 } },
+    sessions: [['claude4', 'o', 'b', 1, now / 1e3 - 7200, now / 1e3 - 3600], ['claude4', 's', 'r', 2, now / 1e3 - 5400, now / 1e3 - 5000], ['claude4', 's', 'b', 3, now / 1e3 - 3000, now / 1e3 - 100], ['bad']], trains: [{ start: now - H, end: now - H + 24e4, ids: [1, 2], ok: true }, { start: null, end: now, ids: [3], ok: false }] };
+  const make = (over) => M.swarms({ swarms: [swarm({ page, ...over })] })[0], full = make({ stats, tasks: [...done, task(30, 'ready', { title: 'x', created: now - H })], crew: { seats: { claude4: { opus: 1, sonnet: 1 } }, logins: [{ name: 'claude4', session: 90, week: 20, full: now + H }] } });
+  for (const s of [full, make({ stats: null, tasks: [] }), make({ stats: { stages: null, sent: null, sessions: null, trains: null }, tasks: [task(1, 'done', { finished: now })] })]) for (const w of [260, 600]) assert.doesNotMatch(S.statsHtml(s, now, w), /<img|undefined|NaN|Infinity/);
+  const t = Object.fromEntries(S.tiles(full, now).map(([k, v]) => [k, v])); assert.equal(t['A typical piece'], '30 min'); assert.equal(t['Right the first time'], '75%'); assert.equal(t['Came back'], 12); assert.equal(t['Trains that arrived'], '50%');
+  assert.deepEqual(Object.values(S.lanes(stats.sessions.slice(0, 3), 0)).map((l) => l.map((x) => x.map((y) => y[3]))), [[[1, 3], [2]]]);
+  assert.equal(S.median([3, 1, 2, NaN]), 2); assert.equal(S.growth(full).length, 2); assert.equal(S.growth(full)[0].all, '1 to 10');
 });
 test("the project's own page: same version everywhere, only icons and ids that exist, nothing about any project in it", () => {
-  const html = read('game/index.html'), js = read('game/game.js'), all = html + js + read('game/feed.mjs') + read('game/style.css');
+  const html = read('game/index.html'), js = read('game/game.js'), all = html + js + read('game/feed.mjs') + read('game/style.css') + read('stats.mjs') + read('project.mjs');
   assert.deepEqual([...new Set([...(all + read('app.js')).matchAll(/\?v=([\w-]+)/g)].map((m) => m[1]))].length, 1);
   for (const m of (js + read('project.mjs')).matchAll(/icon\('([\w-]+)'\)/g)) assert.ok(html.includes(`id="i-${m[1]}"`), `icon ${m[1]}`);
   for (const m of js.matchAll(/\$\('#([\w-]+)'\)/g)) if (m[1] !== 'own-fonts') assert.ok(html.includes(`id="${m[1]}"`), `#${m[1]}`);
