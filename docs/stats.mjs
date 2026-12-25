@@ -1,8 +1,8 @@
 // The stats page of one project, drawn as the pages of an account book. All numbers come from the swarm's own records:
 // the tasks with their times, and `stats` with the counts. Colours were checked on the paper colour for colour-blind eyes.
-import { esc, mins } from './draw.mjs?v=sm-8';
-import { plural, loginWord } from './model.mjs?v=sm-8';
-import { areas, clock } from './project.mjs?v=sm-8';
+import { esc, mins } from './draw.mjs?v=sm-9';
+import { plural, loginWord, modelWord } from './model.mjs?v=sm-9';
+import { areas, clock } from './project.mjs?v=sm-9';
 
 const HOUR = 36e5, list = (x) => (Array.isArray(x) ? x : []), num = (x) => (Number.isFinite(x) ? x : 0);
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
@@ -60,14 +60,16 @@ export function lanes(sessions, from) {
   for (const x of [...sessions].sort((a, b) => a[4] - b[4])) { const e = x[5] * 1e3; if (e < from) continue; const ls = (by[x[0]] ||= []), free = ls.find((l) => l.at(-1)[5] <= x[4]); free ? free.push(x) : ls.push([x]); }
   return by;
 }
+const MODEL = { o: ['c1', 'Opus'], s: ['c2', 'Sonnet'] };
 function who(s, now) {
-  const all = list(s.stats?.sessions).filter((x) => Array.isArray(x) && x.length === 6 && x.slice(3).every(Number.isFinite)), live = s.workersNow.filter((w) => w.since && w.login).map((w) => [w.login, w.model === 'opus' ? 'o' : 's', w.phase === 'reviewing' ? 'r' : 'b', w.id, Math.round(w.since / 1e3), Math.round(now / 1e3)]);
+  const other = list(s.crew?.logins).find((l) => l.label)?.label || 'Another model';
+  const all = list(s.stats?.sessions).filter((x) => Array.isArray(x) && x.length === 6 && x.slice(3).every(Number.isFinite)), live = s.workersNow.filter((w) => w.since && w.login).map((w) => [w.login, { Opus: 'o', Sonnet: 's' }[modelWord(w.model)] || 'n', w.phase === 'reviewing' ? 'r' : 'b', w.id, Math.round(w.since / 1e3), Math.round(now / 1e3)]);
   const every = [...all, ...live];
   if (!every.length) return sheet('Who worked on what, and when', 'Shown after the first session.', '', 'wide');
   const from = Math.max(now - 9 * HOUR, Math.min(...every.map((x) => x[4] * 1e3))), at = (t) => Math.max(0, Math.min(100, ((t - from) / (now - from)) * 100)), title = (id) => s.tasks.find((t) => t.id === id)?.title || 'A piece', by = lanes(every, from);
-  const row = (name) => `<div class="who"><h3>${esc(loginWord(name))}</h3><div>${by[name].map((l) => `<div class="lane">${l.map((x) => { const a = at(x[4] * 1e3), b = at(x[5] * 1e3); return `<i class="${x[1] === 'o' ? 'c1' : 'c2'}${x[2] === 'b' ? '' : ' thin'}" style="left:${a.toFixed(2)}%;width:${Math.max(0.25, b - a).toFixed(2)}%" data-tip="${esc(`${title(x[3])}: ${x[2] === 'b' ? 'built' : 'checked'} by ${x[1] === 'o' ? 'Opus' : 'Sonnet'}, ${clock(x[4] * 1e3)}, ${mins((x[5] - x[4]) * 1e3) === 'now' ? 'under a minute' : mins((x[5] - x[4]) * 1e3)}`)}"></i>`; }).join('')}</div>`).join('')}</div></div>`;
+  const row = (name) => `<div class="who"><h3>${esc(loginWord(name))}</h3><div>${by[name].map((l) => `<div class="lane">${l.map((x) => { const a = at(x[4] * 1e3), b = at(x[5] * 1e3); return `<i class="${MODEL[x[1]]?.[0] || 'c3'}${x[2] === 'b' ? '' : ' thin'}" style="left:${a.toFixed(2)}%;width:${Math.max(0.25, b - a).toFixed(2)}%" data-tip="${esc(`${title(x[3])}: ${x[2] === 'b' ? 'built' : 'checked'} by ${MODEL[x[1]]?.[1] || other}, ${clock(x[4] * 1e3)}, ${mins((x[5] - x[4]) * 1e3) === 'now' ? 'under a minute' : mins((x[5] - x[4]) * 1e3)}`)}"></i>`; }).join('')}</div>`).join('')}</div></div>`;
   const names = Object.keys(by).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-  return sheet('Who worked on what, and when', 'Each bar is one session. Thick bars build, thin ones check. Point at a bar, or tap it, to see the piece.', `<ul class="key"><li><i class="c1"></i>Opus</li><li><i class="c2"></i>Sonnet</li></ul>${names.map(row).join('')}<div class="hours"><span>${esc(clock(from))}</span><span>${esc(clock(from + (now - from) / 2))}</span><span>now</span></div>`, 'wide');
+  return sheet('Who worked on what, and when', 'Each bar is one session. Thick bars build, thin ones check. Point at a bar, or tap it, to see the piece.', `<ul class="key"><li><i class="c1"></i>Opus</li><li><i class="c2"></i>Sonnet</li>${every.some((x) => x[1] === 'n') ? `<li><i class="c3"></i>${esc(other)}</li>` : ''}</ul>${names.map(row).join('')}<div class="hours"><span>${esc(clock(from))}</span><span>${esc(clock(from + (now - from) / 2))}</span><span>now</span></div>`, 'wide');
 }
 const REASON = { tests: 'A test failed', together: 'Didn’t fit with newer pieces', files: 'Touched another worker’s files', review: 'The check found mistakes', owner: 'Changes were asked for', other: 'Something else' };
 function reasons(s) {

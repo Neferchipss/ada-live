@@ -1,8 +1,8 @@
 // One project's own page: a map of its areas with the workers in them, the team by account, and what is new.
 // The swarm sends the areas, the map and the colours (`page` in the project's ada-swarm.json); nothing about a project is written here.
 // Every value that comes from a snapshot goes through esc(), and names used in styles are checked.
-import { esc, icon, mins } from './draw.mjs?v=sm-8';
-import { plural, loginWord } from './model.mjs?v=sm-8';
+import { esc, icon, mins } from './draw.mjs?v=sm-9';
+import { plural, loginWord, modelWord } from './model.mjs?v=sm-9';
 
 const list = (x) => (Array.isArray(x) ? x : []);
 const WORD = /^[a-z][a-z0-9-]{0,30}$/, COLOUR = /^#[0-9a-f]{6}$/i, FONT = /^[A-Za-z][A-Za-z0-9 ]{0,40}$/;
@@ -39,7 +39,9 @@ export function saying(w) {
   return SAY.find(([re]) => re.test(d))?.[1] || (/[\\/{}$=]/.test(d) || d.length > 70 ? 'Working on it' : d[0].toUpperCase() + d.slice(1));
 }
 export const PHASE = { building: 'Building', testing: 'Testing', reviewing: 'Being checked', fixing: 'Fixing' };
-const dot = (w) => `<i class="lamp ${w.model === 'opus' ? 'big' : ''}" title="${w.model === 'opus' ? 'Opus' : 'Sonnet'}"></i>`;
+const dot = (w) => { const m = modelWord(w.model); return `<i class="lamp ${m === 'Opus' ? 'big' : m === 'Sonnet' ? '' : 'other'}" title="${esc(m)}"></i>`; };
+/** What the dots on the plan mean, for the models that sit there. */
+export function dotWords(s) { const other = [...new Set(s.workersNow.map((w) => modelWord(w.model)))].filter((m) => !['Opus', 'Sonnet'].includes(m)); return `Each dot is a worker: the big orange ones are Opus, the small white ones Sonnet${other.length ? `, the green ones ${other.join(' and ')}` : ''}.`; }
 
 /** The areas with their tasks and workers. A task without an area is left to the list at the end. */
 export function areas(s) {
@@ -73,7 +75,7 @@ export function team(s, now = Date.now()) {
   return names.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).map((name) => {
     const mine = s.workersNow.filter((w) => w.login === name).map((w) => ({ ...w, words: s.page?.words })), want = seats[name] || { opus: 0, sonnet: 0 }, l = info.get(name), did = s.stats?.accounts?.[name];
     const free = Object.fromEntries(['opus', 'sonnet'].map((k) => [k, Math.max(0, (Number(want[k]) || 0) - mine.filter((w) => (w.model === 'opus') === (k === 'opus')).length)]));
-    const n = free.opus + free.sonnet, kinds = [free.opus && `${free.opus} Opus`, free.sonnet && `${free.sonnet} Sonnet`].filter(Boolean).join(' and ');
+    const n = free.opus + free.sonnet, kinds = [free.opus && `${free.opus} Opus`, free.sonnet && `${free.sonnet} ${l?.label || 'Sonnet'}`].filter(Boolean).join(' and ');
     const why = !n || !s.running ? '' : l && !l.free ? ` Its limit is reached${l.full > now ? `, full again at ${clock(l.full)}` : ''}.` : ' No piece is ready for them right now.';
     return { name, title: loginWord(name), workers: mine, free: n ? `${n === 1 ? 'One place is' : `${n} places are`} free: ${kinds}.${why}` : '',
       note: [did && `${plural(did.done, 'piece')} finished, ${share(did.first, did.done)} right the first time`, Number.isFinite(l?.session) && `${l.session}% of its 5 hours used`, Number.isFinite(l?.week) && `${l.week}% of its week`].filter(Boolean).join(' · ').replaceAll(' · ', ', ') };
@@ -81,7 +83,7 @@ export function team(s, now = Date.now()) {
 }
 /** pic: the picture's address, or '' while there is none. */
 export function placeHtml(w, now, pic = '') {
-  const kind = w.model === 'opus' ? 'Opus' : 'Sonnet';
+  const kind = modelWord(w.model);
   return `<button type="button" class="seat" data-piece="${Number(w.id)}"><span class="shot">${pic ? `<img src="${esc(pic)}" alt="">` : icon('build')}</span><span class="s-t">${esc(w.title)}</span><span class="s-d">${dot(w)}${esc(saying(w))}</span><span class="s-m">${esc([kind, PHASE[w.phase] || 'Building', w.since ? mins(now - w.since) : '', w.sent ? `came back ${w.sent === 1 ? 'once' : `${w.sent} times`}` : ''].filter(Boolean).join(', '))}</span></button>`;
 }
 export function coachHtml(s, now) {
@@ -134,7 +136,7 @@ function cardNote(t, s, now) {
   if (list(t.waits).length) { const n = t.waits.map((id) => s.tasks.find((x) => x.id === id)?.title).filter(Boolean); return !n.length ? 'Waits for another piece' : `Waits for ${n.length > 2 ? `“${n[0]}”, “${n[1]}” and ${n.length - 2} more` : n.map((x) => `“${x}”`).join(' and ')}`; }
   if (t.held) return 'On hold for now';
   if (t.status === 'working') return `${stateWord(t, s)}${t.since ? `, ${mins(now - t.since)}` : ''}`;
-  return t.status === 'ready' ? `Needs ${t.model === 'opus' ? 'Opus' : 'Sonnet'}` : stateWord(t, s);
+  return t.status === 'ready' ? `Needs ${modelWord(t.model)}` : stateWord(t, s);
 }
 export function boardHtml(s, area, now, max = 7) {
   return board(s, area).map((c) => `<section class="col ${c.id}"><h3>${c.name}<span>${c.tasks.length}</span></h3>${c.tasks.length ? `<ul>${c.tasks.slice(0, max).map((t) => `<li><button type="button" data-piece="${Number(t.id)}"><b>${esc(t.title)}</b><span>${esc(cardNote(t, s, now))}</span></button></li>`).join('')}</ul>${c.tasks.length > max ? `<p>and ${c.tasks.length - max} more below</p>` : ''}` : `<p>${c.none}</p>`}</section>`).join('');

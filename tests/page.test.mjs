@@ -159,6 +159,13 @@ test('the board, the train and the row of pictures', async () => {
   assert.deepEqual(P.pictured(s).map((t) => t.id), [1]); assert.match(P.stripHtml(P.pictured(s), now), /data-pic="1"/);
   assert.deepEqual(P.newsGroups([{ finished: now - 6e4 }, { finished: now - 12e4 }, { finished: now - 3 * 864e5 }], now).map((g) => g.tasks.length), [2, 1]);
 });
+test("another maker's workers carry their own name, and their free places too", async () => {
+  const P = await import('../docs/project.mjs'), S = await import('../docs/stats.mjs'), page = { areas: [{ id: 'guns', name: 'Guns' }] };
+  const [s] = M.swarms({ swarms: [swarm({ page, crew: { seats: { claude4: { opus: 1, sonnet: 0 }, gemini: { opus: 0, sonnet: 3 } }, logins: [{ name: 'claude4', free: 30 }, { name: 'gemini', free: 80, label: 'Neon' }] }, stats: { sessions: [['gemini', 'n', 'b', 1, now / 1e3 - 900, now / 1e3 - 300]] },
+    tasks: [task(1, 'working', { area: 'guns', model: 'neon', login: 'gemini', phase: 'building', doing: 'running godot', since: now - 6e4 }), task(2, 'working', { area: 'guns', model: 'opus', login: 'claude4', phase: 'building', since: now })] })] });
+  const [, g] = P.team(s, now); assert.equal(g.title, 'Gemini'); assert.match(g.free, /^2 places are free: 2 Neon\./); assert.match(P.placeHtml(g.workers[0], now), /title="Neon"[\s\S]*Neon, Building/); assert.match(P.dotWords(s), /the green ones Neon/);
+  assert.match(S.statsHtml(s, now, 400), /<i class="c3"><\/i>Neon/);
+});
 test('the stats page: right numbers, drawn with much, little or no data, and text never becomes markup', async () => {
   const S = await import('../docs/stats.mjs'), page = { areas: [{ id: 'guns', name: BAD }] }, H = 36e5;
   const done = Array.from({ length: 24 }, (_, i) => task(i + 1, 'done', { area: 'guns', title: BAD, created: now - 9 * H, started: now - 8 * H + i * 6e5, finished: now - 8 * H + i * 6e5 + 30 * 6e4, sent: i % 4 === 0 ? 2 : 0 }));

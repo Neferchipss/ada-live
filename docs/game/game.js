@@ -1,9 +1,9 @@
 // One project's own page. It opens the same sealed feed as the main dashboard and shows the project that has a page.
-import * as M from '../model.mjs?v=sm-8';
-import * as D from '../draw.mjs?v=sm-8';
-import * as P from '../project.mjs?v=sm-8';
-import * as S from '../stats.mjs?v=sm-8';
-import { openFeed } from './feed.mjs?v=sm-8';
+import * as M from '../model.mjs?v=sm-9';
+import * as D from '../draw.mjs?v=sm-9';
+import * as P from '../project.mjs?v=sm-9';
+import * as S from '../stats.mjs?v=sm-9';
+import { openFeed } from './feed.mjs?v=sm-9';
 
 const { esc, icon, mins } = D, $ = (s) => document.querySelector(s);
 let feed = null, data = null, now = 0, newsShown = 8, peek = null, replying = '', busy = '', picBusy = false, dressed = '', area = '', allNotes = false, drawnAt = 0;
@@ -88,9 +88,9 @@ function render() {
   if (stats) { renderStats(s, root); if ($('#piece').open) drawPiece(s); return; }
   const rooms = P.areas(s), wide = P.rows(s.page.map?.wide), tall = P.rows(s.page.map?.tall), crew = P.team(s, now), mine = forYou(s);
   const all = [...s.merging, ...s.finishedTasks], news = all.slice(0, newsShown), groups = P.newsGroups(news, now), strip = P.pictured(s);
-  const shape = ['overview', s.id, rooms.map((a) => a.id), wide, tall, crew.map((c) => [c.name, c.workers.map((w) => w.id)]), groups.map((g) => [g.name, g.tasks.map((t) => t.id)]), !!s.blocks.length, strip.length > 0];
+  const shape = ['overview', P.dotWords(s), s.id, rooms.map((a) => a.id), wide, tall, crew.map((c) => [c.name, c.workers.map((w) => w.id)]), groups.map((g) => [g.name, g.tasks.map((t) => t.id)]), !!s.blocks.length, strip.length > 0];
   put(root, `<!--${esc(JSON.stringify(shape))}--><div class="hero"><div class="h-text"><h1>${esc(s.name)}</h1><p class="h-line">${esc(s.page.line || '')}</p><p class="h-n" data-part="count"></p><p class="h-now" data-part="now"></p><dl class="tally" data-part="tally"></dl><div class="acts" data-part="acts"></div></div>`
-    + `<figure class="yard"><div class="plan${wide && tall ? '' : ' loose'}">${rooms.map((a) => `<button type="button" class="room" data-area="${a.id}"></button>`).join('')}</div><figcaption>${icon('spark')}A room gets brighter as its pieces go in. Each dot is a worker: the big orange ones are Opus, the small white ones Sonnet. Press a room to look inside.</figcaption></figure></div>`
+    + `<figure class="yard"><div class="plan${wide && tall ? '' : ' loose'}">${rooms.map((a) => `<button type="button" class="room" data-area="${a.id}"></button>`).join('')}</div><figcaption>${icon('spark')}A room gets brighter as its pieces go in. ${esc(P.dotWords(s))} Press a room to look inside.</figcaption></figure></div>`
     + `<div class="stitch halves"><section class="book"><h2>New in the game</h2>${groups.length ? groups.map((g) => `<h3>${esc(g.name)}</h3>${g.tasks.map((t) => `<div data-news="${t.id}"></div>`).join('')}`).join('') : '<p class="none">Nothing is in yet. The first pieces show up here with a picture.</p>'}${all.length > newsShown ? '<button type="button" class="b" data-more>Show more</button>' : ''}</section>`
     + `<div class="h-side"><section><h2>For you</h2><div data-part="notes"></div></section><section><h2>Just happened</h2><div data-part="feed"></div></section></div></div>`
     + `<section class="stitch"><h2>The team, live</h2>${crew.map((c) => `<div class="acc"><div class="acc-h"><h3>${esc(c.title)}</h3><p data-note="${esc(c.name)}"></p></div>${c.workers.length ? `<div class="seats">${c.workers.map((w) => `<div data-seat="${Number(w.id)}"></div>`).join('')}</div>` : ''}<p class="free" data-free="${esc(c.name)}"></p></div>`).join('')}<div class="coach" data-part="coach"></div></section>`

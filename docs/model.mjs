@@ -89,7 +89,9 @@ export function swarmLine(s) {
 }
 
 /** claude2 -> Claude 2, the way he says it. */
-export const loginWord = (n) => String(n || '').replace(/^claude(\d*)$/, (_, d) => `Claude ${d || 1}`);
+export const loginWord = (n) => String(n || '').replace(/^claude(\d*)$/, (_, d) => `Claude ${d || 1}`).replace(/^[a-z]/, (c) => c.toUpperCase());
+/** Opus, Sonnet, or another maker's model by its own name. */
+export const modelWord = (m) => (m === 'opus' ? 'Opus' : !m || ['sonnet', 'haiku'].includes(m) ? 'Sonnet' : String(m).replace(/^[a-z]/, (c) => c.toUpperCase()));
 
 // ---------- limits ----------
 export const HIGH = 70;
