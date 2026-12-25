@@ -206,13 +206,15 @@ test('the cards of the art page: his words first, then the pictures, and what he
   const art = [{ id: 1, title: 'A', card: card() }, { id: 2, title: 'B', card: card({ go: true }) }, { id: 3, title: 'C', state: 'asks', card: card({ go: true }), rounds: shown(null) }, { id: 4, title: 'D', state: 'no', card: card({ go: true }), rounds: shown(no) }, { id: 5, title: 'E', state: 'no', card: card({ at: now - min }), rounds: shown(no) }, { id: 6, title: 'F', card: card({ looks: 0 }) }, { id: 7, title: 'G' }].map((a) => ({ group: '', state: 'made', holds: [], from: [], rounds: [], ...a }));
   const [s] = M.swarms({ swarms: [swarm({ tasks: [], art })] }), l = A.items(s);
   assert.deepEqual(l.map(A.wordsState), ['read', 'go', '', '', 'read', '', '']); assert.deepEqual(A.wall(l).map((a) => a.id), [3, 5, 1, 4, 2, 6, 7]);
-  assert.match(A.pageHtml(s, l, '', null), /2 descriptions wait/); assert.match(A.cardHtml(l[0]), /data-card-go="1"[\s\S]*Make the 4 pictures, 3 credits/); for (const a of l.slice(1, 4)) assert.doesNotMatch(A.cardHtml(a), /data-card-go/);
+  assert.match(A.pageHtml(s, l, '', null), /2 cards wait/); assert.match(A.cardHtml(l[0]), /data-card-go="1"[\s\S]*Make the 4 pictures, 3 credits/); for (const a of l.slice(1, 4)) assert.doesNotMatch(A.cardHtml(a), /data-card-go/);
   assert.doesNotMatch(A.cardHtml(l[2]), /data-card-edit/); assert.match(A.cardHtml(l[5]), /data-card-edit/); assert.doesNotMatch(A.cardHtml(l[6]), /data-card/);
   assert.match(A.cardHtml(l[0], true), /data-draft="c1:2"[\s\S]*data-card-save="1"[\s\S]*Save and make the 4 pictures/); assert.doesNotMatch(A.cardHtml(l[5], true), /data-card-make/);
   assert.equal(A.cardTexts(l[0], new Map([['c1:0', ' 29 ']])), null); assert.deepEqual(A.cardTexts(l[0], new Map([['c1:0', '31']])), ['31', BAD]); assert.deepEqual(A.cardTexts(l[0], new Map([['c1:2', 'a scar']])), ['29', BAD, 'a scar']);
   const sent = new Map([[1, { n: 2, details: [{ name: 'Age', text: '31' }], go: true, at: now }]]), mine = A.items(s, new Map(), sent)[0];
   assert.equal(A.wordsState(mine), 'go'); assert.match(A.cardHtml(mine), /31[\s\S]*Saved/); assert.doesNotMatch(A.cardHtml(mine), /data-card/); sent.get(1).n = 1; assert.equal(A.items(s, new Map(), sent)[0].card.details[0].text, '29', 'the laptop has a newer one');
   for (const h of l.flatMap((a) => [A.cardHtml(a), A.cardHtml(a, true, BAD, false)])) assert.ok(!h.includes(BAD)); assert.match(A.storyHtml(l, now), /You approved the words for B/);
+  const ways = (choice, state = 'made') => A.items({ ...s, art: [{ ...art[5], state, card: card({ looks: 0, choices: ['Draw it', BAD], choice }) }] })[0];
+  assert.deepEqual([ways(null), ways(0), ways(null, 'yes')].map(A.wordsState), ['choose', 'chosen', '']); assert.match(A.cardHtml(ways(null)), /data-card-way="6" data-way="1"/); assert.doesNotMatch(A.cardHtml(ways(0)), /data-way/); assert.match(A.stateOf(ways(0))[1], /You chose: Draw it/); assert.ok(!A.cardHtml(ways(1)).includes(BAD)); assert.equal(A.toRead([ways(null), ways(0)]).length, 1);
 });
 test("the project's own page: same version everywhere, only icons and ids that exist, nothing about any project in it", () => {
   const html = read('game/index.html'), js = read('game/game.js'), all = html + js + read('game/feed.mjs') + read('game/style.css') + read('stats.mjs') + read('project.mjs') + read('art.mjs');

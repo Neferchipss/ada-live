@@ -1,10 +1,10 @@
 // One project's own page. It opens the same sealed feed as the main dashboard and shows the project that has a page.
-import * as M from '../model.mjs?v=sm-13';
-import * as D from '../draw.mjs?v=sm-13';
-import * as P from '../project.mjs?v=sm-13';
-import * as S from '../stats.mjs?v=sm-13';
-import * as A from '../art.mjs?v=sm-13';
-import { openFeed } from './feed.mjs?v=sm-13';
+import * as M from '../model.mjs?v=sm-14';
+import * as D from '../draw.mjs?v=sm-14';
+import * as P from '../project.mjs?v=sm-14';
+import * as S from '../stats.mjs?v=sm-14';
+import * as A from '../art.mjs?v=sm-14';
+import { openFeed } from './feed.mjs?v=sm-14';
 
 const { esc, icon, mins } = D, $ = (s) => document.querySelector(s);
 let feed = null, data = null, now = 0, newsShown = 8, peek = null, replying = '', busy = '', picBusy = false, dressed = '', area = '', allNotes = false, drawnAt = 0, kind = '', screen = 0, editing = 0;
@@ -126,7 +126,7 @@ function render() {
   if (part('strip')) { if (put(part('strip'), P.stripHtml(strip, now))) watchStrip(part('strip')); drawStrip(s); }
   put(part('coach'), P.coachHtml(s, now)); put(part('feed'), feedHtml(s));
   const open = [...part('notes').querySelectorAll('details[open]')].map((d) => d.dataset.why);
-  const look = todo ? `<article class="note"><div class="kind look">${icon('eye')}Art</div><p>${[asks ? `${asks === 1 ? 'One picture waits' : `${asks} pictures wait`} for your yes.` : '', reads ? `${reads === 1 ? 'One description waits' : `${reads} descriptions wait`} for you to read.` : ''].filter(Boolean).join(' ')}</p><div class="acts"><a class="b" href="#${esc(where().name ? `${where().name}/art` : 'art')}">Look at ${todo === 1 ? 'it' : 'them'}</a></div></article>` : '';
+  const look = todo ? `<article class="note"><div class="kind look">${icon('eye')}Art</div><p>${[asks ? `${asks === 1 ? 'One picture waits' : `${asks} pictures wait`} for your yes.` : '', reads ? `${reads === 1 ? 'One card waits' : `${reads} cards wait`} for you.` : ''].filter(Boolean).join(' ')}</p><div class="acts"><a class="b" href="#${esc(where().name ? `${where().name}/art` : 'art')}">Look at ${todo === 1 ? 'it' : 'them'}</a></div></article>` : '';
   if (put(part('notes'), look + (look && !mine.length ? '' : notesHtml(mine)))) { for (const t of part('notes').querySelectorAll('textarea')) t.value = drafts.get(t.dataset.draft) || ''; for (const d of part('notes').querySelectorAll('details')) d.open = open.includes(d.dataset.why); }
   if (part('blocks')) { put(part('blocks'), s.blocks.map(blockHtml).join('')); for (const el of part('blocks').querySelectorAll('[data-bars]')) put(el, D.bars(s.blocks[el.dataset.bars].bars, el.clientWidth || 220, '', 90, false)); }
   if ($('#piece').open) drawPiece(s);
@@ -171,14 +171,14 @@ function renderArt(s, root, l) {
 /** Draws yes and no, and keeps what he has typed. */
 function answerBox(el, html) { if (put(el, html)) for (const t of el.querySelectorAll('textarea')) t.value = drafts.get(t.dataset.draft) || ''; }
 /** Sends his changes to a card, and whether its pictures may be made. */
-function sendCard(s, id, go) {
+function sendCard(s, id, go, choice = null) {
   const a = A.items(s, answered, changed).find((x) => x.id === id), key = `c${id}`;
   if (!a?.card || a.card.sent || busy) return;
   const texts = editing === id ? A.cardTexts(a, drafts) : null;
-  if (!texts && !go) { closeCard(id); return; }
+  if (!texts && !go && choice === null) { closeCard(id); return; }
   const d = a.card.details, names = [...d.map((x) => x.name), 'Anything else'], details = texts ? texts.map((t, i) => ({ name: names[i], text: t.trim() })).filter((x) => x.text) : d;
   if (!details.length) { said.set(key, 'Leave at least one detail.'); render(); return; }
-  act(key, { swarm: s.id, action: 'art-card', art: id, round: a.card.n, go, ...(texts ? { texts } : {}) }, () => { changed.set(id, { n: a.card.n, details, go, at: Date.now() }); if (editing === id) closeCard(id); });
+  act(key, { swarm: s.id, action: 'art-card', art: id, round: a.card.n, go, ...(texts ? { texts } : {}), ...(choice === null ? {} : { choice }) }, () => { changed.set(id, { n: a.card.n, details, go, at: Date.now(), ...(choice === null ? {} : { choice }) }); if (editing === id) closeCard(id); });
 }
 function closeCard(id) { for (const k of [...drafts.keys()]) if (k.startsWith(`c${id}:`)) drafts.delete(k); said.delete(`c${id}`); if (editing === id) editing = 0; render(); }
 function answerArt(s, id, yes) {
@@ -227,6 +227,7 @@ function tap(e) {
   if ((b = hit('art-yes'))) answerArt(s, Number(b.dataset.artYes), true);
   else if ((b = hit('art-no'))) answerArt(s, Number(b.dataset.artNo), false);
   else if ((b = hit('card-go') || hit('card-make'))) sendCard(s, Number(b.dataset.cardGo || b.dataset.cardMake), true);
+  else if ((b = hit('card-way'))) sendCard(s, Number(b.dataset.cardWay), false, Number(b.dataset.way));
   else if ((b = hit('card-save'))) sendCard(s, Number(b.dataset.cardSave), false);
   else if ((b = hit('card-cancel'))) closeCard(Number(b.dataset.cardCancel));
   else if ((b = hit('card-edit'))) { editing = Number(b.dataset.cardEdit); said.delete(`c${editing}`); render(); document.querySelector(`textarea[data-draft="c${editing}:0"]`)?.focus(); }

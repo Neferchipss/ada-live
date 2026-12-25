@@ -44,7 +44,7 @@ function withCards(file, art) {
   if (!Array.isArray(art) || !art.length || art.some((a) => 'card' in a) || !fs.existsSync(file)) return;
   try {
     const db = new DatabaseSync(file, { readOnly: true });
-    try { for (const x of JSON.parse(db.prepare("SELECT v FROM kv WHERE k='art'").get()?.v || '[]')) { const a = art.find((y) => y.id === x.id); if (a && x.card) { const { n, at, role, details, looks, credits, go } = x.card; a.card = { n, at, role, details, looks, credits, go }; } } } finally { db.close(); }
+    try { for (const x of JSON.parse(db.prepare("SELECT v FROM kv WHERE k='art'").get()?.v || '[]')) { const a = art.find((y) => y.id === x.id); if (a && x.card) { const { n, at, role, details, looks, credits, go, choices, choice } = x.card; a.card = { n, at, role, details, looks, credits, go, choices, choice }; } } } finally { db.close(); }
   } catch { /* busy: the next look has them */ }
 }
 
@@ -87,8 +87,9 @@ export function checkAct(cmd, swarms) {
     if (!c || c.n !== cmd.round) return { err: 'the card has changed, look at it again' };
     const t = cmd.texts ?? null, n = c.details?.length || 0;
     if (t !== null && (!Array.isArray(t) || t.length < n || t.length > n + 1 || t.some((x) => typeof x !== 'string' || x.length > 600))) return { err: 'keep every detail under 600 letters' };
-    if (!t && cmd.go !== true) return { err: 'nothing was changed' };
-    Object.assign(input, { id: a.id, round: c.n, texts: t, go: cmd.go === true });
+    if (cmd.choice != null && !(Number.isSafeInteger(cmd.choice) && c.choices?.[cmd.choice])) return { err: 'choose one of the ways' };
+    if (!t && cmd.go !== true && cmd.choice == null) return { err: 'nothing was changed' };
+    Object.assign(input, { id: a.id, round: c.n, texts: t, go: cmd.go === true, ...(cmd.choice != null ? { choice: cmd.choice } : {}) });
   }
   return { dir: s.dir, input };
 }

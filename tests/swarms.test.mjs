@@ -109,11 +109,11 @@ test('art: a yes or no only for a version that was asked, and only for one of it
   for (const x of [{ action: 'art-yes' }, { action: 'art-yes', pick: 3 }, { action: 'art-yes', pick: '1' }, { action: 'art-no', text: ' ' }, { action: 'art-no', text: 'x'.repeat(4001) }, { action: 'art-yes', pick: 1, round: 2 }, { action: 'art-yes', pick: 1, art: 9 }, { action: 'art-yes', pick: 1, art: '2' }]) assert.ok(go(x).err, JSON.stringify(x));
 });
 test('art cards: only the version he saw, only his words, and a team from before the cards still shows them', () => {
-  const card = { n: 3, at: 1, role: 'r', details: [{ name: 'Age', text: '29' }, { name: 'Hair', text: 'short' }], looks: 4, credits: 3, go: false }, h = home(view('a', { art: ART })), db = new DatabaseSync(path.join(h, 'projects', 'a', 'state.db'));
+  const card = { n: 3, at: 1, role: 'r', details: [{ name: 'Age', text: '29' }, { name: 'Hair', text: 'short' }], looks: 4, credits: 3, go: false, choices: ['a', 'b'], choice: null }, h = home(view('a', { art: ART })), db = new DatabaseSync(path.join(h, 'projects', 'a', 'state.db'));
   db.exec('CREATE TABLE kv(k TEXT PRIMARY KEY, v TEXT)'); db.prepare('INSERT INTO kv VALUES(?,?)').run('art', JSON.stringify([{ id: 2, card: { ...card, changed: ['Age'], handled: false } }, { id: 9, card }])); db.close();
   const l = readSwarms({ home: h }), go = (x) => checkAct({ swarm: 'a', action: 'art-card', art: 2, round: 3, ...x }, l);
-  assert.deepEqual(l[0].art[0].card, card); assert.deepEqual(go({ texts: ['31', '', 'a scar'], go: true, extra: 1 }).input, { action: 'art-card', id: 2, round: 3, texts: ['31', '', 'a scar'], go: true }); assert.deepEqual(go({ go: true }).input, { action: 'art-card', id: 2, round: 3, texts: null, go: true });
-  for (const x of [{}, { go: 'yes' }, { go: true, round: 2 }, { go: true, art: 9 }, { texts: ['a'] }, { texts: ['a', 'b', 'c', 'd'] }, { texts: ['a', 1] }, { texts: ['a', 'x'.repeat(601)] }, { texts: 'ab' }]) assert.ok(go(x).err, JSON.stringify(x));
+  assert.deepEqual(l[0].art[0].card, card); assert.deepEqual(go({ texts: ['31', '', 'a scar'], go: true, extra: 1 }).input, { action: 'art-card', id: 2, round: 3, texts: ['31', '', 'a scar'], go: true }); assert.deepEqual(go({ go: true }).input, { action: 'art-card', id: 2, round: 3, texts: null, go: true }); assert.equal(go({ choice: 1 }).input.choice, 1);
+  for (const x of [{}, { go: 'yes' }, { go: true, round: 2 }, { go: true, art: 9 }, { texts: ['a'] }, { texts: ['a', 'b', 'c', 'd'] }, { texts: ['a', 1] }, { texts: ['a', 'x'.repeat(601)] }, { texts: 'ab' }, { choice: 2 }, { choice: '1' }]) assert.ok(go(x).err, JSON.stringify(x));
   assert.ok(checkAct({ swarm: 'a', action: 'art-card', art: 2, round: 1, go: true }, readSwarms({ home: home(view('a', { art: ART })) })).err);
 });
 test('art pictures: only numbers from a listed version reach a file, large and small are kept apart', async () => {
