@@ -163,7 +163,7 @@ test("another maker's workers carry their own name, and their free places too", 
   const P = await import('../docs/project.mjs'), S = await import('../docs/stats.mjs'), page = { areas: [{ id: 'guns', name: 'Guns' }] };
   const [s] = M.swarms({ swarms: [swarm({ page, crew: { seats: { claude4: { opus: 1, sonnet: 0 }, gemini: { opus: 0, sonnet: 3 } }, logins: [{ name: 'claude4', free: 30 }, { name: 'gemini', free: 80, label: 'Neon' }] }, stats: { sessions: [['gemini', 'n', 'b', 1, now / 1e3 - 900, now / 1e3 - 300]] },
     tasks: [task(1, 'working', { area: 'guns', model: 'neon', login: 'gemini', phase: 'building', doing: 'running godot', since: now - 6e4 }), task(2, 'working', { area: 'guns', model: 'opus', login: 'claude4', phase: 'building', since: now })] })] });
-  const [, g] = P.team(s, now); assert.equal(g.title, 'Gemini'); assert.match(g.free, /^2 places are free: 2 Neon\./); assert.match(P.placeHtml(g.workers[0], now), /title="Neon"[\s\S]*Neon, Building/); assert.match(P.dotWords(s), /the green ones Neon/);
+  const [, g] = P.team(s, now); assert.equal(g.title, 'Gemini 1'); assert.equal(M.loginWord('gemini2'), 'Gemini 2'); assert.match(g.free, /^2 places are free: 2 Neon\./); assert.match(P.placeHtml(g.workers[0], now), /title="Neon"[\s\S]*Neon, Building/); assert.match(P.dotWords(s), /the green ones Neon/);
   assert.match(S.statsHtml(s, now, 400), /<i class="c3"><\/i>Neon/);
 });
 test('the stats page: right numbers, drawn with much, little or no data, and text never becomes markup', async () => {
