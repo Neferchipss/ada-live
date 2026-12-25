@@ -204,7 +204,12 @@ test('the art page: what waits, which picture stands for it, what happened, and 
   const art = [{ id: 1, title: BAD, group: BAD, state: 'yes', holds: [1], from: [], rounds: [r(1, true, yes(2), 3)] }, { id: 2, title: 'Mill', group: 'Places', state: 'asks', holds: [2], from: [3], rounds: [r(1, true, no), r(2, true, null, 2)] }, { id: 3, title: 'Road', group: 'Places', state: 'made', holds: [], from: [3, 99], rounds: [] }, { id: 4, title: 'Tree', group: '', state: 'made', holds: [], from: [], rounds: [] }];
   const [s] = M.swarms({ swarms: [swarm({ tasks, art })] }), l = A.items(s), by = (id, x = l) => x.find((a) => a.id === id);
   assert.deepEqual(A.waiting(l).map((a) => a.id), [2]); assert.deepEqual(A.wall(l).map((a) => a.id), [2, 3, 4, 1]); assert.deepEqual(A.wall(l, 'Places').map((a) => a.id), [2, 3]);
-  assert.deepEqual([A.face(by(1)).task, A.face(by(2)).round, A.face(by(3)).task, A.face(by(4))], [1, 2, 3, null]); assert.equal(A.stateOf(by(1))[1], 'In the game'); assert.equal(A.stateOf(by(3))[1], 'Pictures: being worked on'); assert.equal(A.stateOf(by(4))[1], 'Not started yet');
+  assert.deepEqual([A.face(by(1)).pic, A.face(by(2)).round, A.face(by(3)), A.face(by(4))], [2, 2, null, null], 'what testers and workers make stands for nothing');
+  const two = (answer) => A.face({ state: 'no', rounds: [r(1, true, yes(3), 3), r(2, true, answer, 2)] });
+  assert.deepEqual([two(no), two(null), two(yes(2))].map((f) => `${f.round}.${f.pic}`), ['1.3', '1.3', '2.2'], 'his pick in the newest round he said yes to');
+  assert.match(A.entryHtml(s, by(3), '', () => '', now), /How it is coming along[\s\S]*data-look="t3"/);
+  const copy = (x) => A.fromModel({ state: 'made', model: { v: '500' }, ...x });
+  assert.deepEqual([copy({}), copy({ state: 'asks', q: { at: 900 } }), copy({ state: 'asks', q: { at: 100 } })], [true, false, true], 'only a newer picture that waits for him hides the model'); assert.equal(A.stateOf(by(1))[1], 'In the game'); assert.equal(A.stateOf(by(3))[1], 'Pictures: being worked on'); assert.equal(A.stateOf(by(4))[1], 'Not started yet');
   assert.equal(A.items(s, new Map([['2:2', 'yes']]))[1].state, 'yes', 'his own answer shows at once'); assert.equal(A.items(s, new Map([['2:1', 'yes']]))[1].state, 'asks', 'an answer to an older version does not count');
   assert.match(A.answerHtml(by(2), 2, false, '', true), /data-art-yes="2"[\s\S]*Yes, build number 2/); assert.doesNotMatch(A.answerHtml(by(1), 1, false, '', true), /data-art-yes/); assert.match(A.answerHtml(by(2), 1, false, '', false), /isn’t connected/);
   assert.equal(A.story(l).length, 6); assert.match(A.storyHtml(l, now), /You said yes to/); assert.match(P.boardHtml(s, '', now), /Waits for your yes on its picture/);

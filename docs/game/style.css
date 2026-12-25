@@ -121,7 +121,7 @@ button.seat:hover .s-t,.entry:hover b,.pieces button:hover,.in-room button:hover
 .feed button{min-height:40px;margin:-9px 0;background:none;border:0;padding:0;text-align:left;color:inherit;overflow-wrap:anywhere}.feed button:hover{text-decoration:underline;text-underline-offset:3px}
 .shot.large{aspect-ratio:auto;min-height:180px}.shot.large img{height:auto;max-height:50dvh;object-fit:contain}.piece .s-pick img{height:100%;border-radius:0}.piece h3{font:600 20px/1.1 var(--display-font),system-ui,sans-serif;margin-top:8px}.said{color:var(--dim)}
 @media(min-width:700px){.screen{border-radius:4px;margin:0;padding:30px 30px 34px}.s-more{margin:0;padding:0 30px 20px}}
-@media(min-width:1000px){.screen{grid-template-columns:minmax(0,1.9fr) minmax(300px,1fr);gap:46px;padding:44px 46px 48px 44px}.s-more{padding:0 44px 24px}}
+@media(min-width:1000px){.screen{grid-template-columns:min(62%,105dvh) minmax(300px,1fr);justify-content:center;gap:38px;padding:26px}.s-more{padding:0 26px 20px}}
 
 /* the gallery: the picture is the card */
 .b.turn{justify-self:start;margin-top:4px}
@@ -140,7 +140,7 @@ button.seat:hover .s-t,.entry:hover b,.pieces button:hover,.in-room button:hover
 .g-card>button{display:flex;flex-direction:column;width:100%;height:100%;padding:0;border:0;background:none;text-align:left;color:inherit}
 .g-card>button:focus-visible{outline-offset:-3px}
 .g-pic{position:relative;display:block;width:100%;aspect-ratio:4/3;background:var(--night);color:#c9cfdc;overflow:hidden}.g-card.concept .g-pic{background:#e9ddca;color:#4a3330}
-.g-pic img,.g-pic canvas{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:cover;object-position:50% 25%}
+.g-pic img,.g-pic canvas{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:contain}
 .g-pic canvas{opacity:0;transition:opacity .25s}.g-pic.alive canvas{opacity:1}.g-pic.alive img{visibility:hidden}
 .g-wait{position:absolute;inset:0;display:grid;place-items:center;padding:20px;text-align:center;font:600 30px/1.1 var(--display-font),system-ui,sans-serif;overflow-wrap:anywhere}.g-pic img~.g-wait{visibility:hidden}
 .g-card:hover{border-color:var(--ink)}
@@ -149,7 +149,7 @@ button.seat:hover .s-t,.entry:hover b,.pieces button:hover,.in-room button:hover
 .g-under .track.small{margin:0;max-width:none}
 .g-now{font-size:15px;color:var(--dim)}.g-now.you{color:var(--lamp);font-weight:600}.g-card.concept .g-now.you{color:#8a4300}.g-now.in{color:#8fe3a1}.g-card.concept .g-now.in{color:#1f6b36}
 .g-bare{margin-top:16px}.g-bare h3{font-size:15px;font-weight:600;color:var(--dim);margin-bottom:8px;font-family:var(--text-font),system-ui,sans-serif}.g-bare ul{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:8px}
-.g-bare button{min-height:44px;padding:0 14px;background:none;border:1px solid var(--edge);border-radius:4px;font-size:16px}.g-bare button.concept{border-style:dashed}.g-bare button.asset{border-bottom:3px solid var(--ink)}.g-bare button.you{color:var(--lamp);font-weight:600}.g-bare button:hover{border-color:var(--ink)}
+.g-bare button .i{width:18px;height:18px;margin-right:7px;vertical-align:-3px}.g-bare button{min-height:44px;padding:0 14px;background:none;border:1px solid var(--edge);border-radius:4px;font-size:16px}.g-bare button.concept{border-style:dashed}.g-bare button.asset{border-bottom:3px solid var(--ink)}.g-bare button.you{color:var(--lamp);font-weight:600}.g-bare button:hover{border-color:var(--ink)}
 .happened{margin-top:36px}.happened summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-size:17px;color:var(--dim)}
 .s-big img{max-height:52dvh}#piece-body:focus-visible{outline:none}
 .g-studio{position:fixed;left:-3000px;top:0;width:600px;height:450px}.g-studio canvas{width:100%;height:100%}
@@ -211,3 +211,5 @@ button.seat:hover .s-t,.entry:hover b,.pieces button:hover,.in-room button:hover
 .v-sheet button{flex-direction:column;justify-content:center;gap:2px;min-height:48px;padding:3px;font-size:13px;line-height:1.15;text-align:center}
 .sample,.v-sheet .i{width:18px;height:18px}.s-mesh::before,.s-mesh::after{left:6px;height:14px}.v-facts{font-size:12.5px}
 }
+/* what waits for him is as large as the window allows */
+@media(min-width:1000px){.screen .s-big img{width:100%;height:70dvh;max-height:70dvh;object-fit:contain}}

@@ -1,6 +1,6 @@
 // The small pictures of the art page: from this device when it has them, else from the laptop, several in one answer.
 // They are fetched ahead, kept on the device sealed with the page's own key, and locking the page throws them away.
-import { deviceShelf } from './models.mjs?v=sm-23';
+import { deviceShelf } from './models.mjs?v=sm-24';
 
 const CAP = 40e6, AT_ONCE = 6, PER_MINUTE = 22;    // the relay drops the 31st request of a minute: room is left for his own
 const AGAIN = 15e3, NONE_FOR = 3 * 60e3;           // after a lost answer, and after "there is no such picture"

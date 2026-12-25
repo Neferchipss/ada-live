@@ -1,7 +1,7 @@
 // The model at the top of an entry's window: it is there at once, next and previous are prepared beforehand, and everything
 // that can be done with it is on or right under the picture. turntable.mjs does the drawing and is only loaded when needed.
-import * as A from '../art.mjs?v=sm-23';
-import { standing, travels } from '../moves.mjs?v=sm-23';
+import * as A from '../art.mjs?v=sm-24';
+import { standing, travels } from '../moves.mjs?v=sm-24';
 
 const KEPT = 'viewer-look', HINT = 'viewer-hint';
 const PHONE_FLAT = '(orientation:landscape) and (max-height:500px) and (pointer:coarse)';
@@ -13,7 +13,7 @@ const keyOf = (s, a) => `${s.id}:${a.id}:${a.model.v}`;
  * dialog: the entry window. data(): { s, l, kind } as the page has it now. models: where the bytes come from.
  * still(s, a): a picture of the entry the page already has. go(id): show another entry. put(el, html): the page's own drawing.
  */
-export function viewer({ dialog, data, models, still, go, put, load = () => import('./turntable.mjs?v=sm-23') }) {
+export function viewer({ dialog, data, models, still, go, put, load = () => import('./turntable.mjs?v=sm-24') }) {
   const $ = (id) => dialog.querySelector(`#${id}`);
   const stage = $('v-stage'), at = $('v-at');
   const look = { light: 'day', look: 'colour', bones: false, person: false, ...read(KEPT, {}) };
@@ -101,7 +101,7 @@ export function viewer({ dialog, data, models, still, go, put, load = () => impo
       const bytes = ready ? null : await models.get(s, a, (x) => { if (turn === turns) progress(x); });
       if (turn !== turns) return;
       const t = await theStudio();
-      if (!ready) await t.prepare(key, bytes, { real: a.model.game });
+      if (!ready) await t.prepare(key, bytes, { real: a.model.game, front: a.model.front });
       if (turn !== turns) return;
       const names = a.model.moves?.length ? me.move : undefined;
       let facts = t.show(key, { intro: true, move: names });
@@ -127,7 +127,7 @@ export function viewer({ dialog, data, models, still, go, put, load = () => impo
       const near = [ids[(i + 1) % ids.length], ids[(i + ids.length - 1) % ids.length]].map((id) => l.find((a) => a.id === id)).filter((a) => a && a.id !== me.id);
       studio.keep([me.id, ...near.map((a) => a.id)].map((id) => keyOf(s, l.find((a) => a.id === id))));
       for (const a of near) {
-        try { const bytes = await models.get(s, a); if (turn !== turns || !studio) return; await studio.prepare(keyOf(s, a), bytes, { real: a.model.game }); } catch { /* then it is loaded when he gets there */ }
+        try { const bytes = await models.get(s, a); if (turn !== turns || !studio) return; await studio.prepare(keyOf(s, a), bytes, { real: a.model.game, front: a.model.front }); } catch { /* then it is loaded when he gets there */ }
         if (turn !== turns) return;
       }
     }, 350);

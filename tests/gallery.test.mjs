@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { contentBox, makeSmall, pictureFile, pictures, knownPictures, aheadPictures } from '../collector/lib/pictures.mjs';
+import { contentBox, makeSmall, seam, pictureFile, pictures, knownPictures, aheadPictures } from '../collector/lib/pictures.mjs';
 import { swarmPicture } from '../collector/lib/swarms.mjs';
 import { thumbStore } from '../docs/game/thumbs.mjs';
 
@@ -37,6 +37,11 @@ test('the small copy is webp, at most 900 wide and 4:3 where the border was plai
   const near = path.join(path.dirname(file), 'near.jpg');
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=white:s=2010x1510', '-vf', 'drawbox=x=0:y=300:w=2010:h=900:color=red:t=fill,drawbox=x=400:y=0:w=900:h=1510:color=red:t=fill', '-frames:v', '1', near]);
   assert.ok(await makeSmall(near), 'a picture of nearly 4:3 gets its small copy');
+});
+test('two pictures side by side are told from one wide picture', () => {
+  const W = 128, H = 36, raw = (at) => Buffer.from(Array.from({ length: W * H * 3 }, (_, i) => at((i / 3 | 0) % W, (i / 3 | 0) / W | 0)));
+  const at = seam(raw((x) => (x < 63 ? 30 : 220)), W); assert.ok(at > .46 && at < .52, String(at));
+  assert.equal(seam(raw((x, y) => (y > 12 && y < 22 && x > 10 && x < 118 ? 20 : 220)), W), 0, 'one long thing on a plain ground');
 });
 test('several pictures in one answer, made once, kept, and answered from the last look', async () => {
   const { home, keep, swarm, make } = made(); let n = 0;

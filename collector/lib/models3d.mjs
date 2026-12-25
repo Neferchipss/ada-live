@@ -52,6 +52,8 @@ export function withModels(art, list, { dir, root, git = gitRun, keep = PREVIEWS
     if (x.model.file) { const f = had.get(x.model.file); if (f && f.bytes <= HEAVY) a.model = { v: f.v.slice(0, 12), bytes: f.bytes, game: true }; continue; }
     try { const st = fs.statSync(path.join(root, 'art', `${Number(x.id)}-model.glb`)); a.model = { v: String(Math.round(st.mtimeMs)), bytes: st.size, game: false }; } catch { /* no model any more */ }
   }
+  // front: an entry may say which way its model looks, in degrees from +Z towards +X
+  for (const x of want) { const a = art.find((y) => y.id === x.id); if (a?.model && Number.isFinite(x.model.front)) a.model.front = x.model.front; }
   const found = art.filter((a) => a.model && list.some((x) => x.id === a.id));
   known.set(path.resolve(root), { swarm: { id: path.basename(root), dir, art: found.map((a) => ({ id: a.id, model: { ...a.model } })) }, list, root, git, keep });
   if (!keep) return;

@@ -7,7 +7,9 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 
 const KEEP = path.join(os.homedir(), '.ada-viewer', 'previews');
-const WIDE = 900, TALL = 676, MOST = 6, LOOKS_AT = 128, FAR = 26, LOOK = 2; // TALL is even: ffmpeg rounds an odd frame down and then refuses // LOOK goes up when the copies are made differently
+const LARGE = 506; // of two pictures side by side, the room the first one gets; the second goes below it
+const KEPT = .85; // of a picture without a plain border, at least this much stays when it is cut to fill the card
+const WIDE = 900, TALL = 676, MOST = 6, LOOKS_AT = 128, FAR = 26, LOOK = 3; // TALL is even: ffmpeg rounds an odd frame down and then refuses // LOOK goes up when the copies are made differently
 const EXT = ['png', 'jpg', 'jpeg', 'webp'];
 let known = []; // the swarms of the last look, so that a picture is answered without reading every project again
 let busy = null;
@@ -19,6 +21,14 @@ function ffmpeg(args, timeout = 30e3) {
     p.stdout.on('data', (d) => out.push(d)); p.on('error', () => ok(null)); p.on('close', (code) => ok(code === 0 ? Buffer.concat(out) : null));
   });
 }
+const hex = (colour) => colour.map((v) => v.toString(16).padStart(2, '0')).join('');
+/** The pixels along the four sides, and the colour in the middle of them. */
+function edgeOf(raw, width) {
+  const height = Math.floor(raw.length / 3 / width), at = (x, y) => (y * width + x) * 3, edge = [];
+  for (let x = 0; x < width; x++) edge.push(at(x, 0), at(x, height - 1));
+  for (let y = 1; y < height - 1; y++) edge.push(at(0, y), at(width - 1, y));
+  return { edge, colour: [0, 1, 2].map((c) => edge.map((i) => raw[i + c]).sort((a, b) => a - b)[edge.length >> 1]) };
+}
 /**
  * Where the thing is on a picture with a plain border. raw: its pixels in RGB, width wide.
  * Gives { x, y, w, h } as parts of the picture and the border's colour, or null when the border is not plain.
@@ -26,10 +36,7 @@ function ffmpeg(args, timeout = 30e3) {
 export function contentBox(raw, width) {
   const height = Math.floor(raw.length / 3 / width), at = (x, y) => (y * width + x) * 3;
   if (width < 8 || height < 8) return null;
-  const edge = [];
-  for (let x = 0; x < width; x++) edge.push(at(x, 0), at(x, height - 1));
-  for (let y = 1; y < height - 1; y++) edge.push(at(0, y), at(width - 1, y));
-  const colour = [0, 1, 2].map((c) => edge.map((i) => raw[i + c]).sort((a, b) => a - b)[edge.length >> 1]);
+  const { edge, colour } = edgeOf(raw, width);
   const off = (i) => Math.max(Math.abs(raw[i] - colour[0]), Math.abs(raw[i + 1] - colour[1]), Math.abs(raw[i + 2] - colour[2])) > FAR;
   if (edge.filter(off).length > edge.length * .06) return null;
   // a row or column counts when more than a speck of it differs
@@ -38,15 +45,40 @@ export function contentBox(raw, width) {
   const first = (l) => l.findIndex((n) => n > 1), last = (l) => l.length - 1 - first([...l].reverse());
   if (first(rows) < 0 || first(cols) < 0) return null;
   const pad = Math.round(width * .03), x0 = Math.max(0, first(cols) - pad), x1 = Math.min(width, last(cols) + 1 + pad), y0 = Math.max(0, first(rows) - pad), y1 = Math.min(height, last(rows) + 1 + pad);
-  return { x: x0 / width, y: y0 / height, w: (x1 - x0) / width, h: (y1 - y0) / height, colour: colour.map((v) => v.toString(16).padStart(2, '0')).join('') };
+  return { x: x0 / width, y: y0 / height, w: (x1 - x0) / width, h: (y1 - y0) / height, colour: hex(colour) };
 }
 /** One small copy, as webp. null: ffmpeg could not make it. */
+/** A very wide picture cut down the middle from top to bottom is two pictures side by side: where the second begins, or 0. */
+export function seam(raw, width) {
+  const height = Math.floor(raw.length / 3 / width);
+  if (width / height < 2.2) return 0;
+  for (let x = Math.round(width * .4); x < width * .6; x++) {
+    let differ = 0;
+    for (let y = 0; y < height; y++) { const i = (y * width + x) * 3; if ([0, 1, 2].some((c) => Math.abs(raw[i - 3 + c] - raw[i + 3 + c]) > FAR)) differ++; }
+    if (differ >= height * .95) return x / width;
+  }
+  return 0;
+}
 export async function makeSmall(file) {
   const raw = await ffmpeg(['-i', file, '-frames:v', '1', '-vf', `scale=${LOOKS_AT}:-2`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1']);
   const box = raw?.length ? contentBox(raw, LOOKS_AT) : null;
-  // a plain border: cut to the thing, then even it out to 4:3 in the border's own colour
-  const how = box ? `crop=iw*${box.w.toFixed(4)}:ih*${box.h.toFixed(4)}:iw*${box.x.toFixed(4)}:ih*${box.y.toFixed(4)},scale=${WIDE}:${TALL}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=${WIDE}:${TALL}:(ow-iw)/2:(oh-ih)/2:color=0x${box.colour}`
-    : `scale='min(${WIDE},iw)':-2`;
+  // Every copy is 4:3, so the card cuts nothing off. A plain border: cut to the thing, then even it out in the border's colour.
+  // Else the picture is cut to 4:3 only when that takes little; otherwise it is shown whole, on the colour of its own edge.
+  const whole = (colour) => `scale=${WIDE}:${TALL}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=${WIDE}:${TALL}:(ow-iw)/2:(oh-ih)/2:color=0x${colour}`;
+  const fill = `scale=${WIDE}:${TALL}:force_original_aspect_ratio=increase,crop=${WIDE}:${TALL}`;
+  const two = !box && raw?.length ? seam(raw, LOOKS_AT) : 0;
+  let how = fill;
+  if (two) {
+    // the first one large, the second small beneath it, on the first one's edge colour
+    const n = Math.round(two * LOOKS_AT), left = Buffer.concat(Array.from({ length: raw.length / 3 / LOOKS_AT }, (_, y) => raw.subarray(y * LOOKS_AT * 3, (y * LOOKS_AT + n) * 3)));
+    const colour = hex(edgeOf(left, n).colour), part = (w, x, h) => `crop=${w}:ih:${x}:0,scale=${WIDE}:${h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=${WIDE}:${h}:(ow-iw)/2:(oh-ih)/2:color=0x${colour}`;
+    how = `split[a][b];[a]${part(`iw*${two.toFixed(4)}`, 0, LARGE)}[c];[b]${part(`iw*${(1 - two).toFixed(4)}`, `iw*${two.toFixed(4)}`, TALL - LARGE)}[d];[c][d]vstack`;
+  }
+  else if (box) how = `crop=iw*${box.w.toFixed(4)}:ih*${box.h.toFixed(4)}:iw*${box.x.toFixed(4)}:ih*${box.y.toFixed(4)},${whole(box.colour)}`;
+  else if (raw?.length) {
+    const ratio = LOOKS_AT / Math.floor(raw.length / 3 / LOOKS_AT) / (WIDE / TALL);
+    if (Math.min(ratio, 1 / ratio) < KEPT) how = whole(hex(edgeOf(raw, LOOKS_AT).colour));
+  }
   let out = null;
   for (const quality of [80, 62, 45]) {
     out = await ffmpeg(['-i', file, '-frames:v', '1', '-vf', how, '-c:v', 'libwebp', '-quality', String(quality), '-f', 'webp', 'pipe:1']);

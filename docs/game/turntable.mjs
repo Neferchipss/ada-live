@@ -4,8 +4,8 @@
 import * as T from '../vendor/three/three.module.min.js';
 import { GLTFLoader } from '../vendor/three/GLTFLoader.js';
 import { RoomEnvironment } from '../vendor/three/RoomEnvironment.js';
-import { standing, travels, playsOnce, footSpeed } from '../moves.mjs?v=sm-23';
-import { fit, eyeAt, level, zoomAt, pan, nearest, HIGHEST } from './camera.mjs?v=sm-23';
+import { standing, travels, playsOnce, footSpeed } from '../moves.mjs?v=sm-24';
+import { fit, eyeAt, level, zoomAt, pan, nearest, HIGHEST } from './camera.mjs?v=sm-24';
 
 // how it can be lit: the light of the room, one strong light (from where, its colour and strength) and the ground under it
 const LIGHTS = {
@@ -117,7 +117,8 @@ export function makeStudio(canvas, { card = false, calm = () => false, onMove = 
   /** Where the camera has to stand to have the whole thing in the picture from this side. */
   function framed(az, el) {
     if (!cur) return { target: [0, 0, 0], az, el, dist: 3 };
-    const m = margins(), [tx, ty] = tangents(), sets = [{ points: cur.points, x: m.x, y: m.y }, { points: cur.rim, x: 1.04, y: .98 }];
+    // the floor may run out of the picture
+    const m = margins(), [tx, ty] = tangents(), sets = [{ points: cur.points, x: m.x, y: m.y }];
     if (who) sets.push({ points: cur.beside, x: m.x, y: m.y });
     const found = fit(sets, az, el, tx, ty);
     return { target: found.target, az, el: level(el, found.target[1], found.dist, cur.floorY), dist: found.dist };
@@ -128,7 +129,10 @@ export function makeStudio(canvas, { card = false, calm = () => false, onMove = 
     if (name === 'side') return [f + Math.PI / 2, .08];
     if (name === 'back') return [f + Math.PI, .08];
     // from above, a long thing lies along the longer side of the picture
-    if (name === 'top') return [f + (cur && cur.size.z > cur.size.x === eye.aspect > 1 ? Math.PI / 2 : 0), HIGHEST];
+    if (name === 'top') {
+      const across = cur && (cur.size.x >= cur.size.z) === (eye.aspect > 1) ? 0 : Math.PI / 2;
+      return [Math.abs(Math.sin(f - across)) < .5 ? f : f + Math.PI / 2, HIGHEST];
+    }
     return [f + (card ? -.7 : HOME.az), card ? .22 : HOME.el];
   };
   const copy = (to, from) => { to.target = [...from.target]; to.az = from.az; to.el = from.el; to.dist = from.dist; };
@@ -331,7 +335,7 @@ export function makeStudio(canvas, { card = false, calm = () => false, onMove = 
   document.addEventListener('visibilitychange', woke);
 
   /* ---------------- the models ---------------- */
-  async function build(bytes, real) {
+  async function build(bytes, real, front) {
     const gltf = await loader.parseAsync(bytes.buffer ? bytes.slice().buffer : bytes.slice(0), '');
     const own = gltf.asset?.extras || {}, model = gltf.scene, stand = new T.Group(), box = new T.Box3(), size = new T.Vector3(), mid = new T.Vector3(), meshes = [];
     let tris = 0;
@@ -345,13 +349,14 @@ export function makeStudio(canvas, { card = false, calm = () => false, onMove = 
     model.scale.multiplyScalar(grow); model.updateMatrixWorld(true); box.setFromObject(model, true).getSize(size); box.getCenter(mid);
     model.position.x -= mid.x; model.position.z -= mid.z; model.position.y -= box.min.y; model.updateMatrixWorld(true);
     const long = Math.max(size.x, size.y, size.z), pad = (size.x + size.z) * .04, least = size.y * .14;
-    const rx = Math.max(size.x / 2 * 1.08 + pad, least), rz = Math.max(size.z / 2 * 1.08 + pad, least);
+    let rx = Math.max(size.x / 2 * 1.08 + pad, least), rz = Math.max(size.z / 2 * 1.08 + pad, least);
+    // the floor is nearly round: a long oval looks like ground that tilts
+    rx = Math.max(rx, rz * .85); rz = Math.max(rz, rx * .85);
     const wide = Math.hypot(size.x, size.z) / 2, reach = Math.max(wide, size.y * .6);
-    const rim = Array.from({ length: 16 }, (_, i) => [Math.cos(i / 8 * Math.PI) * rx, 0, Math.sin(i / 8 * Math.PI) * rz]);
     const joints = new Set(); model.traverse((o) => { if (o.isSkinnedMesh) for (const b of o.skeleton.bones) joints.add(b); });
     const clips = new Map(gltf.animations.map((c) => [c.name, c]));
     const item = {
-      stand, model, meshes, size, long, grow, wide, reach, rx, rz, points: [], rim, joints, clips, base: model.position.clone(),
+      stand, model, meshes, size, long, grow, wide, reach, rx, rz, points: [], joints, clips, base: model.position.clone(),
       mixer: gltf.animations.length ? new T.AnimationMixer(model) : null, idle: standing([...clips.keys()]), read: new Map(), once: new Map(),
       action: null, playing: '', held: 0, leaving: 0, follow: null, speed: 0, floor: null, facing: 0, floorY: Math.max(size.y * .03, reach * .015), middle: [0, size.y / 2, 0], beside: [], homeDist: reach * 5,
       // the page gets a small copy; what the model really has is written in it
@@ -360,15 +365,19 @@ export function makeStudio(canvas, { card = false, calm = () => false, onMove = 
     // a walk tells which way it looks: a model made for a game often looks the other way
     const walk = [...clips.keys()].find((n) => travels(n) && !/turn|left|right|back/i.test(n));
     if (walk) item.facing = seen(item, clips.get(walk)).speed > 0 ? Math.PI : 0;
+    // a still shape that did not come from the game and lies across (a vehicle, as the modelling program writes it) has its
+    // front to +X. front: what the entry itself says, in degrees from +Z towards +X, goes before all of this.
+    else if (!real && size.x > size.z * 1.15) item.facing = Math.PI / 2;
+    if (Number.isFinite(front)) item.facing = T.MathUtils.degToRad(front);
     return item;
   }
   /** Makes a model ready without showing it: read, its pictures and programs on the graphics card. */
-  function prepare(key, bytes, { real = false } = {}) {
+  function prepare(key, bytes, { real = false, front } = {}) {
     let p = items.get(key);
     if (p) return p.ready;
     p = { item: null, ready: null };
     p.ready = (async () => {
-      const item = await build(bytes, real);
+      const item = await build(bytes, real, front);
       if (closed || items.get(key) !== p) { throwAway(item.stand); return null; }
       try { await gl.compileAsync(item.stand, eye, scene); for (const { own } of item.meshes) for (const m of [own].flat()) for (const t of Object.values(m)) if (t?.isTexture) gl.initTexture(t); } catch { /* then they are made with the first picture */ }
       if (closed || items.get(key) !== p) { throwAway(item.stand); return null; }

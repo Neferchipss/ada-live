@@ -1,14 +1,14 @@
 // One project's own page. It opens the same sealed feed as the main dashboard and shows the project that has a page.
-import * as M from '../model.mjs?v=sm-23';
-import * as D from '../draw.mjs?v=sm-23';
-import * as P from '../project.mjs?v=sm-23';
-import * as S from '../stats.mjs?v=sm-23';
-import * as A from '../art.mjs?v=sm-23';
-import { openFeed } from './feed.mjs?v=sm-23';
-import { modelStore } from './models.mjs?v=sm-23';
-import { thumbStore } from './thumbs.mjs?v=sm-23';
-import { viewer } from './viewer.mjs?v=sm-23';
-import { standing, travels } from '../moves.mjs?v=sm-23';
+import * as M from '../model.mjs?v=sm-24';
+import * as D from '../draw.mjs?v=sm-24';
+import * as P from '../project.mjs?v=sm-24';
+import * as S from '../stats.mjs?v=sm-24';
+import * as A from '../art.mjs?v=sm-24';
+import { openFeed } from './feed.mjs?v=sm-24';
+import { modelStore } from './models.mjs?v=sm-24';
+import { thumbStore } from './thumbs.mjs?v=sm-24';
+import { viewer } from './viewer.mjs?v=sm-24';
+import { standing, travels } from '../moves.mjs?v=sm-24';
 
 const { esc, icon, mins } = D, $ = (s) => document.querySelector(s);
 let feed = null, models = null, thumbs = null, view3d = null, data = null, now = 0, newsShown = 8, peek = null, replying = '', busy = '', picBusy = false, dressed = '', area = '', allNotes = false, drawnAt = 0, kind = '', phase = '', screen = 0, editing = 0;
@@ -194,14 +194,14 @@ function renderArt(s, root, l) {
     if (!a) continue;
     const f = A.face(a);
     let src = f ? artPicture(s, f) : '';
-    // where the thing is built and only drawings of it exist, the model itself is the picture
-    if (A.hasModel(a) && A.fromModel(a)) { models3d.push(a); src = thumbs.src(`${s.id}:m${a.id}`) || src; }
+    // where there is a model, the model itself is the picture
+    if (A.fromModel(a)) { models3d.push(a); src = thumbs.src(`${s.id}:m${a.id}`) || src; }
     setPicture(el, src);
   }
   if (alive && !alive.place.isConnected) stopAlive();
   if (l.some(A.hasModel)) {
     models?.fill(s, l.filter(A.hasModel)); // the missing models come in quietly, so that they open at once
-    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-23').catch(() => { warm = false; }), 1500); }
+    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-24').catch(() => { warm = false; }), 1500); }
   }
   takePictures(s, models3d);
 }
@@ -219,25 +219,26 @@ const taken = new Set();
 async function takePictures(s, list) {
   clearTimeout(snapSoon);
   // a model may still be on its way, or something else is on the screen: it is looked at again in a moment
-  const later = () => { clearTimeout(snapSoon); if (!noThreeD && list.some((a) => !taken.has(`${s.id}:m${a.id}:${a.model.v}`))) snapSoon = setTimeout(() => { if (data && !document.hidden) takePictures(s, list); else later(); }, 2500); };
+  const later = () => { clearTimeout(snapSoon); if (!noThreeD && list.some((a) => !taken.has(`${s.id}:m${a.id}:${A.snapOf(a)}`))) snapSoon = setTimeout(() => { if (data && !document.hidden) takePictures(s, list); else later(); }, 2500); };
   if (snapping || noThreeD || alive || $('#piece').open) return later();
   snapping = true;
   try {
     for (const a of list) {
       const key = `${s.id}:m${a.id}`;
-      if (taken.has(`${key}:${a.model.v}`) || thumbs.has(key, a.model.v) || await thumbs.recall(key, a.model.v)) { if (!taken.has(`${key}:${a.model.v}`)) { taken.add(`${key}:${a.model.v}`); redraw(); } continue; }
+      const v = A.snapOf(a), mark = `${key}:${v}`;
+      if (taken.has(mark) || thumbs.has(key, v) || await thumbs.recall(key, v)) { if (!taken.has(mark)) { taken.add(mark); redraw(); } continue; }
       const bytes = await models.peek(s, a);
       if (!bytes || alive || $('#piece').open) continue; // it is taken once the model is here
       const room = document.createElement('div');
       room.className = 'g-studio'; document.body.append(room);
       try {
         const t = await cardStudio(room), key3 = `${s.id}:${a.id}:${a.model.v}`;
-        await t.studio.prepare(key3, bytes, { real: a.model.game });
+        await t.studio.prepare(key3, bytes, { real: a.model.game, front: a.model.front });
         if (alive || $('#piece').open) continue;
         room.append(t.canvas); t.studio.keep([key3]); t.studio.show(key3);
         const blob = await t.studio.still();
-        if (blob && data) { taken.add(`${key}:${a.model.v}`); await thumbs.keep(key, a.model.v, blob); }
-      } catch (e) { if (/webgl/i.test(e.message)) noThreeD = true; taken.add(`${key}:${a.model.v}`); } finally { if (!alive) card3d?.canvas.remove(); room.remove(); }
+        if (blob && data) { taken.add(mark); await thumbs.keep(key, v, blob); }
+      } catch (e) { if (/webgl/i.test(e.message)) noThreeD = true; taken.add(mark); } finally { if (!alive) card3d?.canvas.remove(); room.remove(); }
     }
   } finally { snapping = false; }
   later();
@@ -247,7 +248,7 @@ let alive = null, soon = 0, middle = 0, card3d = null;
 const mouse = () => matchMedia('(hover:hover) and (pointer:fine)').matches, calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 async function cardStudio(room) {
   if (card3d) return card3d;
-  const { makeStudio } = await import('./turntable.mjs?v=sm-23');
+  const { makeStudio } = await import('./turntable.mjs?v=sm-24');
   if (card3d) return card3d;
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden', 'true'); room.append(canvas);
@@ -275,7 +276,7 @@ async function startAlive(id) {
     const bytes = await models.get(s, a);
     if (alive !== me) return;
     const t = await cardStudio(place), key = `${s.id}:${a.id}:${a.model.v}`;
-    await t.studio.prepare(key, bytes, { real: a.model.game });
+    await t.studio.prepare(key, bytes, { real: a.model.game, front: a.model.front });
     if (alive !== me) return;
     place.append(t.canvas); t.studio.keep([key]);
     const names = a.model.moves || [], walk = A.walkOf(names), walks = !!walk && travels(walk);
