@@ -3,6 +3,7 @@
 import { esc, icon, mins } from './draw.mjs?v=sm-19';
 import { plural } from './model.mjs?v=sm-19';
 import { pieceRow, dayName, clock } from './project.mjs?v=sm-19';
+import { moveList, standing, movesInShort } from './moves.mjs?v=sm-19';
 
 const list = (x) => (Array.isArray(x) ? x : []), num = (x) => (Number.isFinite(x) ? x : 0), last = (l) => l[l.length - 1];
 export const askedRound = (a) => last(list(a.rounds).filter((r) => r.ask)) || null;
@@ -29,12 +30,20 @@ export const hasModel = (a) => typeof a.model?.v === 'string';
 const turn = (a) => (hasModel(a) ? `<button type="button" class="b turn" data-model="${a.id}">${icon('cube')}Turn it in 3D</button>` : '');
 /** Which of the movements is the plain walk: 'Walk Loop' rather than 'Walk Turn Left'. */
 export const walkOf = (moves) => { const l = list(moves).filter((x) => /walk/i.test(x)); return l.find((x) => !/turn|left|right|back|start|stop|lean/i.test(x)) || l[0] || ''; };
-/** What the turntable says about a model, and what he can change there. facts: null while it is on its way. on: { light, look, turning, person, bones, move } */
+const MOST = 8; // more movements than this: the most useful ones, and a button for the rest
+/** One button for every movement; the one that plays is marked. */
+function movesHtml(moves, on) {
+  const l = moveList(moves);
+  if (!l.length) return '';
+  const now = on.move || standing(moves), show = l.length <= MOST || on.all ? l : l.filter((m, i) => i < MOST - 1 || m.name === now);
+  return `<div class="t-moves" role="group" aria-label="Movements">${show.map((m) => `<button type="button" data-move="${esc(m.name)}" aria-pressed="${m.name === now}">${esc(m.label)}</button>`).join('')}${l.length > MOST ? `<button type="button" class="t-all" data-all aria-expanded="${!!on.all}">${on.all ? 'Show fewer' : `All ${l.length} movements`}</button>` : ''}</div>`;
+}
+/** What the turntable says about a model, and what he can change there. facts: null while it is on its way. on: { light, look, turning, person, bones, move, all, paused, slow } */
 export function tableHtml(facts, on) {
   if (!facts) return '';
   const m = (x) => `${(x < .1 ? x.toFixed(2) : x.toFixed(1)).replace(/\.0$/, '')} m`, [x, y, z] = facts.size || [], pick = (key, name, l) => `<div class="seg" role="group" aria-label="${name}">${Object.entries(l).map(([v, t]) => `<button type="button" data-${key}="${v}" aria-pressed="${on[key] === v}">${t}</button>`).join('')}</div>`;
   const flip = (key, t) => `<button type="button" class="flip" data-flip="${key}" aria-pressed="${!!on[key]}">${t}</button>`;
-  return `<p class="t-facts">${facts.size ? `${m(Math.max(x, z))} long, ${m(Math.min(x, z))} wide, ${m(y)} high. ` : ''}${num(facts.tris).toLocaleString('en-IN')} triangles${facts.light ? ', fewer in this preview' : ''}.${facts.bones ? ` ${facts.bones} bones.` : ''}</p><div class="t-tools">${pick('light', 'Light', { day: 'Day', evening: 'Evening', night: 'Night' })}${pick('look', 'What it shows', { colour: 'Colours', clay: 'Only the shape', mesh: 'Mesh' })}${facts.bones || facts.moves.length ? `<div class="seg">${facts.bones ? flip('bones', 'Skeleton') : ''}${walkOf(facts.moves) ? `<button type="button" class="flip" data-walk aria-pressed="${on.move === walkOf(facts.moves)}">Walk</button>` : ''}</div>` : ''}${facts.moves.length ? `<label class="t-move">Movement<select data-move><option value="">Stands still</option>${facts.moves.map((x) => `<option value="${esc(x)}"${on.move === x ? ' selected' : ''}>${esc(x.replace(/_/g, ' '))}</option>`).join('')}</select></label>` : ''}<div class="seg">${flip('turning', 'Turns by itself')}${facts.size ? flip('person', 'Person next to it') : ''}<button type="button" class="flip" data-home>Start view</button></div></div>`;
+  return `${movesHtml(facts.moves, on)}<p class="t-facts">${facts.size ? `${m(Math.max(x, z))} long, ${m(Math.min(x, z))} wide, ${m(y)} high. ` : ''}${num(facts.tris).toLocaleString('en-IN')} triangles${facts.light ? ', fewer in this preview' : ''}.${facts.bones ? ` ${facts.bones} bones.` : ''}</p><div class="t-tools">${pick('light', 'Light', { day: 'Day', evening: 'Evening', night: 'Night' })}${pick('look', 'What it shows', { colour: 'Colours', clay: 'Only the shape', mesh: 'Mesh' })}${facts.bones || facts.moves.length ? `<div class="seg">${facts.moves.length ? flip('paused', 'Pause') + flip('slow', 'Slow motion') : ''}${facts.bones ? flip('bones', 'Skeleton') : ''}</div>` : ''}<div class="seg">${flip('turning', 'Turns by itself')}${facts.size ? flip('person', 'Person next to it') : ''}<button type="button" class="flip" data-home>Start view</button></div></div>`;
 }
 
 /** Which picture stands for an entry: the newest one, his own choice, or what a worker has just made. */
@@ -66,7 +75,7 @@ export function pageHtml(s, l, group, on) {
   return `<header class="s-head"><h1>Art</h1><p>${n ? `<b>${plural(n, 'picture')} ${n === 1 ? 'waits' : 'wait'} for your yes.</b> ` : ''}${r ? `<b>${plural(r, 'card')} ${r === 1 ? 'waits' : 'wait'} for you.</b> ` : ''}Nothing goes into the game before you say yes.</p></header>`
     + (on ? `<section class="screen" aria-label="Waiting for your yes"><div class="s-film"><button type="button" class="s-big" data-art="${on.id}" data-part="big" aria-label="Open ${esc(on.title)}"></button>${on.q.pics.length > 1 ? `<div class="s-pick${on.card?.looks ? ' tall' : ''}" role="group" aria-label="Choose one" data-part="pick"></div>` : ''}</div><div class="s-say"><h2>${esc(on.title)}</h2><p class="s-words">${esc(on.q.says)}</p>${turn(on)}<div data-part="facts"></div><div data-part="answer"></div></div></section>` : '')
     + (n > 1 ? '<div class="s-more" data-part="more"></div>' : '')
-    + (l.some(hasModel) ? `<section class="stitch"><h2>In 3D</h2><p class="lede">Finished models. Open one, turn it, come close, and put a person next to it.</p><ul class="shelf">${l.filter(hasModel).sort((a, b) => a.id - b.id).map((a) => `<li><button type="button" data-model="${a.id}"><span class="shot" data-shelf="${a.id}">${icon('cube')}</span><b>${esc(a.title)}</b><span>${a.model.game ? 'In the game' : 'Not in the game yet'}</span></button></li>`).join('')}</ul></section>` : '')
+    + (l.some(hasModel) ? `<section class="stitch"><h2>In 3D</h2><p class="lede">Finished models. Open one, turn it, come close, and put a person next to it.</p><ul class="shelf">${l.filter(hasModel).sort((a, b) => a.id - b.id).map((a) => `<li><button type="button" data-model="${a.id}"><span class="shot" data-shelf="${a.id}">${icon('cube')}</span><b>${esc(a.title)}</b><span>${a.model.game ? 'In the game' : 'Not in the game yet'}</span>${movesInShort(a.model.moves) ? `<span>Moves: ${esc(movesInShort(a.model.moves))}</span>` : ''}</button></li>`).join('')}</ul></section>` : '')
     + `<section class="stitch"><h2>The cards</h2><p class="lede">Read the words and change what you like. Pictures that cost credits are only made when you press the yellow button.</p><div class="chips" role="group" aria-label="Show one kind" data-part="kinds"></div>${l.length ? `<ul class="cards">${wall(l, group).map((a) => `<li class="card${a.card?.looks ? ' tall' : ''}"><div class="c-in">${face(a) ? `<button type="button" class="c-pic" data-art="${a.id}" data-see="${a.id}" aria-label="Every picture of ${esc(a.title)}"></button>` : '<p class="c-pic none"><span>No picture yet</span></p>'}<div class="c-say" data-tile="${a.id}"></div></div></li>`).join('')}</ul>` : '<p class="muted">No cards yet.</p>'}</section>`
     + '<section class="stitch"><h2>What happened</h2><div data-part="happened"></div></section>';
 }

@@ -3,6 +3,7 @@ import * as T from '../vendor/three/three.module.min.js';
 import { GLTFLoader } from '../vendor/three/GLTFLoader.js';
 import { OrbitControls } from '../vendor/three/OrbitControls.js';
 import { RoomEnvironment } from '../vendor/three/RoomEnvironment.js';
+import { standing, travels, playsOnce, footSpeed } from '../moves.mjs?v=sm-19';
 
 // how it can be lit: the light of the room, one strong light (from where, its colour and strength) and the ground under it
 const LIGHTS = {
@@ -11,6 +12,7 @@ const LIGHTS = {
   night: { room: .13, sun: 5, tint: 0xffb257, from: [.6, 3.2, .9], back: 0x0c0f16, disc: 0x23262e, expose: 1.1 },
 };
 const CLAY = 0x948e86, WIRE = 0xffb648, TALL = 1.7;
+const BLEND = .2, HOLD = 1.2; // seconds: one movement into the next, and how long the last picture of a single one stays
 
 /** Somebody of ordinary height, to see how large the thing is. Made of plain round shapes. */
 function person() {
@@ -36,8 +38,35 @@ class Bones extends T.SkeletonHelper {
 /** One material that shows the shape and nothing else. */
 const clay = (double) => new T.MeshStandardMaterial({ color: CLAY, roughness: .82, metalness: 0, side: double ? T.DoubleSide : T.FrontSide });
 
+/** Is the last pose of a movement about its first one? size: how large the model is in its own units. */
+function closes(clip, size) {
+  return clip.tracks.every((t) => {
+    const n = t.getValueSize(), v = t.values, end = v.length - n;
+    if (t.name.endsWith('.quaternion')) { let dot = 0; for (let i = 0; i < n; i++) dot += v[i] * v[end + i]; return Math.abs(dot) / (t.ValueTypeName === 'quaternion' && v instanceof Int16Array ? 32767 ** 2 : 1) > .995; }
+    if (!t.name.endsWith('.position')) return true;
+    let far = 0; for (let i = 0; i < n; i++) far += (v[i] - v[end + i]) ** 2;
+    return Math.sqrt(far) < size * .03;
+  });
+}
+/** The floor that passes under a model that walks: marks across it that slide towards its back, and a few lines along it. */
+function floorOf(radius, step) {
+  const rows = Math.ceil(radius * 2 / step) + 1, geo = new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(new Float32Array((rows + 5) * 6), 3));
+  const lines = new T.LineSegments(geo, new T.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: .34 }));
+  let gone = 0;
+  lines.frustumCulled = false; lines.visible = false;
+  lines.roll = (by) => {
+    gone = (gone + by) % step;
+    const at = geo.attributes.position, put = (i, x0, z0, x1, z1) => { at.setXYZ(i * 2, x0, .002 * radius, z0); at.setXYZ(i * 2 + 1, x1, .002 * radius, z1); };
+    for (let i = 0; i < rows; i++) { const z = -radius + i * step + gone, half = Math.sqrt(Math.max(0, radius * radius - z * z)); put(i, -half, z, half, z); }
+    for (let k = -2; k <= 2; k++) { const x = k * radius * .36, half = Math.sqrt(radius * radius - x * x); put(rows + k + 2, x, -half, x, half); }
+    at.needsUpdate = true;
+  };
+  lines.roll(0);
+  return lines;
+}
+
 /** Puts a model on the table. Gives back what the page can do with it, or throws when this device can't show it. */
-export async function putOnTable(canvas, bytes, { real = false, still = false } = {}) {
+export async function putOnTable(canvas, bytes, { real = false, still = false, onMove = () => {} } = {}) {
   const gl = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   gl.toneMapping = T.ACESFilmicToneMapping; gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFSoftShadowMap;
   const scene = new T.Scene(), eye = new T.PerspectiveCamera(32, 1, .01, 200), pm = new T.PMREMGenerator(gl);
@@ -61,26 +90,71 @@ export async function putOnTable(canvas, bytes, { real = false, still = false } 
   const marks = new T.LineSegments(new T.BufferGeometry(), new T.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: .28 })), at = [];
   for (let i = 0; i < 72; i++) { const a = i / 72 * Math.PI * 2, r = wide * 1.3, l = i % 18 ? (i % 6 ? .025 : .05) : .1; at.push(Math.cos(a) * r, 0, Math.sin(a) * r, Math.cos(a) * r * (1 - l), 0, Math.sin(a) * r * (1 - l)); }
   marks.geometry.setAttribute('position', new T.Float32BufferAttribute(at, 3)); stand.add(marks);
-  const sun = new T.DirectionalLight(), s = sun.shadow; sun.castShadow = true; s.mapSize.set(2048, 2048); s.radius = 5; s.normalBias = reach * .004; s.bias = -.0004;
+  const sun = new T.DirectionalLight(), s = sun.shadow; sun.castShadow = true; s.mapSize.set(1024, 1024); s.radius = 3; s.normalBias = reach * .004; s.bias = -.0004;
   Object.assign(s.camera, { left: -reach * 1.7, right: reach * 1.7, top: reach * 1.7, bottom: -reach * 1.7, near: .01, far: reach * 14 }); scene.add(sun, sun.target); sun.target.position.y = size.y * .4;
 
   const turn = new OrbitControls(eye, canvas);
   Object.assign(turn, { enableDamping: true, dampingFactor: .08, enablePan: true, minDistance: reach * .5, maxDistance: reach * 9, maxPolarAngle: Math.PI * .56, autoRotate: !still, autoRotateSpeed: 1.1 });
-  let dirty = true, moving = null, open = true, who = null, lines = [], look = 'colour', bones = null; const joints = new Set(); model.traverse((o) => { if (o.isSkinnedMesh) for (const b of o.skeleton.bones) joints.add(b); });
+  let dirty = true, open = true, who = null, lines = [], look = 'colour', bones = null; const joints = new Set(); model.traverse((o) => { if (o.isSkinnedMesh) for (const b of o.skeleton.bones) joints.add(b); });
   const home = () => {
     const tall = who ? Math.max(size.y, TALL) : size.y, half = T.MathUtils.degToRad(eye.fov / 2), far = Math.max(tall / 2 / Math.tan(half), (who ? wide * 1.35 : wide) / Math.tan(half) / Math.min(eye.aspect, 1.9)) * (eye.aspect < 1 ? 1.06 : 1.3) + wide * .45;
     turn.target.set(0, tall * .47, 0); eye.position.set(-.62, .3, .78).normalize().multiplyScalar(far).add(turn.target); eye.near = reach * .02; eye.far = reach * 40; eye.updateProjectionMatrix(); turn.update(); dirty = true;
   };
-  const fit = () => { const { clientWidth: w, clientHeight: h } = canvas.parentElement; if (!w || !h) return; gl.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); gl.setSize(w, h, false); eye.aspect = w / h; eye.updateProjectionMatrix(); dirty = true; };
+  const fit = () => { const { clientWidth: w, clientHeight: h } = canvas.parentElement; if (!w || !h) return; gl.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2, Math.max(1, Math.sqrt(3.2e6 / (w * h))))); gl.setSize(w, h, false); eye.aspect = w / h; eye.updateProjectionMatrix(); dirty = true; };
   const watch = new ResizeObserver(fit); watch.observe(canvas.parentElement); fit(); home();
   const mixer = gltf.animations.length ? new T.AnimationMixer(model) : null, clock = new T.Clock(); turn.addEventListener('change', () => { dirty = true; });
+  // shadows are only worked out again when the model, the light or the look changes, not when he turns it
+  gl.shadowMap.autoUpdate = false; const shade = () => { gl.shadowMap.needsUpdate = true; dirty = true; };
+
+  /* ---------------- the movements ---------------- */
+  const clips = new Map(gltf.animations.map((c) => [c.name, c])), idle = standing([...clips.keys()]), speeds = new Map(), once = new Map();
+  let action = null, playing = '', held = 0, rate = 1, pace = 1, speed = 0, floor = null, leaving = 0;
+  /** The pose at one time of a movement, without playing it. */
+  const poseAt = (a, t) => { a.time = t; mixer.update(0); model.updateMatrixWorld(true); };
+  /** How fast the ground should pass under this walk or run, read from where the lowest bones go. */
+  function groundSpeed(clip) {
+    const bones = [...joints]; if (!bones.length || !travels(clip.name) || !clip.duration) return 0;
+    const probe = new T.AnimationMixer(model), a = probe.clipAction(clip).play(), n = 48, times = [], tracks = bones.map(() => []), v = new T.Vector3();
+    for (let i = 0; i <= n; i++) { a.time = clip.duration * i / n * (i === n ? .999999 : 1); probe.update(0); model.updateMatrixWorld(true); times.push(a.time); bones.forEach((b, k) => tracks[k].push(v.setFromMatrixPosition(b.matrixWorld).toArray())); }
+    a.stop(); probe.uncacheRoot(model); model.updateMatrixWorld(true);
+    return footSpeed(times, tracks, size.y);
+  }
+  function play(name, blend = BLEND) {
+    const clip = clips.get(name) || (name === '' ? clips.get(idle) : null), was = action;
+    held = 0; playing = clip?.name ?? '';
+    if (clip && !once.has(clip.name)) once.set(clip.name, playsOnce(clip.name, closes(clip, Math.max(size.x, size.y, size.z) / grow)));
+    if (clip && !speeds.has(clip.name)) { const keep = was && was.time; was?.stop(); speeds.set(clip.name, groundSpeed(clip)); if (was) { was.play(); was.time = keep; mixer.update(0); } }
+    action = clip ? mixer.clipAction(clip) : null;
+    if (action) {
+      action.reset().setLoop(once.get(clip.name) ? T.LoopOnce : T.LoopRepeat, Infinity); action.clampWhenFinished = true; action.enabled = true; action.setEffectiveWeight(1).play();
+      if (was && was !== action && blend) action.crossFadeFrom(was, blend, false); else if (!was && blend) action.fadeIn(blend); else if (was && was !== action) was.stop();
+    } else if (was) was.fadeOut(blend || .001);
+    leaving = action ? 0 : blend; // going back to no movement at all: keep drawing until the pose is back
+    speed = clip ? speeds.get(clip.name) : 0;
+    if (speed && !floor) stand.add(floor = floorOf(wide * 1.3, Math.max(size.y * .22, wide * .2)));
+    if (floor) floor.visible = speed > 0;
+    shade();
+  }
+  /** Moves everything on by dt seconds. True when the picture has changed. */
+  function step(dt) {
+    if (!mixer || !(action || leaving > 0)) return false;
+    const by = dt * rate * pace;
+    if (!by) return false;
+    mixer.update(by);
+    if (speed) floor.roll(speed * by);
+    if (!action) leaving -= by;
+    else if (action.loop === T.LoopOnce && action.time >= action.getClip().duration && (held += by) >= HOLD && action.getClip().name !== idle) { play(idle); onMove(idle); }
+    return true;
+  }
   // it only draws when something moves, so an open window doesn't warm up the phone
-  gl.setAnimationLoop(() => { const dt = Math.min(clock.getDelta(), .1); if (!open || document.hidden) return; turn.update(dt); if (moving) { mixer.update(dt); dirty = true; } if (dirty) { dirty = false; gl.render(scene, eye); } });
+  const loop = () => { const dt = Math.min(clock.getDelta(), .1); if (!open || document.hidden) return; turn.update(dt); if (step(dt)) shade(); if (dirty) { dirty = false; gl.render(scene, eye); } };
 
   const table = {
     // the page gets a small copy; what the model really has is written in it
     facts: { tris: own.tris || Math.round(tris), light: own.tris > own.light * 1.1 ? own.light : 0, size: real ? [size.x, size.y, size.z] : null, moves: gltf.animations.map((a) => a.name), bones: joints.size },
-    light(name) { const l = LIGHTS[name] || LIGHTS.day; scene.environmentIntensity = l.room; sun.color.set(l.tint); sun.intensity = l.sun; sun.position.set(...l.from).multiplyScalar(reach * 2); scene.background.set(l.back); disc.material.color.set(l.disc); gl.toneMappingExposure = l.expose; dirty = true; },
+    /** How fast the floor passes under the movement that plays, in the model's size per second; 0: it lies still. */
+    pace: () => speed,
+    light(name) { const l = LIGHTS[name] || LIGHTS.day; scene.environmentIntensity = l.room; sun.color.set(l.tint); sun.intensity = l.sun; sun.position.set(...l.from).multiplyScalar(reach * 2); scene.background.set(l.back); disc.material.color.set(l.disc); gl.toneMappingExposure = l.expose; shade(); },
     /** colour: as it will look, clay: only its shape, mesh: its shape with every edge */
     look(name) {
       look = name; for (const l of lines) { l.parent?.remove(l); l.material.dispose(); } lines = [];
@@ -92,11 +166,14 @@ export async function putOnTable(canvas, bytes, { real = false, still = false } 
         if (o.isSkinnedMesh) l.bind(o.skeleton, o.bindMatrix); l.frustumCulled = false; l.position.copy(o.position); l.quaternion.copy(o.quaternion); l.scale.copy(o.scale); l.renderOrder = 1; o.parent.add(l); lines.push(l);
       }
       if (bones) for (const { o } of meshes) { if (look === 'colour') o.material = Array.isArray(o.material) ? o.material.map((m) => m.clone()) : o.material.clone(); for (const m of [o.material].flat()) Object.assign(m, { transparent: true, opacity: .42, depthWrite: true }); }
-      dirty = true;
+      shade();
     },
     turning(on) { turn.autoRotate = on; dirty = true; },
-    person(on) { if (on && !who) { who = person(); who.position.set(size.x <= size.z ? size.x / 2 + .5 : 0, 0, size.x <= size.z ? 0 : size.z / 2 + .5); stand.add(who); } else if (!on && who) { stand.remove(who); who.traverse((o) => o.geometry?.dispose()); who = null; } home(); },
-    move(name) { const c = gltf.animations.find((a) => a.name === name); mixer?.stopAllAction(); moving = c ? mixer.clipAction(c).reset().play() : null; dirty = true; },
+    person(on) { if (on && !who) { who = person(); who.position.set(size.x <= size.z ? size.x / 2 + .5 : 0, 0, size.x <= size.z ? 0 : size.z / 2 + .5); stand.add(who); } else if (!on && who) { stand.remove(who); who.traverse((o) => o.geometry?.dispose()); who = null; } home(); shade(); },
+    /** Plays one movement, blending over from the one before. '': it stands. */
+    move(name, blend) { play(name, blend); return playing; },
+    paused(on) { rate = on ? 0 : 1; },
+    slow(on) { pace = on ? .5 : 1; },
     /** The skeleton, with the body half see-through around it. */
     bones(on) {
       if (on === !!bones) return;
@@ -111,5 +188,8 @@ export async function putOnTable(canvas, bytes, { real = false, still = false } 
     },
   };
   table.light('day');
+  // the first picture is drawn once the shaders are ready, so that the page doesn't stand still while they are built
+  try { await gl.compileAsync(scene, eye); } catch { /* then they are built with the first picture */ }
+  gl.setAnimationLoop(loop);
   return table;
 }

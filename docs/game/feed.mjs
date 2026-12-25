@@ -4,10 +4,11 @@ const STORE_KEY = 'ada-live-key'; // the same place the main dashboard uses, so 
 const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const toB64 = (buf) => { const u = new Uint8Array(buf); let bin = ''; for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(bin); };
 const AES = { name: 'AES-GCM', length: 256 }, USE = ['decrypt', 'encrypt'];
+const QUIET = 15e3; // how long an answer may stay silent: counted from the last piece that came, not from the start
 
-export function openFeed({ config, onData, onState = () => {}, onLocked = () => {} }) {
+export function openFeed({ config, onData, onState = () => {}, onLocked = () => {}, quiet = QUIET }) {
   let key = null, salt = '', last = '', ws = null, live = false, sleeping = false, timer = null, again = null, wait = 2000, rawUntil = 0;
-  const pending = new Map();
+  const pending = new Map(), sent = []; // sent: when the last requests went out
 
   async function derive(env, password) {
     const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
@@ -22,6 +23,14 @@ export function openFeed({ config, onData, onState = () => {}, onLocked = () => 
     const iv = crypto.getRandomValues(new Uint8Array(12)), ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(obj)));
     return { v: 1, kdf: 'pbkdf2-sha256', iter: 600000, salt, iv: toB64(iv), gz: false, ct: toB64(ct) };
   }
+  // Bytes sealed with the same key, for what the page keeps on the device.
+  async function sealBytes(bytes) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    return { iv, ct: await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, bytes) };
+  }
+  const openBytes = (x) => crypto.subtle.decrypt({ name: 'AES-GCM', iv: x.iv }, key, x.ct);
+  /** A name for something kept on the device that says nothing to whoever doesn't know the password's salt. */
+  const nameFor = async (text) => toB64(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${salt}|${text}`)));
   const json = async (r) => { if (!r.ok) throw new Error(`feed ${r.status}`); return r.json(); };
   // GitHub's API is fresh but limited per hour; the raw address can be a few minutes behind and takes over then.
   async function read() {
@@ -54,20 +63,32 @@ export function openFeed({ config, onData, onState = () => {}, onLocked = () => 
   function piece(o) {
     const p = pending.get(o?.sv);
     if (!p || !Number.isInteger(o.i) || !Number.isInteger(o.n) || o.i < 0 || o.i >= o.n || o.n > 64) return;
-    p.parts.set(o.i, String(o.d));
-    if (p.parts.size < o.n) return;
+    if (p.keep.n !== o.n) { p.keep.clear(); p.keep.n = o.n; }
+    p.keep.set(o.i, String(o.d));
+    waitFor(o.sv, p);
+    p.heard?.(p.keep.size / o.n);
+    if (p.keep.size < o.n) return;
     clearTimeout(p.timer); pending.delete(o.sv);
-    try { p.ok(JSON.parse([...Array(o.n).keys()].map((i) => p.parts.get(i)).join(''))); } catch { p.no(new Error('The answer could not be read.')); }
+    const text = [...Array(o.n).keys()].map((i) => p.keep.get(i)).join(''); p.keep.clear();
+    try { p.ok(JSON.parse(text)); } catch { p.no(new Error('The answer could not be read.')); }
   }
-  /** Sends one request and waits for its answer, which comes back in sealed pieces. */
-  function ask(cmd) {
+  /** Gives the answer more time: from now. */
+  function waitFor(id, p) { clearTimeout(p.timer); p.timer = setTimeout(() => { pending.delete(id); p.no(new Error('The laptop did not answer.')); }, quiet); }
+  /**
+   * Sends one request and waits for its answer, which comes back in sealed pieces.
+   * keep: a Map for the pieces; hand the same one in again and only what is still missing has to arrive. heard: how much of the answer is here, 0 to 1.
+   */
+  function ask(cmd, { keep = new Map(), heard } = {}) {
     return new Promise((ok, no) => {
       if (!live || ws?.readyState !== 1 || !key) { no(new Error('The laptop is not connected right now.')); return; }
-      const id = [...crypto.getRandomValues(new Uint8Array(6))].map((b) => b.toString(16).padStart(2, '0')).join('');
-      pending.set(id, { parts: new Map(), ok, no, timer: setTimeout(() => { pending.delete(id); no(new Error('The laptop did not answer.')); }, 15e3) });
-      seal({ kind: 'cmd', ts: Date.now(), ...cmd, id }).then((x) => ws.send(JSON.stringify(x))).catch((e) => { clearTimeout(pending.get(id)?.timer); pending.delete(id); no(e); });
+      const id = [...crypto.getRandomValues(new Uint8Array(6))].map((b) => b.toString(16).padStart(2, '0')).join(''), p = { keep, heard, ok, no, timer: null };
+      pending.set(id, p); waitFor(id, p);
+      sent.push(Date.now());
+      seal({ kind: 'cmd', ts: Date.now(), ...cmd, id }).then((x) => ws.send(JSON.stringify(x))).catch((e) => { clearTimeout(p.timer); pending.delete(id); no(e); });
     });
   }
+  /** How many requests went out in the last minute. The relay drops what is more than 30. */
+  function asked() { while (sent.length && Date.now() - sent[0] > 60e3) sent.shift(); return sent.length; }
   function begin(data, env) { last = env.iv; onData(data); timer = setTimeout(poll, (config.pollSec || 60) * 1000); connect(); }
   async function unlock(password, remember) {
     const env = await read(), k = await derive(env, password), data = await open(env, k);
@@ -91,5 +112,5 @@ export function openFeed({ config, onData, onState = () => {}, onLocked = () => 
     try { localStorage.removeItem(STORE_KEY); } catch {}
   }
   function sleep(on) { sleeping = on; if (on) { clearTimeout(timer); drop(); } else { connect(); poll(); } }
-  return { unlock, restore, lock, ask, sleep, isLive: () => live, isOpen: () => !!key };
+  return { unlock, restore, lock, ask, asked, sealBytes, openBytes, nameFor, sleep, isLive: () => live, isOpen: () => !!key };
 }

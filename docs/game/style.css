@@ -126,3 +126,13 @@ button.seat:hover .s-t,.entry:hover b,.pieces button:hover,.in-room button:hover
 .seg button{background:none;border:0;padding:0;min-height:44px;color:var(--dim);font-size:16px}.seg button:hover{color:var(--ink)}.seg [aria-pressed=true]{color:var(--ink);font-weight:600;background:repeating-linear-gradient(90deg,var(--lamp) 0 8px,transparent 8px 13px) 0 calc(100% - 7px)/100% 2px no-repeat}
 .t-move{display:flex;align-items:center;gap:10px;font-size:16px;color:var(--dim)}.t-move select{font:inherit;color:var(--ink);background:var(--night);border:1px solid var(--edge);border-radius:5px;min-height:42px;padding:0 10px}
 @media(min-width:1000px){.t-top{padding:18px 32px}#t-tools{padding:14px 32px 20px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 34px}}
+/* the turntable: waiting for a model, and its movements */
+.t-wait{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:18px;text-align:center}
+.t-room .t-wait p{position:static;display:block;color:var(--dim)}
+.t-shot{display:flex;justify-content:center;min-height:0;max-height:62%}.t-shot:empty{display:none}.t-shot img{max-width:100%;max-height:100%;object-fit:contain;border-radius:8px;opacity:.8}
+.t-bar{flex:none;width:min(320px,70%);height:4px;border-radius:2px;background:var(--edge);overflow:hidden}.t-bar i{display:block;height:100%;width:100%;background:var(--lamp);transform-origin:0 50%;transform:scaleX(var(--done,0));transition:transform .3s}
+.t-moves{display:flex;flex-wrap:wrap;gap:8px;width:100%;max-height:28dvh;overflow:auto;padding:2px 0 8px}
+.t-moves button{min-height:44px;padding:0 14px;border:1px solid var(--edge);border-radius:6px;background:none;font-size:16px}.t-moves [aria-pressed=true]{background:var(--lamp);border-color:var(--lamp);color:#1b1206;font-weight:600}
+.t-moves .t-all{border-style:dashed;color:var(--dim)}
+#t-tools{max-height:56dvh;overflow:auto}
+@media(prefers-reduced-motion:reduce){.t-bar i{transition:none}}

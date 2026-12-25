@@ -9,7 +9,10 @@ import zlib from 'node:zlib';
 import { spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 
-const HEAVY = 40e6, PART = 1_200_000, MINUTE = 60e3, HELD = 3;
+// Parts are small, so that a lost piece costs little; a very large model gets larger ones, so that it stays a few requests.
+const HEAVY = 40e6, PART = 250_000, MOST_PARTS = 16, MINUTE = 60e3, HELD = 16, SHRINK = 600e3;
+const known = new Map(); // project's folder in ada-swarm -> what the last look found there, for answering without looking again
+const movesOf = new Map(); // small copy -> the names of its movements
 const branch = new Map(); // project folder -> { at, busy, files: path -> { v, bytes } }
 const ready = new Map();  // model and version -> the packed bytes, or the promise of them
 const LOOK = 1;           // goes up when shrink3d.mjs makes them differently
@@ -49,7 +52,28 @@ export function withModels(art, list, { dir, root, git = gitRun, keep = PREVIEWS
     if (x.model.file) { const f = had.get(x.model.file); if (f && f.bytes <= HEAVY) a.model = { v: f.v.slice(0, 12), bytes: f.bytes, game: true }; continue; }
     try { const st = fs.statSync(path.join(root, 'art', `${Number(x.id)}-model.glb`)); a.model = { v: String(Math.round(st.mtimeMs)), bytes: st.size, game: false }; } catch { /* no model any more */ }
   }
-  if (keep) ahead(art.filter((a) => a.model && list.some((x) => x.id === a.id)).map((a) => ({ a: { id: a.id, model: a.model }, x: list.find((x) => x.id === a.id) })), { dir, root, git, keep });
+  const found = art.filter((a) => a.model && list.some((x) => x.id === a.id));
+  known.set(path.resolve(root), { swarm: { id: path.basename(root), dir, art: found.map((a) => ({ id: a.id, model: { ...a.model } })) }, list, root, git, keep });
+  if (!keep) return;
+  for (const a of found) { const moves = movesIn(fileOf(keep, root, a)); if (moves?.length) a.model.moves = moves; }
+  ahead(found.map((a) => ({ a: { id: a.id, model: a.model }, x: list.find((x) => x.id === a.id) })), { dir, root, git, keep });
+}
+/** The movements written in a small copy. Read once, in the background: undefined until then. */
+function movesIn(file) {
+  if (movesOf.has(file)) return movesOf.get(file) || undefined;
+  if (!fs.existsSync(file)) return undefined;
+  movesOf.set(file, null);
+  fs.promises.readFile(file).then(async (packed) => {
+    const glb = await promisify(zlib.gunzip)(packed), json = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString('utf8'));
+    movesOf.set(file, (json.animations || []).slice(0, 64).map((a, i) => String(a.name ?? `animation_${i}`).slice(0, 60)));
+  }).catch(() => movesOf.delete(file));
+  return undefined;
+}
+/** A part of a model the last look already knows: answered at once, without reading every project again. null: not known. */
+export function knownPart(cmd, home) {
+  if (cmd?.model !== true) return null;
+  const k = known.get(path.resolve(home, 'projects', String(cmd.swarm)));
+  return k && k.swarm.art.some((a) => a.id === cmd.art) ? modelPart(cmd, k) : null;
 }
 
 /* ---------------- the small copies ---------------- */
@@ -93,7 +117,7 @@ async function shrinkModel(raw) {
   const tmp = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'ada-model-')), from = path.join(tmp, 'in.glb'), to = path.join(tmp, 'out.glb');
   try {
     await fs.promises.writeFile(from, raw);
-    const ok = await run(process.execPath, [path.join(import.meta.dirname, 'shrink3d.mjs'), TOOLS, from, to], { timeout: 240e3 });
+    const ok = await run(process.execPath, [path.join(import.meta.dirname, 'shrink3d.mjs'), TOOLS, from, to], { timeout: SHRINK });
     return ok ? await fs.promises.readFile(to) : null;
   } catch { return null; } finally { await fs.promises.rm(tmp, { recursive: true, force: true }).catch(() => {}); }
 }
@@ -130,7 +154,7 @@ export async function modelPart({ art, part }, { swarm, list, root, git = gitRun
     ready.set(key, small(x, a, { dir: swarm.dir, root, git, keep, pics }));
     ready.get(key).catch(() => ready.delete(key));
   }
-  const all = await ready.get(key), n = Math.max(1, Math.ceil(all.length / PART));
+  const all = await ready.get(key), size = Math.max(PART, Math.ceil(all.length / MOST_PARTS)), n = Math.max(1, Math.ceil(all.length / size));
   if (!Number.isSafeInteger(part) || part < 0 || part >= n) return { ok: false, err: 'no such part' };
-  return { ok: true, v: a.model.v, n, d: all.subarray(part * PART, (part + 1) * PART).toString('base64') };
+  return { ok: true, v: a.model.v, n, d: all.subarray(part * size, (part + 1) * size).toString('base64') };
 }

@@ -2,13 +2,11 @@
 // A program of its own, because it is hard work: node shrink3d.mjs <folder of node_modules> <in.glb> <out.glb>
 // The model itself is never touched. How many triangles it really has goes along in asset.extras.
 import path from 'node:path';
-import os from 'node:os';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 
 const TRIS = 24_000, CLAY = [.296, .270, .238, 1]; // the page's own clay colour, linear
 const [, , tools, from, to] = process.argv;
-try { os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* then as it is */ }
 const need = createRequire(path.join(tools, 'x.js')), load = async (n) => import(pathToFileURL(need.resolve(n)).href);
 const { NodeIO } = await load('@gltf-transform/core'), { ALL_EXTENSIONS } = await load('@gltf-transform/extensions');
 const f = await load('@gltf-transform/functions'), { MeshoptSimplifier } = await load('meshoptimizer'), sharp = (await load('sharp')).default;

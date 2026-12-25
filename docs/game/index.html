@@ -32,7 +32,7 @@
 </div>
 <div id="tip" class="tip" role="tooltip" hidden></div>
 <dialog id="piece" class="piece" aria-labelledby="piece-title"><div id="piece-body"></div><div class="acts"><button type="button" class="b" data-close>Close</button></div></dialog>
-<dialog id="table" class="table" aria-labelledby="table-title"><div class="t-top"><h2 id="table-title"></h2><button type="button" class="b" data-shut>Close</button></div><div id="t-room" class="t-room"><p id="t-say" role="status"></p></div><div id="t-tools"></div></dialog>
+<dialog id="table" class="table" aria-labelledby="table-title"><div class="t-top"><h2 id="table-title"></h2><button type="button" class="b" data-shut>Close</button></div><div id="t-room" class="t-room"><div id="t-wait" class="t-wait" hidden><div id="t-shot" class="t-shot"></div><div id="t-bar" class="t-bar" role="progressbar" aria-label="Fetching the model" aria-valuemin="0" aria-valuemax="100"><i></i></div><p id="t-say" role="status"></p><button type="button" class="b go" id="t-again" data-again hidden>Try again</button></div></div><div id="t-tools"></div></dialog>
 <script type="module" src="game.js?v=sm-19"></script>
 </body>
 </html>

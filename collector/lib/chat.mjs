@@ -116,6 +116,7 @@ export class ChatHub {
     this.only = services.only ? new Set(services.only) : null;
     this.swarmAct = services.swarmAct || null;
     this.swarmPicture = services.swarmPicture || null;
+    this.pictured = new Map(); // ids of picture requests, against replays
     this.setPin = services.setPin || null;
     this.lsTimes = [];                                      // list-sessions answer times (last minute)
     this.ffmpegOk = undefined;
@@ -185,6 +186,8 @@ export class ChatHub {
     // Session-view polls come every few seconds: they have their own bounded replay map and never touch the saved state.
     if (cmd.type === 'session-view') return this.#sessionView(cmd);
     if (cmd.type === 'list-sessions') return this.#listSessions(cmd);
+    // A picture or a part of a model only reads: it is answered at once, without the saved state being written first.
+    if (cmd.type === 'swarm-picture') return this.#picture(cmd);
     if (cmd.type === 'upload-chunk') { const why = this.uploads.chunk(cmd); return why === 'duplicate' ? null : why; }
     if (this.state.seen.includes(cmd.id)) return 'replayed';
     this.state.seen.push(cmd.id);
@@ -207,8 +210,15 @@ export class ChatHub {
     if (cmd.type === 'propose-launch') return this.#proposeLaunch(cmd);
     if (cmd.type === 'swarm') return this.#answer(this.swarmAct, cmd);
     if (cmd.type === 'pin') return this.#answer(this.setPin, cmd);
-    if (cmd.type === 'swarm-picture') return this.#answer(this.swarmPicture, cmd, true);
     return 'unknown type';
+  }
+
+  #picture(cmd) {
+    const now = this.now();
+    if (this.pictured.has(cmd.id)) return 'replayed';
+    this.pictured.set(cmd.id, now);
+    for (const [id, t] of this.pictured) { if (now - t <= 2 * CLOCK_SKEW) break; this.pictured.delete(id); }
+    return this.#answer(this.swarmPicture, cmd, true);
   }
 
   // Swarm notes, pause/resume, pins. The result goes back to the page that asked.
