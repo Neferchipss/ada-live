@@ -300,3 +300,14 @@ test('the viewer: only entries with a model lead to it, it goes round its group,
   assert.doesNotMatch(html, /id="table"/);
   for (const f of ['three.module.min.js', 'GLTFLoader.js', 'RoomEnvironment.js']) { assert.ok(read('game/turntable.mjs').includes(`../vendor/three/${f}`)); assert.doesNotMatch(read(`vendor/three/${f}`), /from ['"]three['"]/); }
 });
+
+test('the colours of a model: dots on its card, a row under the model, and names never become markup', async () => {
+  const A = await import('../docs/art.mjs'), e = (id, looks) => ({ id, title: BAD, group: 'Vehicles', state: 'made', holds: [], from: [], rounds: [], model: { v: 'a', looks } });
+  const two = [{ name: BAD, paint: '#112233' }, { name: 'Red', paint: '#702020' }];
+  const [s] = M.swarms({ swarms: [swarm({ tasks: [], art: [e(1, two), e(2, two.slice(1)), e(3, [...two.slice(1), { name: 'x', paint: 'red;background:url(x)' }])] })] }), l = A.items(s), page = A.galleryHtml(l);
+  assert.deepEqual(l.map((a) => A.looksOf(a).length), [2, 0, 0]);
+  assert.equal((page.match(/data-dot=/g) || []).length, 2); assert.match(page, /data-art="1" data-dot="1"/); assert.ok(!page.includes(BAD));
+  const row = A.paintRowHtml(A.looksOf(l[0]), 1, false);
+  assert.match(row, /data-paint="1" aria-pressed="true"[\s\S]*class="v-cname">Red<[\s\S]*data-lineup aria-pressed="false"/); assert.ok(!row.includes(BAD));
+  assert.match(A.paintRowHtml(A.looksOf(l[0]), 1, true), /All colours/); assert.equal(A.paintRowHtml([], 0, false), '');
+});

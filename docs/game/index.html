@@ -11,7 +11,7 @@
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="style.css?v=sm-24">
+  <link rel="stylesheet" href="style.css?v=sm-25">
 </head>
 <body>
 <svg hidden><defs><symbol id="i-cube" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></symbol><symbol id="i-build" viewBox="0 0 24 24"><path d="M14 6l4 4M12 8l4 4L7 21l-4-4zM11 5l3-2 7 7-2 3"/></symbol><symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M6 6l12 12M18 6L6 18"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></symbol><symbol id="i-merge" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.2"/><circle cx="6" cy="19" r="2.2"/><circle cx="18" cy="12" r="2.2"/><path d="M6 7.200v9.600M8 5.500c5 .5 6 2 8 5"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol><symbol id="i-choice" viewBox="0 0 24 24"><path d="M12 21v-7M12 14L5 7M12 14l7-7M5 12V7h5M19 12V7h-5"/></symbol><symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4h13l-3 4 3 4H5"/></symbol><symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4"/></symbol><symbol id="i-dots" viewBox="0 0 24 24"><path d="M5 12h.010M12 12h.010M19 12h.010" stroke-width="3"/></symbol><symbol id="i-lock" viewBox="0 0 24 24"><path d="M5 11h14v9H5zM8 11V8a4 4 0 018 0v3"/></symbol><symbol id="i-left" viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></symbol><symbol id="i-right" viewBox="0 0 24 24"><path d="M9 4l8 8-8 8"/></symbol><symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol><symbol id="i-small" viewBox="0 0 24 24"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></symbol><symbol id="i-bones" viewBox="0 0 24 24"><path d="M12 4v9M12 13l-5 7M12 13l5 7M5 8l7 1 7-1M12 3h.01M5 8h.01M19 8h.01M12 13h.01M7 20h.01M17 20h.01"/></symbol><symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.6"/><path d="M12 9c-3 0-4 2-4 4v3h2v5h4v-5h2v-3c0-2-1-4-4-4z"/></symbol></defs></svg>
@@ -38,6 +38,7 @@
     <div id="viewer" class="viewer" hidden>
       <div id="v-stage" class="v-stage">
         <div id="v-wait" class="v-wait"><div id="v-still" class="v-still"></div><div id="v-bar" class="v-bar" role="progressbar" aria-label="Fetching the model" aria-valuemin="0" aria-valuemax="100"><i></i></div><p id="v-say" role="status"></p><button type="button" class="b go" id="v-again" data-again hidden>Try again</button></div>
+        <div id="v-names" class="v-names" aria-hidden="true" hidden></div>
         <div id="v-picture" class="v-picture" hidden></div>
         <div id="v-tools" class="v-tools">
           <div class="v-views" role="group" aria-label="Look from"><button type="button" data-view="front">Front</button><button type="button" data-view="side">Side</button><button type="button" data-view="back">Back</button><button type="button" data-view="top">Top</button></div>
@@ -48,7 +49,7 @@
         <p id="v-hint" class="v-hint" hidden></p>
         <div id="v-sheet" class="v-sheet" role="group" aria-label="Look" hidden></div>
       </div>
-      <div id="v-under" class="v-under"><div id="v-moves" class="v-moves" role="group" aria-label="Movements"></div>
+      <div id="v-under" class="v-under"><div id="v-paint" class="v-paint" role="group" aria-label="Colour"></div><div id="v-moves" class="v-moves" role="group" aria-label="Movements"></div>
         <div id="v-line" class="v-line"><input id="v-at" type="range" min="0" max="1000" value="0" aria-label="Moment of the movement"><button type="button" id="v-slow" data-slow aria-pressed="false">Slow</button></div></div>
       <div id="v-thumbs" class="v-thumbs" role="group" aria-label="The model and its pictures"></div>
     </div>
@@ -56,6 +57,6 @@
   </div>
   <div class="acts p-close"><button type="button" class="b" data-close>Close</button></div>
 </dialog>
-<script type="module" src="game.js?v=sm-24"></script>
+<script type="module" src="game.js?v=sm-25"></script>
 </body>
 </html>

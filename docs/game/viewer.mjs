@@ -1,19 +1,20 @@
 // The model at the top of an entry's window: it is there at once, next and previous are prepared beforehand, and everything
 // that can be done with it is on or right under the picture. turntable.mjs does the drawing and is only loaded when needed.
-import * as A from '../art.mjs?v=sm-24';
-import { standing, travels } from '../moves.mjs?v=sm-24';
+import * as A from '../art.mjs?v=sm-25';
+import { standing, travels } from '../moves.mjs?v=sm-25';
 
 const KEPT = 'viewer-look', HINT = 'viewer-hint';
 const PHONE_FLAT = '(orientation:landscape) and (max-height:500px) and (pointer:coarse)';
 const read = (key, or) => { try { return JSON.parse(localStorage.getItem(key)) ?? or; } catch { return or; } };
 const write = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* then it lasts while the page is open */ } };
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const keyOf = (s, a) => `${s.id}:${a.id}:${a.model.v}`;
 
 /**
  * dialog: the entry window. data(): { s, l, kind } as the page has it now. models: where the bytes come from.
  * still(s, a): a picture of the entry the page already has. go(id): show another entry. put(el, html): the page's own drawing.
  */
-export function viewer({ dialog, data, models, still, go, put, load = () => import('./turntable.mjs?v=sm-24') }) {
+export function viewer({ dialog, data, models, still, go, put, load = () => import('./turntable.mjs?v=sm-25') }) {
   const $ = (id) => dialog.querySelector(`#${id}`);
   const stage = $('v-stage'), at = $('v-at');
   const look = { light: 'day', look: 'colour', bones: false, person: false, ...read(KEPT, {}) };
@@ -25,6 +26,17 @@ export function viewer({ dialog, data, models, still, go, put, load = () => impo
   const icon = (name) => `<svg class="i" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 
   /* ---------------- what the buttons show ---------------- */
+  /** The row of colours, for an entry that has them. */
+  function colours() {
+    if (!me) return;
+    put($('v-paint'), A.paintRowHtml(me.facts && !studio?.paints() ? [] : me.looks, me.dot, !!me.row));
+    const names = $('v-names');
+    names.hidden = !me.row;
+    if (!me.row) return;
+    names.style.gridTemplateColumns = `repeat(${me.row.cols}, 1fr)`; names.style.gridTemplateRows = `repeat(${me.row.rows}, 1fr)`;
+    put(names, me.looks.map((x) => `<span><b>${esc(x.name)}</b></span>`).join(''));
+  }
+  function side(on) { me.row = studio.lineup(on ? me.looks.length : 0); stage.classList.toggle('row', !!me.row); unhint(); colours(); }
   function moves() {
     if (!me) return;
     const names = me.facts?.moves || me.moves;
@@ -82,9 +94,10 @@ export function viewer({ dialog, data, models, still, go, put, load = () => impo
     stage.classList.remove('ready', 'waiting'); stage.classList.add('failed'); $('v-bar').hidden = true;
     say(words); $('v-again').hidden = noThreeD;
   }
-  async function show(s, a) {
+  async function show(s, a, dot = 0) {
     const turn = ++turns, key = keyOf(s, a);
-    me = { id: a.id, v: a.model.v, moves: a.model.moves || [], facts: null, move: '', paused: false, slow: me?.slow || false, marked: null };
+    stage.classList.remove('row'); $('v-names').hidden = true;
+    me = { id: a.id, v: a.model.v, looks: A.looksOf(a), dot, row: null, moves: a.model.moves || [], facts: null, move: '', paused: false, slow: me?.slow || false, marked: null };
     stage.classList.remove('failed'); $('v-again').hidden = true; say(''); at.value = '0';
     const ready = studio?.ready(key);
     if (!ready) {
@@ -95,22 +108,23 @@ export function viewer({ dialog, data, models, still, go, put, load = () => impo
     }
     const walk = !calm() && A.walkOf(me.moves);
     me.move = walk && travels(walk) ? walk : standing(me.moves);
-    moves(); sheet();
+    colours(); moves(); sheet();
     try {
       if (noThreeD) throw new Error('webgl');
       const bytes = ready ? null : await models.get(s, a, (x) => { if (turn === turns) progress(x); });
       if (turn !== turns) return;
       const t = await theStudio();
-      if (!ready) await t.prepare(key, bytes, { real: a.model.game, front: a.model.front });
+      if (!ready) await t.prepare(key, bytes, A.studioOf(a));
       if (turn !== turns) return;
       const names = a.model.moves?.length ? me.move : undefined;
       let facts = t.show(key, { intro: true, move: names });
       if (!facts) throw new Error('The model could not be opened.');
+      t.dye(me.dot);
       if (!me.moves.length && facts.moves.length) { const own = !calm() && A.walkOf(facts.moves); me.move = t.move(own && travels(own) ? own : standing(facts.moves), 0); }
       // one who asks for no motion gets the model standing, and starts a movement himself
       me.facts = facts; me.paused = calm(); t.paused(me.paused); t.slow(me.slow);
       canvas.setAttribute('aria-label', `${a.title}, a 3D model. Shift and the arrow keys turn it, plus and minus bring it closer.`);
-      stage.classList.remove('waiting'); stage.classList.add('ready'); say(''); moves(); sheet();
+      stage.classList.remove('waiting'); stage.classList.add('ready'); say(''); colours(); moves(); sheet();
       hinted(); prepareNext(turn);
     } catch (e) {
       if (turn !== turns) return;
@@ -127,7 +141,7 @@ export function viewer({ dialog, data, models, still, go, put, load = () => impo
       const near = [ids[(i + 1) % ids.length], ids[(i + ids.length - 1) % ids.length]].map((id) => l.find((a) => a.id === id)).filter((a) => a && a.id !== me.id);
       studio.keep([me.id, ...near.map((a) => a.id)].map((id) => keyOf(s, l.find((a) => a.id === id))));
       for (const a of near) {
-        try { const bytes = await models.get(s, a); if (turn !== turns || !studio) return; await studio.prepare(keyOf(s, a), bytes, { real: a.model.game, front: a.model.front }); } catch { /* then it is loaded when he gets there */ }
+        try { const bytes = await models.get(s, a); if (turn !== turns || !studio) return; await studio.prepare(keyOf(s, a), bytes, A.studioOf(a)); } catch { /* then it is loaded when he gets there */ }
         if (turn !== turns) return;
       }
     }, 350);
@@ -155,7 +169,7 @@ export function viewer({ dialog, data, models, still, go, put, load = () => impo
     let b;
     if (!$('v-sheet').hidden && !e.target.closest('#v-sheet, [data-sheet]')) sheet(false);
     if ((b = hit('step'))) step(Number(b.dataset.step));
-    else if (hit('again')) { const { s, l } = data(), a = l.find((x) => x.id === me?.id); if (a) show(s, a); }
+    else if (hit('again')) { const { s, l } = data(), a = l.find((x) => x.id === me?.id); if (a) show(s, a, me.dot); }
     else if (hit('full')) { full = !dialog.classList.contains('full'); large(); }
     else if (hit('sheet')) sheet($('v-sheet').hidden);
     else if ((b = hit('light'))) keep({ light: b.dataset.light });
@@ -163,6 +177,8 @@ export function viewer({ dialog, data, models, still, go, put, load = () => impo
     else if ((b = hit('flip'))) keep({ [b.dataset.flip]: !look[b.dataset.flip] });
     else if (!studio || !me?.facts) return false;
     else if ((b = hit('view'))) studio.view(b.dataset.view);
+    else if ((b = hit('paint'))) { me.dot = Number(b.dataset.paint); if (me.row) side(false); studio.dye(me.dot); colours(); }
+    else if (hit('lineup')) side(!me.row);
     else if ((b = hit('move'))) { me.move = studio.move(b.dataset.move); me.paused = false; moves(); }
     else if (hit('play')) { me.paused = !me.paused; studio.paused(me.paused); moves(); }
     else if (hit('slow')) { me.slow = !me.slow; studio.slow(me.slow); moves(); }
@@ -192,7 +208,7 @@ export function viewer({ dialog, data, models, still, go, put, load = () => impo
   return {
     tap, key,
     /** Draws the window's model part for this entry. picture: the thumb that is chosen, '' for the model. src: the page's pictures. */
-    draw(s, a, picture, src, now) {
+    draw(s, a, picture, src, now, dot) {
       const { l, kind } = data(), ids = A.modelOrder(l, kind, a.id), many = ids.length > 1;
       $('viewer').hidden = false; $('v-head').hidden = false;
       if ($('v-title').textContent !== a.title) $('v-title').textContent = a.title;
@@ -201,7 +217,7 @@ export function viewer({ dialog, data, models, still, go, put, load = () => impo
       put($('v-thumbs'), A.thumbsHtml(a, picture, src));
       const shown = picture ? A.shownHtml(a, picture, src, now) : '';
       $('v-picture').hidden = !shown; put($('v-picture'), shown); stage.classList.toggle('pictured', !!shown);
-      if (me?.id !== a.id || me.v !== a.model.v) { sheet(false); show(s, a); }
+      if (me?.id !== a.id || me.v !== a.model.v) { const same = me?.id === a.id; sheet(false); show(s, a, same ? me.dot : dot || 0); }
       // the picture that stands in while the model comes may arrive only now
       else if (stage.classList.contains('waiting') && !$('v-still').firstElementChild) { const first = still(s, a); if (first) put($('v-still'), `<img src="${first}" alt="">`); }
       large();
@@ -209,10 +225,10 @@ export function viewer({ dialog, data, models, still, go, put, load = () => impo
     /** The window shows something else, or closes. */
     close() {
       turns++; clearTimeout(soon); clearTimeout(hint); me = null; full = null; dragging = false;
-      studio?.keep([]);
+      studio?.keep([]); stage.classList.remove('row'); $('v-names').hidden = true;
       $('viewer').hidden = true; $('v-head').hidden = true; dialog.classList.remove('full'); $('v-sheet').hidden = true; unhint();
     },
     /** Locked: nothing of it stays. */
-    dispose() { this.close(); drop(); for (const id of ['v-title', 'v-n', 'v-say']) $(id).textContent = ''; for (const id of ['v-moves', 'v-thumbs', 'v-picture', 'v-still', 'v-sheet']) { const el = $(id); el.drawn = null; el.innerHTML = ''; } },
+    dispose() { this.close(); drop(); for (const id of ['v-title', 'v-n', 'v-say']) $(id).textContent = ''; for (const id of ['v-paint', 'v-names', 'v-moves', 'v-thumbs', 'v-picture', 'v-still', 'v-sheet']) { const el = $(id); el.drawn = null; el.innerHTML = ''; } },
   };
 }

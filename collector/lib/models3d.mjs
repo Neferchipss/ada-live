@@ -15,7 +15,9 @@ const known = new Map(); // project's folder in ada-swarm -> what the last look 
 const movesOf = new Map(); // small copy -> the names of its movements
 const branch = new Map(); // project folder -> { at, busy, files: path -> { v, bytes } }
 const ready = new Map();  // model and version -> the packed bytes, or the promise of them
-const LOOK = 1;           // goes up when shrink3d.mjs makes them differently
+const LOOK = 2;           // goes up when shrink3d.mjs makes them differently
+const masks = new Map();  // model and version -> where its paint mask is: { blob } of the main branch, or { file }
+const HEX = /^#[0-9a-f]{6}$/i;
 const PREVIEWS = path.join(os.homedir(), '.ada-viewer', 'previews');
 const TOOLS = process.env.ADA_GLTF_TOOLS || path.join(os.homedir(), 'tools', 'gltf-transform', 'node_modules'); // not there: the page gets the whole model with smaller pictures
 
@@ -43,14 +45,37 @@ function inBranch(dir, files, git) {
 }
 const gitRun = (args, cwd) => run('git', args, { cwd });
 
+/** The colours an entry's note says it comes in, as far as they are written properly: { looks, paint } or null. */
+function colours(m) {
+  const looks = (Array.isArray(m.looks) ? m.looks : []).filter((l) => l && typeof l.name === 'string' && HEX.test(l.paint)).slice(0, 8).map((l) => ({ name: l.name.slice(0, 24), paint: l.paint.toLowerCase() }));
+  if (looks.length < 2 || !m.paint) return null;
+  const material = [m.paint.material].flat().filter((n) => typeof n === 'string').slice(0, 8).map((n) => n.slice(0, 60));
+  return material.length ? { looks, paint: { material } } : m.paint.mask === null || typeof m.paint.mask === 'string' ? { looks, paint: { mask: true } } : null;
+}
+// a finished model may come with its own mask beside it: how much of every pixel is body paint, in the alpha channel
+const beside = (file) => file.replace(/\.glb$/i, '_wear.png');
+
 /** Notes on every entry whether it has a model, and which version. list: the entries as ada-swarm keeps them. */
 export function withModels(art, list, { dir, root, git = gitRun, keep = PREVIEWS }) {
-  const want = list.filter((x) => x.model && (x.model.file ? plain(x.model.file) : true)), own = [...new Set(want.map((x) => x.model.file).filter(Boolean))], had = own.length ? inBranch(dir, own, git) : new Map();
+  const want = list.filter((x) => x.model && (x.model.file ? plain(x.model.file) : true)), named = (x) => (typeof x.model.paint?.mask === 'string' && !x.model.paint.mask.split('/').includes('..') ? x.model.paint.mask : null);
+  const own = [...new Set(want.flatMap((x) => (x.model.file ? [x.model.file, beside(x.model.file), named(x)] : [])).filter(Boolean))], had = own.length ? inBranch(dir, own, git) : new Map();
   for (const x of want) {
     const a = art.find((y) => y.id === x.id);
     if (!a) continue;
     if (x.model.file) { const f = had.get(x.model.file); if (f && f.bytes <= HEAVY) a.model = { v: f.v.slice(0, 12), bytes: f.bytes, game: true }; continue; }
     try { const st = fs.statSync(path.join(root, 'art', `${Number(x.id)}-model.glb`)); a.model = { v: String(Math.round(st.mtimeMs)), bytes: st.size, game: false }; } catch { /* no model any more */ }
+  }
+  // the colours, and the mask that says where the paint is: the one beside the model in the game goes before the noted one
+  for (const x of want) {
+    const a = art.find((y) => y.id === x.id);
+    if (!a?.model) continue;
+    const c = colours(x.model);
+    let mask = x.model.file && had.get(beside(x.model.file));
+    if (mask) mask = { blob: mask.v, v: mask.v };
+    else if (c?.paint.mask && x.model.paint.mask === null) { const file = path.join(root, 'art', `${Number(x.id)}-mask.png`); try { mask = { file, v: String(Math.round(fs.statSync(file).mtimeMs)) }; } catch { /* no mask any more */ } }
+    else if (c?.paint.mask && had.get(named(x))) mask = { blob: had.get(named(x)).v, v: had.get(named(x)).v };
+    if (mask) { a.model.v = `${a.model.v}-${String(mask.v).slice(-8)}`; masks.set(`${path.resolve(root)}|${a.id}|${a.model.v}`, mask); }
+    if (c && (c.paint.material || mask)) Object.assign(a.model, c);
   }
   // front: an entry may say which way its model looks, in degrees from +Z towards +X
   for (const x of want) { const a = art.find((y) => y.id === x.id); if (a?.model && Number.isFinite(x.model.front)) a.model.front = x.model.front; }
@@ -107,7 +132,14 @@ function small(x, a, { dir, root, git, keep, pics, shrinker = shrinkModel }) {
     if (file) { const had = await fs.promises.readFile(file).catch(() => null); if (had?.length) return had; }
     const raw = x.model.file ? await git(['cat-file', 'blob', branch.get(dir)?.files.get(x.model.file)?.v || ''], dir) : await fs.promises.readFile(path.join(root, 'art', `${Number(a.id)}-model.glb`));
     if (!raw?.length) throw new Error('the model could not be read');
-    const out = await promisify(zlib.gzip)((file && await shrinker(raw)) || await lighter(raw, pics), { level: 9 });
+    let glb = (file && await shrinker(raw)) || await lighter(raw, pics);
+    const mask = masks.get(`${path.resolve(root)}|${a.id}|${a.model.v}`);
+    if (mask) {
+      const png = await alphaOf(mask.file ? await fs.promises.readFile(mask.file) : await git(['cat-file', 'blob', mask.blob], dir));
+      if (!png?.length) throw new Error('the paint mask could not be read');
+      glb = withMask(glb, png);
+    }
+    const out = await promisify(zlib.gzip)(glb, { level: 9 });
     if (file) { await fs.promises.mkdir(keep, { recursive: true }); await fs.promises.writeFile(`${file}.part`, out); await fs.promises.rename(`${file}.part`, file); }
     return out;
   })().finally(() => making.delete(job));
@@ -135,8 +167,12 @@ export async function lighter(glb, pics = shrink) {
     const old = at(views[img.bufferView]), small = await pics(old);
     if (small?.length && small.length < old.length) { swapped.set(img.bufferView, small); img.mimeType = 'image/webp'; }
   }));
+  return written(json, views.map((v, i) => swapped.get(i) || at(v)));
+}
+/** A .glb from its description and the bytes of each of its parts, in the order of bufferViews. */
+function written(json, parts) {
   const out = []; let size = 0;
-  views.forEach((v, i) => { const b = swapped.get(i) || at(v), pad = (4 - (b.length % 4)) % 4; v.byteOffset = size; v.byteLength = b.length; out.push(b, Buffer.alloc(pad)); size += b.length + pad; });
+  (json.bufferViews || []).forEach((v, i) => { const b = parts[i], pad = (4 - (b.length % 4)) % 4; v.buffer = 0; v.byteOffset = size; v.byteLength = b.length; out.push(b, Buffer.alloc(pad)); size += b.length + pad; });
   json.buffers = [{ byteLength: size }];
   let head = Buffer.from(JSON.stringify(json)); head = Buffer.concat([head, Buffer.alloc((4 - (head.length % 4)) % 4, 32)]);
   const top = Buffer.alloc(20), mid = Buffer.alloc(8);
@@ -144,6 +180,18 @@ export async function lighter(glb, pics = shrink) {
   mid.writeUInt32LE(size, 0); mid.write('BIN\0', 4, 'latin1');
   return Buffer.concat([top, head, mid, ...out]);
 }
+/** The same model with one more picture in it, the paint mask; asset.extras.paint says which texture it is. */
+export function withMask(glb, png) {
+  const n = glb.readUInt32LE(12), json = JSON.parse(glb.subarray(20, 20 + n).toString('utf8')), bin = glb.subarray(28 + n);
+  const parts = (json.bufferViews || []).map((v) => bin.subarray(v.byteOffset || 0, (v.byteOffset || 0) + v.byteLength));
+  (json.bufferViews ||= []).push({}); parts.push(png);
+  (json.images ||= []).push({ bufferView: parts.length - 1, mimeType: 'image/png' });
+  (json.textures ||= []).push({ source: json.images.length - 1 });
+  json.asset.extras = { ...json.asset.extras, paint: json.textures.length - 1 };
+  return written(json, parts);
+}
+/** The alpha channel of the mask as a grey picture: that is all the page needs of it. */
+const alphaOf = async (b) => (b?.length ? run('ffmpeg', ['-v', 'error', '-i', 'pipe:0', '-frames:v', '1', '-vf', "alphaextract,scale='min(1024,iw)':-2", '-c:v', 'png', '-f', 'image2pipe', 'pipe:1'], { input: b }) : null);
 const shrink = (b) => run('ffmpeg', ['-v', 'error', '-i', 'pipe:0', '-frames:v', '1', '-vf', "scale='min(1536,iw)':-2", '-c:v', 'libwebp', '-quality', '84', '-f', 'webp', 'pipe:1'], { input: b });
 
 /** One part of one model, for the page. The page only sends numbers; which file that is, is known here. */

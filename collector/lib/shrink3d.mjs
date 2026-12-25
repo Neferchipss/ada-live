@@ -16,7 +16,7 @@ const doc = await new NodeIO().registerExtensions(ALL_EXTENSIONS).read(from), ro
 const prims = root.listMeshes().flatMap((m) => m.listPrimitives()).filter((p) => p.getMode() === 4);
 const count = () => prims.reduce((n, p) => n + (p.getIndices() || p.getAttribute('POSITION')).getCount() / 3, 0), tris = Math.round(count());
 
-await doc.transform(f.prune(), f.dedup(), f.weld());
+await doc.transform(f.prune(), f.dedup({ keepUniqueNames: true }), f.weld());
 /** Smooth light for a raw shape, worked out while all its triangles are still there. */
 function smooth(p) {
   const at = p.getAttribute('POSITION').getArray(), ix = p.getIndices().getArray(), n = new Float32Array(at.length);

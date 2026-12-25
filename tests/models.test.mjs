@@ -150,3 +150,24 @@ test('a look at what is already here asks the laptop for nothing, and the quiet 
   const slow = laptop(), two = storeFor(slow, memoryShelf(), { busy: () => pictures }).models, done = two.fill(swarm, [entry(2)]);
   await wait(30); assert.equal(slow.asks.length, 0); pictures = false; await done; assert.ok(slow.asks.length);
 });
+
+test('the colours of a model go to the page, and its paint mask travels inside the small copy', async (t) => {
+  const { execFileSync } = await import('node:child_process'), { withModels, modelPart } = await import('../collector/lib/models3d.mjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'paint-')), keep = path.join(root, 'kept');
+  fs.mkdirSync(path.join(root, 'art'), { recursive: true });
+  try { execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red@0.5:s=16x16,format=rgba', '-frames:v', '1', path.join(root, 'art', '3-mask.png')]); } catch { return t.skip('no ffmpeg'); }
+  let json = Buffer.from(JSON.stringify({ asset: { version: '2.0' }, buffers: [{ byteLength: 4 }], bufferViews: [{ buffer: 0, byteLength: 4 }] })); json = Buffer.concat([json, Buffer.alloc((4 - (json.length % 4)) % 4, 32)]);
+  const chunk = (type, b) => { const h = Buffer.alloc(8); h.writeUInt32LE(b.length, 0); h.write(type, 4, 'latin1'); return Buffer.concat([h, b]); }, top = Buffer.alloc(12);
+  const body = Buffer.concat([chunk('JSON', json), chunk('BIN\0', Buffer.from('abcd'))]); top.writeUInt32LE(0x46546c67, 0); top.writeUInt32LE(2, 4); top.writeUInt32LE(12 + body.length, 8);
+  fs.writeFileSync(path.join(root, 'art', '3-model.glb'), Buffer.concat([top, body]));
+  const looks = [{ name: 'White', paint: '#DDDDDD' }, { name: 'Red', paint: '#702020' }, { name: 'Bad', paint: 'url(x)' }];
+  const note = (paint, l = looks) => { const art = [{ id: 3 }]; withModels(art, [{ id: 3, model: { file: null, looks: l, paint } }], { dir: root, root, keep: null }); return art[0].model; };
+  const masked = note({ mask: null });
+  assert.deepEqual(masked.looks, [{ name: 'White', paint: '#dddddd' }, { name: 'Red', paint: '#702020' }]); assert.deepEqual(masked.paint, { mask: true });
+  assert.deepEqual(note({ material: 'paint' }).paint, { material: ['paint'] }); assert.equal(note({ material: 'paint' }, looks.slice(0, 1)).looks, undefined, 'one colour is no choice');
+  assert.match(masked.v, /-/, 'another mask is another version');
+  const list = [{ id: 3, model: { file: null, looks, paint: { mask: null } } }], art = [{ id: 3 }]; withModels(art, list, { dir: root, root, keep: null });
+  const r = await modelPart({ art: 3, part: 0 }, { swarm: { id: 's', dir: root, art }, list, root, keep: null }), glb = zlib.gunzipSync(Buffer.from(r.d, 'base64'));
+  const out = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)));
+  assert.equal(out.asset.extras.paint, 0); assert.equal(out.images[0].mimeType, 'image/png'); assert.equal(out.bufferViews.length, 2); assert.equal(glb.length, glb.readUInt32LE(8));
+});

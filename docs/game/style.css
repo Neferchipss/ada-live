@@ -137,7 +137,7 @@ button.seat:hover .s-t,.entry:hover b,.pieces button:hover,.in-room button:hover
 @media(min-width:1500px){.g-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .g-card{min-width:0;border-radius:5px;overflow:hidden;background:var(--up);border:2px solid var(--edge);content-visibility:auto;contain-intrinsic-size:auto 420px}
 .g-card.concept{--ink:#2b1417;--dim:#6a4f4d;--line:#2b141726;--edge:#2b141773;--up:#fffaf0;--ground:#f4ecdf;background:var(--paper);color:var(--ink);border:2px dashed #2b141799;padding:6px}
-.g-card>button{display:flex;flex-direction:column;width:100%;height:100%;padding:0;border:0;background:none;text-align:left;color:inherit}
+.g-card{display:flex;flex-direction:column}.g-card>button{display:flex;flex-direction:column;width:100%;flex:1;padding:0;border:0;background:none;text-align:left;color:inherit}
 .g-card>button:focus-visible{outline-offset:-3px}
 .g-pic{position:relative;display:block;width:100%;aspect-ratio:4/3;background:var(--night);color:#c9cfdc;overflow:hidden}.g-card.concept .g-pic{background:#e9ddca;color:#4a3330}
 .g-pic img,.g-pic canvas{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:contain}
@@ -213,3 +213,13 @@ button.seat:hover .s-t,.entry:hover b,.pieces button:hover,.in-room button:hover
 }
 /* what waits for him is as large as the window allows */
 @media(min-width:1000px){.screen .s-big img{width:100%;height:70dvh;max-height:70dvh;object-fit:contain}}
+/* colours: dots on a card, a row under the model, and all of them side by side */
+.g-dots{display:flex;flex-wrap:wrap;padding:0 4px 6px}.g-dots button{width:34px;height:34px;display:grid;place-items:center;padding:0;background:none;border:0;border-radius:50%}
+.g-dots button::before,.v-dot::before{content:'';display:block;border-radius:50%;background:var(--c);box-shadow:0 0 0 1px #ffffff8c,0 0 0 2px #0006}.g-dots button::before{width:16px;height:16px}.g-dots button:hover::before{box-shadow:0 0 0 2px var(--ink)}
+.v-paint{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;min-height:48px;padding:2px 0}.v-paint:empty{display:none}.v-dots{display:flex;flex-wrap:wrap}
+.v-dot{width:44px;height:44px;display:grid;place-items:center;padding:0;background:none;border:2px solid transparent;border-radius:50%}.v-dot::before{width:28px;height:28px}.v-dot[aria-pressed=true]{border-color:var(--lamp)}
+.v-cname{font-size:16px;font-weight:600;min-width:7em}.v-side{min-height:44px;padding:0 14px;margin-left:auto;background:none;border:1px solid var(--edge);border-radius:6px;font-size:15px}.v-side[aria-pressed=true]{border-color:var(--lamp);font-weight:600}
+.v-names{position:absolute;inset:0;display:grid;pointer-events:none}.v-names[hidden]{display:none}.v-names span{display:flex;align-items:flex-end;justify-content:center;padding:0 4px 8px;text-align:center}.v-names b{font-size:15px;font-weight:600;background:#0e1118d9;padding:1px 9px;border-radius:4px}
+@media(max-width:699px){.v-names b{font-size:13px;padding:0 7px}.v-names span{padding-bottom:2px}}
+.v-stage.row #v-look,.v-stage.row .v-step,.v-stage.row .v-views,.v-stage.row .v-play,.v-stage.row .v-hint{display:none}
+.viewer:has(.v-paint:not(:empty)){--stage:48dvh}@media(min-width:900px){.viewer:has(.v-paint:not(:empty)){--stage:clamp(260px,calc(95dvh - 240px),960px)}}

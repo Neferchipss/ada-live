@@ -1,14 +1,14 @@
 // One project's own page. It opens the same sealed feed as the main dashboard and shows the project that has a page.
-import * as M from '../model.mjs?v=sm-24';
-import * as D from '../draw.mjs?v=sm-24';
-import * as P from '../project.mjs?v=sm-24';
-import * as S from '../stats.mjs?v=sm-24';
-import * as A from '../art.mjs?v=sm-24';
-import { openFeed } from './feed.mjs?v=sm-24';
-import { modelStore } from './models.mjs?v=sm-24';
-import { thumbStore } from './thumbs.mjs?v=sm-24';
-import { viewer } from './viewer.mjs?v=sm-24';
-import { standing, travels } from '../moves.mjs?v=sm-24';
+import * as M from '../model.mjs?v=sm-25';
+import * as D from '../draw.mjs?v=sm-25';
+import * as P from '../project.mjs?v=sm-25';
+import * as S from '../stats.mjs?v=sm-25';
+import * as A from '../art.mjs?v=sm-25';
+import { openFeed } from './feed.mjs?v=sm-25';
+import { modelStore } from './models.mjs?v=sm-25';
+import { thumbStore } from './thumbs.mjs?v=sm-25';
+import { viewer } from './viewer.mjs?v=sm-25';
+import { standing, travels } from '../moves.mjs?v=sm-25';
 
 const { esc, icon, mins } = D, $ = (s) => document.querySelector(s);
 let feed = null, models = null, thumbs = null, view3d = null, data = null, now = 0, newsShown = 8, peek = null, replying = '', busy = '', picBusy = false, dressed = '', area = '', allNotes = false, drawnAt = 0, kind = '', phase = '', screen = 0, editing = 0;
@@ -201,7 +201,7 @@ function renderArt(s, root, l) {
   if (alive && !alive.place.isConnected) stopAlive();
   if (l.some(A.hasModel)) {
     models?.fill(s, l.filter(A.hasModel)); // the missing models come in quietly, so that they open at once
-    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-24').catch(() => { warm = false; }), 1500); }
+    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-25').catch(() => { warm = false; }), 1500); }
   }
   takePictures(s, models3d);
 }
@@ -233,7 +233,7 @@ async function takePictures(s, list) {
       room.className = 'g-studio'; document.body.append(room);
       try {
         const t = await cardStudio(room), key3 = `${s.id}:${a.id}:${a.model.v}`;
-        await t.studio.prepare(key3, bytes, { real: a.model.game, front: a.model.front });
+        await t.studio.prepare(key3, bytes, A.studioOf(a));
         if (alive || $('#piece').open) continue;
         room.append(t.canvas); t.studio.keep([key3]); t.studio.show(key3);
         const blob = await t.studio.still();
@@ -248,7 +248,7 @@ let alive = null, soon = 0, middle = 0, card3d = null;
 const mouse = () => matchMedia('(hover:hover) and (pointer:fine)').matches, calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 async function cardStudio(room) {
   if (card3d) return card3d;
-  const { makeStudio } = await import('./turntable.mjs?v=sm-24');
+  const { makeStudio } = await import('./turntable.mjs?v=sm-25');
   if (card3d) return card3d;
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden', 'true'); room.append(canvas);
@@ -276,7 +276,7 @@ async function startAlive(id) {
     const bytes = await models.get(s, a);
     if (alive !== me) return;
     const t = await cardStudio(place), key = `${s.id}:${a.id}:${a.model.v}`;
-    await t.studio.prepare(key, bytes, { real: a.model.game, front: a.model.front });
+    await t.studio.prepare(key, bytes, A.studioOf(a));
     if (alive !== me) return;
     place.append(t.canvas); t.studio.keep([key]);
     const names = a.model.moves || [], walk = A.walkOf(names), walks = !!walk && travels(walk);
@@ -342,7 +342,7 @@ function drawPiece(s) {
   if (peek.art) { const a = A.items(s, answered, changed).find((x) => x.id === peek.art), key = `a${peek.art}`; if (!a) return; const body = $('#piece-body'), top = body.scrollTop, src = (x, big) => artPicture(s, x.t ? { task: x.t.id } : { art: a.id, round: x.r.n, pic: x.k }, big), model = A.hasModel(a);
     // an entry with a model shows it at once, with its pictures beside it
     $('#piece').setAttribute('aria-labelledby', model ? 'v-title' : 'piece-title');
-    if (model) view3d.draw(s, a, peek.look ??= '', src, now); else view3d.close();
+    if (model) view3d.draw(s, a, peek.look ??= '', src, now, peek.dot); else view3d.close();
     put(body, `${A.entryHtml(s, a, peek.look ??= A.firstLook(a), src, now)}<div data-part="entry"></div>`); answerBox($('#piece-body').querySelector('[data-part="entry"]'), a.state === 'yes' ? A.answerHtml(a, 1, replying === key, said.get(key), feed.isLive()) : ''); const words = body.querySelector('[data-part="words"]'); if (put(words, A.cardHtml(a, editing === a.id, said.get(`c${a.id}`), feed.isLive()))) for (const t of words.querySelectorAll('textarea')) if (drafts.has(t.dataset.draft)) t.value = drafts.get(t.dataset.draft); body.scrollTop = top; return; }
   view3d.close(); $('#piece').setAttribute('aria-labelledby', 'piece-title');
   if (peek.area) { const a = P.areas(s).find((x) => x.id === peek.area); if (a) put($('#piece-body'), `<h2 id="piece-title">${esc(a.name)}</h2><p>${esc(a.about || '')}</p><ul class="in-room">${a.tasks.map((t) => P.pieceRow(t, s)).join('') || '<li>Nothing planned here yet.</li>'}</ul>`); return; }
@@ -373,7 +373,7 @@ function tap(e) {
   else if ((b = hit('screen'))) { const up = 'up' in b.dataset; screen = Number(b.dataset.screen); if ($('#piece').open) $('#piece').close(); render(); if (up) document.querySelector('.screen')?.scrollIntoView({ block: 'start' }); }
   else if ((b = hit('kind'))) { kind = b.dataset.kind; render(); }
   else if ((b = hit('phase'))) { phase = b.dataset.phase; render(); }
-  else if ((b = hit('art'))) show({ art: Number(b.dataset.art) });
+  else if ((b = hit('art'))) show({ art: Number(b.dataset.art), dot: Number(b.dataset.dot) || 0 });
   else if ((b = hit('piece'))) show({ task: Number(b.dataset.piece) });
   else if ((b = hit('area'))) show({ area: b.dataset.area });
   else if (hit('more')) { newsShown += 12; render(); }

@@ -1,10 +1,10 @@
 // The art page of a project: what waits for a yes, a gallery with one large picture for every entry (concepts and assets apart), and what happened.
 // An entry is a concept until its concept steps are done, then an asset.
 // Pictures are asked for one at a time, by numbers only. Every value that comes from a snapshot goes through esc().
-import { esc, icon, mins } from './draw.mjs?v=sm-24';
-import { plural } from './model.mjs?v=sm-24';
-import { pieceRow, dayName, clock } from './project.mjs?v=sm-24';
-import { moveList, standing, movesInShort } from './moves.mjs?v=sm-24';
+import { esc, icon, mins } from './draw.mjs?v=sm-25';
+import { plural } from './model.mjs?v=sm-25';
+import { pieceRow, dayName, clock } from './project.mjs?v=sm-25';
+import { moveList, standing, movesInShort } from './moves.mjs?v=sm-25';
 
 const list = (x) => (Array.isArray(x) ? x : []), num = (x) => (Number.isFinite(x) ? x : 0), last = (l) => l[l.length - 1];
 export const askedRound = (a) => last(list(a.rounds).filter((r) => r.ask)) || null;
@@ -62,6 +62,15 @@ export const waiting = (l) => l.filter((a) => a.state === 'asks' && a.q).sort((a
 
 /** The way to the turntable, for an entry that has a 3D model. */
 export const hasModel = (a) => typeof a.model?.v === 'string';
+/** The colours an entry comes in, the first as its file is. Fewer than two: none to choose from. */
+export function looksOf(a) {
+  const l = hasModel(a) ? list(a.model.looks).filter((x) => typeof x?.name === 'string' && /^#[0-9a-f]{6}$/.test(x.paint)) : [];
+  return l.length > 1 ? l : [];
+}
+/** What the studio has to know about an entry's model besides its bytes. */
+export const studioOf = (a) => ({ real: a.model.game, front: a.model.front, looks: looksOf(a), paint: a.model.paint });
+/** Under the model: a round button per colour, the name of the chosen one, and all of them side by side. */
+export const paintRowHtml = (looks, chosen, side) => (looks.length ? `<span class="v-dots">${looks.map((x, i) => `<button type="button" class="v-dot" data-paint="${i}" aria-pressed="${!side && i === chosen}" aria-label="${esc(x.name)}" title="${esc(x.name)}" style="--c:${x.paint}"></button>`).join('')}</span><span class="v-cname">${side ? 'All colours' : esc(looks[chosen]?.name || '')}</span><button type="button" class="v-side" data-lineup aria-pressed="${side}">Side by side</button>` : '');
 const turn = (a) => (hasModel(a) ? `<button type="button" class="b turn" data-model="${a.id}">${icon('cube')}Turn it in 3D</button>` : '');
 /** Which of the movements is the plain walk: 'Walk Loop' rather than 'Walk Turn Left'. */
 export const walkOf = (moves) => { const l = list(moves).filter((x) => /walk/i.test(x)); return l.find((x) => !/turn|left|right|back|start|stop|lean/i.test(x)) || l[0] || ''; };
@@ -186,7 +195,7 @@ export function fromModel(a) {
   return !(a.state === 'asks' && a.q && !(num(a.q.at) < Number(a.model.v)));
 }
 /** What a picture taken from the model is filed under. The last number goes up when the pictures are taken differently. */
-export const snapOf = (a) => `${a.model.v}.${a.model.front ?? ''}.2`;
+export const snapOf = (a) => `${a.model.v}.${a.model.front ?? ''}.${looksOf(a)[0]?.paint.slice(1) ?? ''}.2`;
 /** Is there anything to look at? Else it only gets its name at the end of its group. */
 export const seen = (a) => !!face(a) || hasModel(a);
 /** The entries the gallery shows, by group, what needs him first. without: the one that is large at the top already. */
@@ -199,7 +208,7 @@ export function galleryHtml(l, group = '', phase = '', without = 0) {
   const all = gallery(l, group, phase, without);
   if (!all.length) return `<p class="muted">${l.length ? 'Nothing of this kind yet.' : 'No art yet.'}</p>`;
   return all.map((g) => `<section class="g-group">${g.name || all.length > 1 ? `<h2>${esc(g.name || 'Other')}</h2>` : ''}`
-    + (g.cards.length ? `<ul class="g-grid">${g.cards.map((a) => `<li class="g-card ${a.phase}" data-card="${a.id}"><button type="button" data-art="${a.id}"${hasModel(a) ? ' data-alive' : ''}><span class="g-pic" data-see="${a.id}"><span class="g-wait">${esc(a.title)}</span></span><span class="g-under" data-tile="${a.id}"></span></button></li>`).join('')}</ul>` : '')
+    + (g.cards.length ? `<ul class="g-grid">${g.cards.map((a) => `<li class="g-card ${a.phase}" data-card="${a.id}"><button type="button" data-art="${a.id}"${hasModel(a) ? ' data-alive' : ''}><span class="g-pic" data-see="${a.id}"><span class="g-wait">${esc(a.title)}</span></span><span class="g-under" data-tile="${a.id}"></span></button>${looksOf(a).length ? `<div class="g-dots" role="group" aria-label="${esc(a.title)}, colours">${looksOf(a).map((x, i) => `<button type="button" data-art="${a.id}" data-dot="${i}" aria-label="${esc(a.title)} in ${esc(x.name)}" title="${esc(x.name)}" style="--c:${x.paint}"></button>`).join('')}</div>` : ''}</li>`).join('')}</ul>` : '')
     + (g.bare.length ? `<div class="g-bare"><h3>Still without a picture</h3><ul>${g.bare.map((a) => `<li><button type="button" class="${a.phase}${stateOf(a)[2] === 'you' ? ' you' : ''}" data-art="${a.id}">${stateOf(a)[2] === 'you' ? icon('eye') : ''}${esc(a.title)}<span class="sr">, ${PHASES[a.phase][1]}, ${shortState(a)[0]}</span></button></li>`).join('')}</ul></div>` : '')
     + '</section>').join('');
 }

@@ -4,8 +4,8 @@
 import * as T from '../vendor/three/three.module.min.js';
 import { GLTFLoader } from '../vendor/three/GLTFLoader.js';
 import { RoomEnvironment } from '../vendor/three/RoomEnvironment.js';
-import { standing, travels, playsOnce, footSpeed } from '../moves.mjs?v=sm-24';
-import { fit, eyeAt, level, zoomAt, pan, nearest, HIGHEST } from './camera.mjs?v=sm-24';
+import { standing, travels, playsOnce, footSpeed } from '../moves.mjs?v=sm-25';
+import { fit, eyeAt, level, zoomAt, pan, nearest, HIGHEST } from './camera.mjs?v=sm-25';
 
 // how it can be lit: the light of the room, one strong light (from where, its colour and strength) and the ground under it
 const LIGHTS = {
@@ -41,6 +41,42 @@ class Bones extends T.SkeletonHelper {
 }
 /** One material that shows the shape and nothing else. */
 const clay = (double) => new T.MeshStandardMaterial({ color: CLAY, roughness: .82, metalness: 0, side: double ? T.DoubleSide : T.FrontSide });
+
+/*
+ * The paint of a vehicle is tinted as it is drawn; the file and its pictures stay as they are. Either a material is the paint,
+ * or a mask says how much of every pixel is paint, and dirt and scratches in it keep their own colour. A model whose colour
+ * picture holds the shade of the paint instead of its colour says so with its own paint colour (look.paint, linear).
+ */
+const PAINT_GLSL = `#include <map_fragment>
+{ float body = texture2D(paintMask, vMapUv).r;
+  if (paintShade > .5) {
+    vec3 shade = mix(vec3(1.), diffuseColor.rgb / .5, smoothstep(.85, 1., body));
+    diffuseColor.rgb = max(diffuseColor.rgb + body * (max((paintNew + .04) * shade - .04, 0.) - shade * .5), 0.);
+  } else if (paintOn > .5) {
+    const vec3 W = vec3(.2126, .7152, .0722);
+    float r = clamp(dot(diffuseColor.rgb + .04, W) / dot(paintOld + .04, W), 0., 1.8);
+    diffuseColor.rgb = mix(diffuseColor.rgb, max((paintNew + .04) * r - .04, 0.), body);
+  } }`;
+/** What can be painted on this model: dye(i) gives it the colour number i of looks, the first being how the file is. */
+function painter(meshes, mask, base, looks, names) {
+  const own = [...new Set(meshes.flatMap(({ own }) => [own].flat()))];
+  if (mask) {
+    const u = { paintMask: { value: mask }, paintNew: { value: new T.Color() }, paintOld: { value: new T.Color(looks[0]?.paint || '#808080') }, paintOn: { value: 0 }, paintShade: { value: base ? 1 : 0 } };
+    mask.colorSpace = T.NoColorSpace;
+    const mapped = own.filter((m) => m.map);
+    for (const m of mapped) {
+      mask.wrapS = m.map.wrapS; mask.wrapT = m.map.wrapT;
+      m.onBeforeCompile = (shader) => { Object.assign(shader.uniforms, u); shader.fragmentShader = 'uniform sampler2D paintMask; uniform vec3 paintNew, paintOld; uniform float paintOn, paintShade;\n' + shader.fragmentShader.replace('#include <map_fragment>', PAINT_GLSL); };
+      m.customProgramCacheKey = () => 'paint';
+    }
+    const dye = (i) => { const look = looks[i]; u.paintOn.value = i > 0 && look ? 1 : 0; if (look) u.paintNew.value.set(look.paint); else if (base) u.paintNew.value.fromArray(base); };
+    dye(0);
+    return mapped.length ? dye : null;
+  }
+  const painted = own.filter((m) => names.includes(m.name)).map((m) => [m, m.color.clone()]);
+  if (!painted.length) return null;
+  return (i) => { for (const [m, was] of painted) { if (i > 0 && looks[i]) m.color.set(looks[i].paint); else m.color.copy(was); } };
+}
 
 /** Is the last pose of a movement about its first one? size: how large the model is in its own units. */
 function closes(clip, size) {
@@ -95,6 +131,7 @@ export function makeStudio(canvas, { card = false, calm = () => false, onMove = 
   const loader = new GLTFLoader(), items = new Map(), ray = new T.Raycaster();
 
   const set = { light: 'day', look: 'colour', bones: false, person: false };
+  let row = null; // { n, cols, rows } while all colours are shown
   let cur = null, lines = [], bones = null, who = null, closed = false, lost = false, draws = 0;
   let frame = 0, last = 0, dirty = true, shade = true, width = 0, height = 0;
   const now = { target: [0, 0, 0], az: 0, el: 0, dist: 3 }, goal = { target: [0, 0, 0], az: 0, el: 0, dist: 3 };
@@ -113,7 +150,14 @@ export function makeStudio(canvas, { card = false, calm = () => false, onMove = 
     for (const { o } of item.meshes) { o.skeleton?.update(); for (let i = 0; i < o.geometry.attributes.position.count; i += every) points.push(o.getVertexPosition(i, v).applyMatrix4(o.matrixWorld).toArray()); }
     item.points = points;
   }
-  const margins = () => (card ? { x: .94, y: .92 } : { x: Math.min(.92, Math.max(.66, 1 - 128 / (width || 1))), y: Math.min(.9, Math.max(.64, 1 - 124 / (height || 1))) });
+  const margins = () => (card ? { x: .94, y: .92 } : row ? { x: .92, y: .7 } : { x: Math.min(.92, Math.max(.66, 1 - 128 / (width || 1))), y: Math.min(.9, Math.max(.64, 1 - 124 / (height || 1))) });
+  /** For all colours side by side: how many columns and rows give the largest pictures. */
+  function grid(n) {
+    let best = null;
+    for (let cols = 1; cols <= n; cols++) { const rows = Math.ceil(n / cols), big = Math.min(width / cols / 1.35, height / rows); if (!best || big > best.big) best = { n, cols, rows, big }; }
+    return best;
+  }
+  const shape = () => (row ? width * row.rows / (height * row.cols) : width / height);
   /** Where the camera has to stand to have the whole thing in the picture from this side. */
   function framed(az, el) {
     if (!cur) return { target: [0, 0, 0], az, el, dist: 3 };
@@ -160,17 +204,18 @@ export function makeStudio(canvas, { card = false, calm = () => false, onMove = 
   function orbit(dx, dy) { goal.az -= dx * (Math.PI * 2 / Math.max(420, width)); goal.el += dy * (Math.PI / Math.max(320, height)); bound(); wake(); }
   function zoom(by, x = 0, y = 0) {
     if (!cur) return;
+    if (row) x = y = 0; // the pictures are side by side: all of them come closer to their own middle
     const [tx, ty] = tangents(), far = cur.homeDist * 3, near = cur.reach * .3, step = Math.min(far, Math.max(near, goal.dist * by)) / goal.dist;
     const v = zoomAt(goal, x, y, step, tx, ty);
     // farther than the whole thing needs: it drifts back to the middle
     if (step > 1) { const back = 1 - 1 / step, mid = cur.middle; v.target = v.target.map((n, i) => n + (mid[i] - n) * back); }
     goal.target = v.target; goal.dist = v.dist; bound(); wake();
   }
-  function move2d(dx, dy) { const [, ty] = tangents(); goal.target = pan(goal, dx, dy, height || 1, ty).target; bound(); wake(); }
+  function move2d(dx, dy) { const [, ty] = tangents(); goal.target = pan(goal, dx, dy, (height || 1) / (row?.rows || 1), ty).target; bound(); wake(); }
   const ndc = (x, y) => { const r = canvas.getBoundingClientRect(); return [(x - r.left) / r.width * 2 - 1, 1 - (y - r.top) / r.height * 2]; };
   /** Two taps: on the thing, go there; beside it, the whole thing again. */
   function fly(x, y) {
-    if (!cur) return;
+    if (!cur || row) return;
     const [nx, ny] = ndc(x, y);
     cur.stand.updateMatrixWorld(true);
     for (const { o } of cur.meshes) if (o.isSkinnedMesh) o.boundingSphere = o.boundingBox = null;
@@ -315,15 +360,26 @@ export function makeStudio(canvas, { card = false, calm = () => false, onMove = 
     const el = level(now.el, now.target[1], now.dist, cur.floorY);
     eye.position.set(...eyeAt({ ...now, el })); eye.lookAt(...now.target);
     if (shade) gl.shadowMap.needsUpdate = true;
-    gl.render(scene, eye); dirty = shade = false; draws++;
+    if (row) drawAll(); else gl.render(scene, eye);
+    dirty = shade = false; draws++;
     onFrame(moment());
+  }
+  function drawAll() {
+    const w = width / row.cols, h = height / row.rows;
+    gl.setScissorTest(false); gl.setViewport(0, 0, width, height); gl.setClearColor(scene.background); gl.clear(); gl.setScissorTest(true);
+    for (let i = 0; i < row.n; i++) {
+      const x = (i % row.cols) * w, y = height - (Math.floor(i / row.cols) + 1) * h;
+      gl.setViewport(x, y, w, h); gl.setScissor(x, y, w, h); cur.dye(i); gl.render(scene, eye);
+    }
+    gl.setScissorTest(false); gl.setViewport(0, 0, width, height); cur.dye(cur.dyed);
   }
   function resize() {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h || (w === width && h === height) || closed || lost) return;
     width = w; height = h;
     gl.setPixelRatio(Math.min(window.devicePixelRatio || 1, card ? 1.5 : 2, Math.max(1, Math.sqrt(3.2e6 / (w * h))))); gl.setSize(w, h, false);
-    eye.aspect = w / h; eye.updateProjectionMatrix();
+    if (row) row = grid(row.n);
+    eye.aspect = shape(); eye.updateProjectionMatrix();
     if (!cur) return;
     cur.homeDist = framed(...sideOf('home')).dist;
     if (named) { const [az, elv] = sideOf(named); const keep = intro; go(framed(named === 'home' && !card ? goal.az : az, elv), true); intro = keep; }
@@ -335,7 +391,7 @@ export function makeStudio(canvas, { card = false, calm = () => false, onMove = 
   document.addEventListener('visibilitychange', woke);
 
   /* ---------------- the models ---------------- */
-  async function build(bytes, real, front) {
+  async function build(bytes, { real, front, looks = [], paint }) {
     const gltf = await loader.parseAsync(bytes.buffer ? bytes.slice().buffer : bytes.slice(0), '');
     const own = gltf.asset?.extras || {}, model = gltf.scene, stand = new T.Group(), box = new T.Box3(), size = new T.Vector3(), mid = new T.Vector3(), meshes = [];
     let tris = 0;
@@ -352,11 +408,15 @@ export function makeStudio(canvas, { card = false, calm = () => false, onMove = 
     let rx = Math.max(size.x / 2 * 1.08 + pad, least), rz = Math.max(size.z / 2 * 1.08 + pad, least);
     // the floor is nearly round: a long oval looks like ground that tilts
     rx = Math.max(rx, rz * .85); rz = Math.max(rz, rx * .85);
+    let base = null; model.traverse((o) => { if (o.userData.look?.paint) base = o.userData.look.paint; });
+    const at = gltf.asset?.extras?.paint, mask = Number.isInteger(at) ? await gltf.parser.getDependency('texture', at) : null;
+    for (const m of meshes) m.own = m.o.material;
+    const dye = mask || (looks.length && paint?.material) ? painter(meshes, mask, base, looks, paint?.material || []) : null;
     const wide = Math.hypot(size.x, size.z) / 2, reach = Math.max(wide, size.y * .6);
     const joints = new Set(); model.traverse((o) => { if (o.isSkinnedMesh) for (const b of o.skeleton.bones) joints.add(b); });
     const clips = new Map(gltf.animations.map((c) => [c.name, c]));
     const item = {
-      stand, model, meshes, size, long, grow, wide, reach, rx, rz, points: [], joints, clips, base: model.position.clone(),
+      stand, model, meshes, dye, dyed: 0, size, long, grow, wide, reach, rx, rz, points: [], joints, clips, base: model.position.clone(),
       mixer: gltf.animations.length ? new T.AnimationMixer(model) : null, idle: standing([...clips.keys()]), read: new Map(), once: new Map(),
       action: null, playing: '', held: 0, leaving: 0, follow: null, speed: 0, floor: null, facing: 0, floorY: Math.max(size.y * .03, reach * .015), middle: [0, size.y / 2, 0], beside: [], homeDist: reach * 5,
       // the page gets a small copy; what the model really has is written in it
@@ -372,12 +432,12 @@ export function makeStudio(canvas, { card = false, calm = () => false, onMove = 
     return item;
   }
   /** Makes a model ready without showing it: read, its pictures and programs on the graphics card. */
-  function prepare(key, bytes, { real = false, front } = {}) {
+  function prepare(key, bytes, how = {}) {
     let p = items.get(key);
     if (p) return p.ready;
     p = { item: null, ready: null };
     p.ready = (async () => {
-      const item = await build(bytes, real, front);
+      const item = await build(bytes, how);
       if (closed || items.get(key) !== p) { throwAway(item.stand); return null; }
       try { await gl.compileAsync(item.stand, eye, scene); for (const { own } of item.meshes) for (const m of [own].flat()) for (const t of Object.values(m)) if (t?.isTexture) gl.initTexture(t); } catch { /* then they are made with the first picture */ }
       if (closed || items.get(key) !== p) { throwAway(item.stand); return null; }
@@ -404,7 +464,8 @@ export function makeStudio(canvas, { card = false, calm = () => false, onMove = 
     }
     if (set.bones && cur.facts.bones) {
       bones = new Bones(cur.model); scene.add(bones);
-      for (const { o } of cur.meshes) { if (set.look === 'colour') o.material = Array.isArray(o.material) ? o.material.map((m) => m.clone()) : o.material.clone(); for (const m of [o.material].flat()) Object.assign(m, { transparent: true, opacity: .42, depthWrite: true }); }
+      const copyOf = (m) => Object.assign(m.clone(), { onBeforeCompile: m.onBeforeCompile, customProgramCacheKey: m.customProgramCacheKey });
+      for (const { o } of cur.meshes) { if (set.look === 'colour') o.material = Array.isArray(o.material) ? o.material.map(copyOf) : copyOf(o.material); for (const m of [o.material].flat()) Object.assign(m, { transparent: true, opacity: .42, depthWrite: true }); }
     }
     redraw(true);
   }
@@ -438,11 +499,13 @@ export function makeStudio(canvas, { card = false, calm = () => false, onMove = 
   return {
     prepare,
     ready: (key) => !!items.get(key)?.item,
+    /** Can the colour of this one be changed? */
+    paints: () => !!cur?.dye,
     /** Puts a prepared model on the table. intro: it turns a little, once. turn: it keeps turning slowly (a card). */
     show(key, { intro: hello = false, turn = false, move } = {}) {
       const item = items.get(key)?.item;
       if (!item) return null;
-      leave(); cur = item; paused = false;
+      leave(); cur = item; paused = false; row = null; item.dyed = 0; item.dye?.(0);
       scene.add(item.stand); stage(); light(); place(); dressUp();
       play(move === undefined ? item.idle : move, 0);
       sample(item);
@@ -470,6 +533,15 @@ export function makeStudio(canvas, { card = false, calm = () => false, onMove = 
       if (!cur) return;
       light(); dressUp();
       if (had !== set.person) { place(); if (named) { named = 'home'; go(framed(goal.az, goal.el)); } }
+    },
+    /** Gives the paint the colour number i. */
+    dye(i) { if (!cur?.dye) return; cur.dyed = i; cur.dye(i); redraw(); },
+    /** n colours side by side, 0: one again. Gives { cols, rows } of the pictures. */
+    lineup(n) {
+      if (!cur?.dye) return null;
+      row = n > 1 ? grid(n) : null; eye.aspect = shape(); eye.updateProjectionMatrix();
+      cur.homeDist = framed(...sideOf('home')).dist; named = 'home'; go(framed(...sideOf('home')), true); redraw(true);
+      return row && { cols: row.cols, rows: row.rows };
     },
     view(name) { if (!cur) return; named = name; spin = 0; sample(cur); const [az, el] = sideOf(name); go(framed(az, el)); },
     /** Plays one movement, blending over from the one before. '': it stands. */
