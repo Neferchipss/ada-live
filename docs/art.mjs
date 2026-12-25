@@ -65,20 +65,49 @@ export const hasModel = (a) => typeof a.model?.v === 'string';
 const turn = (a) => (hasModel(a) ? `<button type="button" class="b turn" data-model="${a.id}">${icon('cube')}Turn it in 3D</button>` : '');
 /** Which of the movements is the plain walk: 'Walk Loop' rather than 'Walk Turn Left'. */
 export const walkOf = (moves) => { const l = list(moves).filter((x) => /walk/i.test(x)); return l.find((x) => !/turn|left|right|back|start|stop|lean/i.test(x)) || l[0] || ''; };
-const MOST = 8; // more movements than this: the most useful ones, and a button for the rest
-/** One button for every movement; the one that plays is marked. */
-function movesHtml(moves, on) {
-  const l = moveList(moves);
-  if (!l.length) return '';
-  const now = on.move || standing(moves), show = l.length <= MOST || on.all ? l : l.filter((m, i) => i < MOST - 1 || m.name === now);
-  return `<div class="t-moves" role="group" aria-label="Movements">${show.map((m) => `<button type="button" data-move="${esc(m.name)}" aria-pressed="${m.name === now}">${esc(m.label)}</button>`).join('')}${l.length > MOST ? `<button type="button" class="t-all" data-all aria-expanded="${!!on.all}">${on.all ? 'Show fewer' : `All ${l.length} movements`}</button>` : ''}</div>`;
+/** The entries with a model, in the order next and previous go through them: the chosen kind, or all when this one is not of it. */
+export function modelOrder(l, group, id) {
+  const all = l.filter(hasModel).sort((a, b) => a.id - b.id), mine = all.filter((a) => !group || a.group === group);
+  return (mine.some((a) => a.id === id) ? mine : all).map((a) => a.id);
 }
-/** What the turntable says about a model, and what he can change there. facts: null while it is on its way. on: { light, look, turning, person, bones, move, all, paused, slow } */
-export function tableHtml(facts, on) {
-  if (!facts) return '';
-  const m = (x) => `${(x < .1 ? x.toFixed(2) : x.toFixed(1)).replace(/\.0$/, '')} m`, [x, y, z] = facts.size || [], pick = (key, name, l) => `<div class="seg" role="group" aria-label="${name}">${Object.entries(l).map(([v, t]) => `<button type="button" data-${key}="${v}" aria-pressed="${on[key] === v}">${t}</button>`).join('')}</div>`;
-  const flip = (key, t) => `<button type="button" class="flip" data-flip="${key}" aria-pressed="${!!on[key]}">${t}</button>`;
-  return `${movesHtml(facts.moves, on)}<p class="t-facts">${facts.size ? `${m(Math.max(x, z))} long, ${m(Math.min(x, z))} wide, ${m(y)} high. ` : ''}${num(facts.tris).toLocaleString('en-IN')} triangles${facts.light ? ', fewer in this preview' : ''}.${facts.bones ? ` ${facts.bones} bones.` : ''}</p><div class="t-tools">${pick('light', 'Light', { day: 'Day', evening: 'Evening', night: 'Night' })}${pick('look', 'What it shows', { colour: 'Colours', clay: 'Only the shape', mesh: 'Mesh' })}${facts.bones || facts.moves.length ? `<div class="seg">${facts.moves.length ? flip('paused', 'Pause') + flip('slow', 'Slow motion') : ''}${facts.bones ? flip('bones', 'Skeleton') : ''}</div>` : ''}<div class="seg">${flip('turning', 'Turns by itself')}${facts.size ? flip('person', 'Person next to it') : ''}<button type="button" class="flip" data-home>Start view</button></div></div>`;
+/** One button for every movement, in one row; the one that plays is marked. ready: the model is here, so they can be pressed. */
+export function movesRowHtml(moves, playing, ready = true) {
+  const l = moveList(moves);
+  if (!l.length) return '<p class="muted">It has no movements.</p>';
+  const now = playing || standing(moves);
+  return l.map((m) => `<button type="button" data-move="${esc(m.name)}" aria-pressed="${m.name === now}"${ready ? '' : ' disabled'}>${esc(m.label)}</button>`).join('');
+}
+/** The sheet behind "Look": light, what is shown, and two things to add. facts: what is known about the model. on: { light, look, bones, person } */
+export function lookHtml(facts, on) {
+  const m = (x) => `${(x < .1 ? x.toFixed(2) : x.toFixed(1)).replace(/\.0$/, '')} m`, [x, y, z] = facts?.size || [];
+  // a little sample before each word
+  const one = (key, value, name, pressed) => `<button type="button" data-${key}="${value}" aria-pressed="${pressed}">${key === 'flip' ? icon(value) : `<i class="sample s-${value}" aria-hidden="true"></i>`}${name}</button>`;
+  const row = (title, key, now, l) => `<div role="group" aria-label="${title}"><h3>${title}</h3><div>${Object.entries(l).map(([v, t]) => one(key, v, t, now === v)).join('')}</div></div>`;
+  const flips = [facts?.bones ? one('flip', 'bones', 'Skeleton', !!on.bones) : '', facts?.size ? one('flip', 'person', 'A person beside it', !!on.person) : ''].join('');
+  return row('Light', 'light', on.light, { day: 'Day', evening: 'Evening', night: 'Night' }) + row('Shown as', 'shown', on.look, { colour: 'Colours', clay: 'Only the shape', mesh: 'Mesh' })
+    + (flips ? `<div role="group" aria-label="With"><h3>With</h3><div>${flips}</div></div>` : '')
+    + (facts ? `<p class="v-facts">${facts.size ? `${m(Math.max(x, z))} long, ${m(Math.min(x, z))} wide, ${m(y)} high. ` : ''}${num(facts.tris).toLocaleString('en-IN')} triangles${facts.light ? ', fewer in this preview' : ''}.${facts.bones ? ` ${facts.bones} bones.` : ''}</p>` : '');
+}
+/** Every picture of an entry, concepts and assets: the rounds of pictures and what its pieces have made. */
+export function picturesOf(a) {
+  const asked = a.track.some((k) => k.side === 'concept' && k.yes);
+  const shown = a.rounds.flatMap((r) => r.pics.map((p, k) => ({ key: `${r.n}.${k + 1}`, side: r.kind || (asked ? 'concept' : 'asset'), r, k: k + 1, p })));
+  const tasks = [...new Set([...a.from, ...a.holds, ...a.track.flatMap((k) => k.ts)])], made = tasks.filter((t) => t.picture).map((t) => ({ key: `t${t.id}`, side: a.track.find((k) => k.ts.includes(t))?.side || 'asset', t }));
+  return [...shown, ...made];
+}
+const label = (x) => (x.t ? 'In the making' : `Version ${x.r.n}${x.r.pics.length > 1 ? `, picture ${x.k}` : ''}`);
+/** Beside the model: the way back to 3D first, then the pictures, small. look: the picture that is shown, '' for the model. */
+export function thumbsHtml(a, look, src) {
+  const all = picturesOf(a);
+  const one = (x) => `<button type="button" class="${x.side}" data-look="${esc(x.key)}" aria-pressed="${x.key === look}" aria-label="${x.side === 'concept' ? 'Concept' : 'Asset'} picture, ${label(x)}">${src(x) ? `<img src="${esc(src(x))}" alt="">` : '<span></span>'}</button>`;
+  return all.length ? `<button type="button" class="v-3d" data-look="" aria-pressed="${!look}" aria-label="The model in 3D">${icon('cube')}<span>3D</span></button>${all.map(one).join('')}` : '';
+}
+/** A picture in the place of the model, with what was said about it. */
+export function shownHtml(a, look, src, now) {
+  const x = picturesOf(a).find((p) => p.key === look);
+  if (!x) return '';
+  const big = src(x, true), words = x.t ? x.t.title : [x.r.says, x.p.says].filter(Boolean).join(' '), an = x.r?.answer;
+  return `${big ? `<img src="${esc(big)}" alt="${esc(words)}">` : '<span class="muted">The picture is on its way.</span>'}<p>${x.side === 'concept' ? 'Concept' : 'Asset'}. ${esc(words)}${an ? ` <span class="said">${an.yes ? 'You said yes' : `You: “${esc(an.text)}”`}, ${esc(mins(now - an.at) === 'now' ? 'just now' : `${mins(now - an.at)} ago`)}</span>` : ''}</p>`;
 }
 
 /** Which picture stands for an entry: the newest one, his own choice, or what a worker has just made. */
@@ -242,16 +271,17 @@ export function storyHtml(l, now) {
 }
 /** One entry in the window: its newest picture large, the concept and asset pictures apart, and every step with its pieces. */
 export function entryHtml(s, a, look, src, now) {
-  const [i, words, cls] = stateOf(a), asked = a.track.some((k) => k.side === 'concept' && k.yes);
-  const shown = a.rounds.flatMap((r) => r.pics.map((p, k) => ({ key: `${r.n}.${k + 1}`, side: r.kind || (asked ? 'concept' : 'asset'), r, k: k + 1, p })));
-  const tasks = [...new Set([...a.from, ...a.holds, ...a.track.flatMap((k) => k.ts)])], made = tasks.filter((t) => t.picture).map((t) => ({ key: `t${t.id}`, side: a.track.find((k) => k.ts.includes(t))?.side || 'asset', t }));
-  const all = [...shown, ...made], on = all.find((x) => x.key === look) || null;
-  const label = (x) => (x.t ? 'In the making' : `Version ${x.r.n}${x.r.pics.length > 1 ? `, picture ${x.k}` : ''}`), big = on && src(on, true);
+  const [i, words, cls] = stateOf(a), model = hasModel(a);
+  const tasks = [...new Set([...a.from, ...a.holds, ...a.track.flatMap((k) => k.ts)])];
+  const all = picturesOf(a), on = all.find((x) => x.key === look) || null, big = on && !model && src(on, true);
   const strip = (side, title, none) => { const l = all.filter((x) => x.side === side); return `<div class="strip-of ${side}"><h3>${title}</h3>${l.length ? `<div class="s-pick${a.card?.looks && side === 'concept' ? ' tall' : ''}" role="group" aria-label="${title} pictures">${l.map((x) => `<button type="button" data-look="${esc(x.key)}" aria-pressed="${x === on}"><span class="shot">${src(x) ? `<img src="${esc(src(x))}" alt="">` : ''}</span><span>${esc(label(x))}</span></button>`).join('')}</div>` : `<p class="muted">${none}</p>`}</div>`; };
   const pieces = (l) => (l.length ? `<ul class="in-room">${l.map((t) => pieceRow(t, s)).join('')}</ul>` : ''), rest = tasks.filter((t) => !a.track.some((k) => k.ts.includes(t)));
   const cap = (x) => x[0].toUpperCase() + x.slice(1);
-  return `<h2 id="piece-title">${esc(a.title)}</h2>${isA(a)}<p class="a-state ${cls}">${icon(i)}${esc(words)}</p>${turn(a)}<div class="e-cols"><div class="e-pics">${on ? `<span class="shot large ${on.side}">${big ? `<img src="${esc(big)}" alt="${esc(on.t ? on.t.title : on.r.says)}">` : 'The picture is on its way.'}</span><p>${esc(on.t ? on.t.title : [on.r.says, on.p.says].filter(Boolean).join(' '))}</p>${on.r?.answer ? `<p class="said">${on.r.answer.yes ? 'You said yes' : `You: “${esc(on.r.answer.text)}”`}, ${esc(mins(now - on.r.answer.at) === 'now' ? 'just now' : `${mins(now - on.r.answer.at)} ago`)}</p>` : ''}` : ''}</div>`
-    + `<div class="e-steps"><div class="e-words" data-part="words"></div><h3>Steps</h3><ol class="steps">${a.track.map((k) => `<li class="is-${k.st}"><i aria-hidden="true"></i><p><b>${esc(k.name)}</b><span>${cap(SAID[k.st])}</span></p>${k.wait ? `<p class="wait">${esc(k.wait)}</p>` : ''}${pieces(k.ts)}</li>`).join('')}</ol>${rest.length ? `<h3>Other pieces</h3>${pieces(rest)}` : ''}</div><div class="e-all">${strip('concept', 'Concept', 'No concept picture yet.')}${strip('asset', 'Asset', 'Nothing built to show yet.')}</div></div>`;
+  const steps = `<div class="e-steps"><div class="e-words" data-part="words"></div><h3>Steps</h3><ol class="steps">${a.track.map((k) => `<li class="is-${k.st}"><i aria-hidden="true"></i><p><b>${esc(k.name)}</b><span>${cap(SAID[k.st])}</span></p>${k.wait ? `<p class="wait">${esc(k.wait)}</p>` : ''}${pieces(k.ts)}</li>`).join('')}</ol>${rest.length ? `<h3>Other pieces</h3>${pieces(rest)}` : ''}</div>`;
+  const state = `${isA(a)}<p class="a-state ${cls}">${icon(i)}${esc(words)}</p>`;
+  if (model) return `${state}${steps}`;
+  return `<h2 id="piece-title">${esc(a.title)}</h2>${state}<div class="e-cols"><div class="e-pics">${on ? `<span class="shot large ${on.side}">${big ? `<img src="${esc(big)}" alt="${esc(on.t ? on.t.title : on.r.says)}">` : 'The picture is on its way.'}</span><p>${esc(on.t ? on.t.title : [on.r.says, on.p.says].filter(Boolean).join(' '))}</p>${on.r?.answer ? `<p class="said">${on.r.answer.yes ? 'You said yes' : `You: “${esc(on.r.answer.text)}”`}, ${esc(mins(now - on.r.answer.at) === 'now' ? 'just now' : `${mins(now - on.r.answer.at)} ago`)}</p>` : ''}` : ''}</div>`
+    + `${steps}<div class="e-all">${strip('concept', 'Concept', 'No concept picture yet.')}${strip('asset', 'Asset', 'Nothing built to show yet.')}</div></div>`;
 }
 /** The picture the window opens with. */
 export const firstLook = (a) => { const f = face(a); return !f ? '' : f.task ? `t${f.task}` : `${f.round}.${f.pic}`; };

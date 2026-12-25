@@ -7,10 +7,11 @@ import * as A from '../art.mjs?v=sm-22';
 import { openFeed } from './feed.mjs?v=sm-22';
 import { modelStore } from './models.mjs?v=sm-22';
 import { thumbStore } from './thumbs.mjs?v=sm-22';
+import { viewer } from './viewer.mjs?v=sm-22';
 import { standing, travels } from '../moves.mjs?v=sm-22';
 
 const { esc, icon, mins } = D, $ = (s) => document.querySelector(s);
-let feed = null, models = null, thumbs = null, data = null, now = 0, newsShown = 8, peek = null, replying = '', busy = '', picBusy = false, dressed = '', area = '', allNotes = false, drawnAt = 0, kind = '', phase = '', screen = 0, editing = 0;
+let feed = null, models = null, thumbs = null, view3d = null, data = null, now = 0, newsShown = 8, peek = null, replying = '', busy = '', picBusy = false, dressed = '', area = '', allNotes = false, drawnAt = 0, kind = '', phase = '', screen = 0, editing = 0;
 const gone = new Map(), drafts = new Map(), said = new Map(), pics = new Map(), picks = new Map(), answered = new Map(), changed = new Map(); // pics: picture -> { at, src, asked }, answered: art and version -> yes or no, changed: art -> its card as he sent it
 const inView = new Set(); // tasks whose picture in the long row can be seen right now
 
@@ -197,7 +198,7 @@ function renderArt(s, root, l) {
     if (A.hasModel(a) && A.fromModel(a)) { models3d.push(a); src = thumbs.src(`${s.id}:m${a.id}`) || src; }
     setPicture(el, src);
   }
-  if (alive && !alive.canvas.isConnected) stopAlive();
+  if (alive && !alive.place.isConnected) stopAlive();
   if (l.some(A.hasModel)) {
     models?.fill(s, l.filter(A.hasModel)); // the missing models come in quietly, so that they open at once
     if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-22').catch(() => { warm = false; }), 1500); }
@@ -211,36 +212,54 @@ function setPicture(el, src) {
   if (!img) { img = document.createElement('img'); img.alt = ''; img.decoding = 'async'; el.prepend(img); }
   img.src = src;
 }
-let warm = false, table = null, turned = null; // table: what turntable.mjs gives back, turned: { id, on, facts }
+let warm = false;
 /* a picture taken from a model, once for each version of it */
-let snapping = false, noThreeD = false;
+let snapping = false, noThreeD = false, snapSoon = 0;
 const taken = new Set();
 async function takePictures(s, list) {
-  if (snapping || noThreeD || alive || $('#table').open) return;
+  clearTimeout(snapSoon);
+  // a model may still be on its way, or something else is on the screen: it is looked at again in a moment
+  const later = () => { clearTimeout(snapSoon); if (!noThreeD && list.some((a) => !taken.has(`${s.id}:m${a.id}:${a.model.v}`))) snapSoon = setTimeout(() => { if (data && !document.hidden) takePictures(s, list); else later(); }, 2500); };
+  if (snapping || noThreeD || alive || $('#piece').open) return later();
   snapping = true;
   try {
     for (const a of list) {
       const key = `${s.id}:m${a.id}`;
       if (taken.has(`${key}:${a.model.v}`) || thumbs.has(key, a.model.v) || await thumbs.recall(key, a.model.v)) { if (!taken.has(`${key}:${a.model.v}`)) { taken.add(`${key}:${a.model.v}`); redraw(); } continue; }
       const bytes = await models.peek(s, a);
-      if (!bytes || alive || $('#table').open) continue; // it is taken once the model is here
-      const room = document.createElement('div'), c = document.createElement('canvas');
-      room.className = 'g-studio'; room.append(c); document.body.append(room);
+      if (!bytes || alive || $('#piece').open) continue; // it is taken once the model is here
+      const room = document.createElement('div');
+      room.className = 'g-studio'; document.body.append(room);
       try {
-        const { putOnTable } = await import('./turntable.mjs?v=sm-22'), t = await putOnTable(c, bytes, { real: a.model.game, still: true, card: true });
-        const blob = await t.still(); t.close();
+        const t = await cardStudio(room), key3 = `${s.id}:${a.id}:${a.model.v}`;
+        await t.studio.prepare(key3, bytes, { real: a.model.game });
+        if (alive || $('#piece').open) continue;
+        room.append(t.canvas); t.studio.keep([key3]); t.studio.show(key3);
+        const blob = await t.studio.still();
         if (blob && data) { taken.add(`${key}:${a.model.v}`); await thumbs.keep(key, a.model.v, blob); }
-      } catch (e) { if (/webgl/i.test(e.message)) noThreeD = true; taken.add(`${key}:${a.model.v}`); } finally { room.remove(); }
+      } catch (e) { if (/webgl/i.test(e.message)) noThreeD = true; taken.add(`${key}:${a.model.v}`); } finally { if (!alive) card3d?.canvas.remove(); room.remove(); }
     }
   } finally { snapping = false; }
+  later();
 }
-/* the card that is alive: its model, turning or walking. Only one at a time. */
-let alive = null, soon = 0, middle = 0;
+/* the card that is alive: its model, turning or walking. Only one at a time, all on one canvas. */
+let alive = null, soon = 0, middle = 0, card3d = null;
 const mouse = () => matchMedia('(hover:hover) and (pointer:fine)').matches, calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
+async function cardStudio(room) {
+  if (card3d) return card3d;
+  const { makeStudio } = await import('./turntable.mjs?v=sm-22');
+  if (card3d) return card3d;
+  const canvas = document.createElement('canvas');
+  canvas.setAttribute('aria-hidden', 'true'); room.append(canvas);
+  const studio = makeStudio(canvas, { card: true, calm, onLost: () => { stopAlive(); dropCards(); } });
+  canvas.studio = studio;
+  return (card3d = { canvas, studio });
+}
+function dropCards() { try { card3d?.studio.dispose(); } catch { /* gone already */ } card3d?.canvas.remove(); card3d = null; }
 function stopAlive() {
   clearTimeout(soon);
   if (!alive) return;
-  alive.table?.close(); alive.canvas.remove(); alive.place.classList.remove('alive'); alive = null;
+  alive.place.classList.remove('alive'); card3d?.canvas.remove(); card3d?.studio.keep([]); alive = null;
 }
 function aliveSoon(id, wait) {
   if (alive?.id === id) return;
@@ -250,18 +269,17 @@ function aliveSoon(id, wait) {
 }
 async function startAlive(id) {
   const s = project(), a = s && A.items(s, answered, changed).find((x) => x.id === id), place = $('#own').querySelector(`[data-see="${id}"]`);
-  if (!a || !A.hasModel(a) || !place || $('#piece').open || $('#table').open || document.hidden) return;
-  const c = document.createElement('canvas'), me = alive = { id, canvas: c, place, table: null };
-  c.setAttribute('aria-hidden', 'true'); place.append(c);
+  if (!a || !A.hasModel(a) || !place || $('#piece').open || document.hidden) return;
+  const me = alive = { id, place };
   try {
-    const code = import('./turntable.mjs?v=sm-22'); code.catch(() => {});
-    const bytes = await models.get(s, a), { putOnTable } = await code;
+    const bytes = await models.get(s, a);
     if (alive !== me) return;
-    const walk = A.walkOf(a.model.moves), t = await putOnTable(c, bytes, { real: a.model.game, card: true, still: !!walk && travels(walk) });
-    if (alive !== me) { t.close(); return; }
-    me.table = t;
-    const own = A.walkOf(t.facts.moves);
-    t.move(own && travels(own) ? own : standing(t.facts.moves), 0);
+    const t = await cardStudio(place), key = `${s.id}:${a.id}:${a.model.v}`;
+    await t.studio.prepare(key, bytes, { real: a.model.game });
+    if (alive !== me) return;
+    place.append(t.canvas); t.studio.keep([key]);
+    const names = a.model.moves || [], walk = A.walkOf(names), walks = !!walk && travels(walk);
+    t.studio.show(key, { turn: !walks, move: walks ? walk : standing(names) });
     requestAnimationFrame(() => requestAnimationFrame(() => { if (alive === me) place.classList.add('alive'); }));
   } catch (e) { if (/webgl/i.test(e.message)) noThreeD = true; if (alive === me) stopAlive(); }
 }
@@ -278,55 +296,8 @@ function lookForMiddle() {
 }
 let drawing = 0;
 const redraw = () => { drawing ||= requestAnimationFrame(() => { drawing = 0; render(); }); };
-/** The picture of an entry, if the page already has it. Nothing is asked for here. */
-const hadPicture = (s, a) => { const f = A.face(a), k = f && (f.task ? `${s.id}:${f.task}` : `${s.id}:a${f.art}.${f.round}.${f.pic}`); return (k && (pics.get(`${k}:big`)?.src || pics.get(k)?.src)) || (f && thumbs.src(itemOf(s, f)?.key)) || ''; };
-/** How far the model is: 0 to 1. */
-function progress(x) { const bar = $('#t-bar'); bar.hidden = false; bar.style.setProperty('--done', x.toFixed(3)); bar.setAttribute('aria-valuenow', String(Math.round(x * 100))); }
-async function openModel(id) {
-  stopAlive();
-  const s = project(), a = A.items(s, answered, changed).find((x) => x.id === id), box = $('#table');
-  if (!a || !A.hasModel(a)) return;
-  closeModel();
-  const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
-  const me = turned = { id, facts: null, on: { light: 'day', look: 'colour', turning: !calm, person: false, bones: false, move: '', all: false, paused: false, slow: false } }, say = (t) => text($('#t-say'), t), src = hadPicture(s, a);
-  text($('#table-title'), a.title); put($('#t-tools'), ''); say('Getting the model.');
-  put($('#t-shot'), src ? `<img src="${src}" alt="">` : ''); $('#t-wait').hidden = false; $('#t-again').hidden = true; progress(0);
-  if ($('#piece').open) $('#piece').close();
-  if (!box.open) box.showModal();
-  try {
-    const code = import('./turntable.mjs?v=sm-22'); code.catch(() => {});
-    const bytes = await models.get(s, a, (x) => { if (turned === me) progress(x); }), { putOnTable } = await code;
-    if (turned !== me) return;
-    const c = document.createElement('canvas'); c.setAttribute('aria-label', `${a.title}, a 3D model to turn`); c.tabIndex = 0; $('#t-room').prepend(c);
-    const t = await putOnTable(c, bytes, { real: a.model.game, still: !me.on.turning, onMove: (name) => { if (turned === me) { me.on.move = name; drawTools(); } } });
-    if (turned !== me) { t.close(); c.remove(); return; }
-    table = t; me.facts = t.facts;
-    // it opens walking when it can, otherwise standing
-    const walk = !calm && A.walkOf(t.facts.moves);
-    me.on.move = t.move(walk && travels(walk) ? walk : standing(t.facts.moves), 0);
-    $('#t-wait').hidden = true; say(''); drawTools();
-  } catch (e) {
-    if (turned !== me) return;
-    $('#t-room canvas')?.remove(); $('#t-bar').hidden = true;
-    const none = /webgl/i.test(e.message);
-    say(none ? 'This device can’t show 3D.' : /^(The|This|A|Locked)\b.*\.$/.test(e.message) ? e.message : 'The model could not be opened.'); $('#t-again').hidden = none;
-  }
-}
-const drawTools = () => put($('#t-tools'), A.tableHtml(turned?.facts, turned?.on));
-function closeModel() { turned = null; table?.close(); table = null; $('#t-room canvas')?.remove(); put($('#t-tools'), ''); $('#t-wait').hidden = true; }
-function tapTable(e) {
-  if (e.target.closest('[data-shut]')) { $('#table').close(); return; }
-  if (e.target.closest('[data-again]')) { if (turned) openModel(turned.id); return; }
-  const b = e.target.closest('button'), on = turned?.on;
-  if (!b || !table) return;
-  if (b.dataset.light) table.light(on.light = b.dataset.light);
-  else if (b.dataset.look) table.look(on.look = b.dataset.look);
-  else if (b.dataset.flip) { const k = b.dataset.flip; on[k] = !on[k]; table[k](on[k]); }
-  else if ('move' in b.dataset) { on.move = table.move(b.dataset.move); if (on.paused) table.paused(on.paused = false); }
-  else if ('all' in b.dataset) on.all = !on.all;
-  else if ('home' in b.dataset) table.home();
-  drawTools();
-}
+/** The picture of an entry, if the page already has it: what stands where the model will be. */
+const hadPicture = (s, a) => { const f = A.face(a); return (A.fromModel(a) && thumbs.src(`${s.id}:m${a.id}`)) || (f && thumbs.src(itemOf(s, f)?.key)) || thumbs.src(`${s.id}:m${a.id}`) || ''; };
 /** Draws yes and no, and keeps what he has typed. */
 function answerBox(el, html) { if (put(el, html)) for (const t of el.querySelectorAll('textarea')) t.value = drafts.get(t.dataset.draft) || ''; }
 /** Sends his changes to a card, and whether its pictures may be made. */
@@ -367,12 +338,17 @@ function tip(e) {
 /* the window with one room, or one piece of the game */
 function drawPiece(s) {
   if (!s || !peek) return;
-  if (peek.art) { const a = A.items(s, answered, changed).find((x) => x.id === peek.art), key = `a${peek.art}`; if (!a) return; const body = $('#piece-body'), top = body.scrollTop; put(body, `${A.entryHtml(s, a, peek.look ??= A.firstLook(a), (x, big) => artPicture(s, x.t ? { task: x.t.id } : { art: a.id, round: x.r.n, pic: x.k }, big), now)}<div data-part="entry"></div>`); answerBox($('#piece-body').querySelector('[data-part="entry"]'), a.state === 'yes' ? A.answerHtml(a, 1, replying === key, said.get(key), feed.isLive()) : ''); const words = body.querySelector('[data-part="words"]'); if (put(words, A.cardHtml(a, editing === a.id, said.get(`c${a.id}`), feed.isLive()))) for (const t of words.querySelectorAll('textarea')) if (drafts.has(t.dataset.draft)) t.value = drafts.get(t.dataset.draft); body.scrollTop = top; return; }
+  if (peek.art) { const a = A.items(s, answered, changed).find((x) => x.id === peek.art), key = `a${peek.art}`; if (!a) return; const body = $('#piece-body'), top = body.scrollTop, src = (x, big) => artPicture(s, x.t ? { task: x.t.id } : { art: a.id, round: x.r.n, pic: x.k }, big), model = A.hasModel(a);
+    // an entry with a model shows it at once, with its pictures beside it
+    $('#piece').setAttribute('aria-labelledby', model ? 'v-title' : 'piece-title');
+    if (model) view3d.draw(s, a, peek.look ??= '', src, now); else view3d.close();
+    put(body, `${A.entryHtml(s, a, peek.look ??= A.firstLook(a), src, now)}<div data-part="entry"></div>`); answerBox($('#piece-body').querySelector('[data-part="entry"]'), a.state === 'yes' ? A.answerHtml(a, 1, replying === key, said.get(key), feed.isLive()) : ''); const words = body.querySelector('[data-part="words"]'); if (put(words, A.cardHtml(a, editing === a.id, said.get(`c${a.id}`), feed.isLive()))) for (const t of words.querySelectorAll('textarea')) if (drafts.has(t.dataset.draft)) t.value = drafts.get(t.dataset.draft); body.scrollTop = top; return; }
+  view3d.close(); $('#piece').setAttribute('aria-labelledby', 'piece-title');
   if (peek.area) { const a = P.areas(s).find((x) => x.id === peek.area); if (a) put($('#piece-body'), `<h2 id="piece-title">${esc(a.name)}</h2><p>${esc(a.about || '')}</p><ul class="in-room">${a.tasks.map((t) => P.pieceRow(t, s)).join('') || '<li>Nothing planned here yet.</li>'}</ul>`); return; }
   const t = s.tasks.find((x) => x.id === peek.task), w = s.workersNow.find((x) => x.id === peek.task), src = picture(s, t);
   if (t) put($('#piece-body'), `<h2 id="piece-title">${esc(t.title)}</h2><p>${esc([P.stateWord(t, s), w ? P.saying({ ...w, words: s.page?.words }) : '', t.finished ? ago(t.finished) : '', t.sent ? `sent back ${t.sent === 1 ? 'once' : `${t.sent} times`}` : ''].filter(Boolean).join(', '))}</p>${src ? `<img src="${src}" alt="The newest picture of it">` : ''}${P.newsText(t) ? `<p>${esc(P.newsText(t))}</p>` : ''}${t.waits?.length ? `<p>Waits for:</p><ul class="in-room">${t.waits.map((id) => s.tasks.find((x) => x.id === id)).filter(Boolean).map((x) => P.pieceRow(x, s)).join('')}</ul>` : ''}${t.why ? `<p>${esc(t.why)}</p>` : ''}`);
 }
-function show(what) { stopAlive(); peek = what; $('#piece').classList.toggle('art', !!what.art); $('#piece-body').drawn = null; drawPiece(project()); if (!$('#piece').open) $('#piece').showModal(); flushWants(); }
+function show(what) { stopAlive(); peek = what; $('#piece').classList.toggle('art', !!what.art); $('#piece-body').drawn = null; $('#piece .p-scroll').scrollTop = 0; if (!$('#piece').open) $('#piece').showModal(); drawPiece(project()); flushWants(); }
 
 async function act(key, cmd, done) {
   if (busy) return;
@@ -390,7 +366,7 @@ function tap(e) {
   else if ((b = hit('card-save'))) sendCard(s, Number(b.dataset.cardSave), false);
   else if ((b = hit('card-cancel'))) closeCard(Number(b.dataset.cardCancel));
   else if ((b = hit('card-edit'))) { editing = Number(b.dataset.cardEdit); said.delete(`c${editing}`); render(); document.querySelector(`textarea[data-draft="c${editing}:0"]`)?.focus(); }
-  else if ((b = hit('model'))) openModel(Number(b.dataset.model));
+  else if ((b = hit('model'))) show({ art: Number(b.dataset.model) });
   else if ((b = hit('look'))) { peek.look = b.dataset.look; render(); }
   else if ((b = hit('pick'))) { const on = A.items(s, answered, changed).find((x) => x.id === Number($('#own [data-part="big"]').dataset.art)); if (on) picks.set(`${on.id}:${on.q.n}`, Number(b.dataset.pick)); render(); }
   else if ((b = hit('screen'))) { const up = 'up' in b.dataset; screen = Number(b.dataset.screen); if ($('#piece').open) $('#piece').close(); render(); if (up) document.querySelector('.screen')?.scrollIntoView({ block: 'start' }); }
@@ -423,8 +399,7 @@ function lock(msg = '') {
   for (const m of [gone, drafts, said, pics, picks, answered, changed]) m.clear();
   models?.clear(); // also what is kept on the device
   if ($('#piece').open) $('#piece').close();
-  if ($('#table').open) $('#table').close();
-  closeModel(); text($('#table-title'), ''); text($('#t-say'), '');
+  view3d?.dispose(); dropCards(); clearTimeout(snapSoon); taken.clear();
   $('#own').key = ''; text($('#tip'), '');
   for (const id of ['#own', '#piece-body', '#live', '#pages']) { const el = $(id); el.drawn = null; el.innerHTML = ''; }
   dress(null); text($('title'), 'Project');
@@ -440,13 +415,14 @@ async function boot() {
   });
   $('#lock').addEventListener('click', () => lock());
   $('#own').addEventListener('click', tap); $('#own').addEventListener('input', (e) => { if (e.target.dataset?.draft) drafts.set(e.target.dataset.draft, e.target.value); });
-  $('#piece').addEventListener('click', (e) => { if (e.target === $('#piece') || e.target.closest('[data-close]')) $('#piece').close(); else if (e.target.closest('[data-piece],[data-model],[data-look],[data-change],[data-cancel],[data-art-no],[data-card-go],[data-card-make],[data-card-way],[data-card-save],[data-card-cancel],[data-card-edit],[data-screen]')) tap(e); }); $('#piece').addEventListener('input', (e) => { if (e.target.dataset?.draft) drafts.set(e.target.dataset.draft, e.target.value); });
+  $('#piece').addEventListener('click', (e) => { if (e.target === $('#piece') || e.target.closest('[data-close]')) $('#piece').close(); else if (peek?.art && view3d.tap(e)) return; else if (e.target.closest('[data-piece],[data-model],[data-look],[data-change],[data-cancel],[data-art-no],[data-card-go],[data-card-make],[data-card-way],[data-card-save],[data-card-cancel],[data-card-edit],[data-screen]')) tap(e); }); $('#piece').addEventListener('keydown', (e) => { if (peek?.art && view3d.key(e)) e.preventDefault(); });
+  $('#piece').addEventListener('close', () => { view3d?.close(); peek = null; });
+  $('#piece').addEventListener('input', (e) => { if (e.target.dataset?.draft) drafts.set(e.target.dataset.draft, e.target.value); });
   // a card with a model comes alive under the mouse, or in the middle of the screen
   $('#own').addEventListener('pointerover', (e) => { const card = e.pointerType === 'mouse' && e.target.closest?.('[data-alive]'); if (card) aliveSoon(Number(card.dataset.art), 150); });
   $('#own').addEventListener('pointerout', (e) => { const card = e.pointerType === 'mouse' && e.target.closest?.('[data-alive]'); if (card && !card.contains(e.relatedTarget)) stopAlive(); });
   window.addEventListener('scroll', lookForMiddle, { passive: true }); $('#piece').addEventListener('close', lookForMiddle);
   document.addEventListener('visibilitychange', () => { if (document.hidden) stopAlive(); else lookForMiddle(); });
-  $('#table').addEventListener('click', tapTable); $('#table').addEventListener('close', closeModel);
   let hide = null;
   // A hidden page lets go of the laptop after a minute, so that it stops sending.
   document.addEventListener('visibilitychange', () => { clearTimeout(hide); if (document.hidden) hide = setTimeout(() => feed?.sleep(true), 60e3); else if (feed?.isOpen()) feed.sleep(false); });
@@ -458,6 +434,7 @@ async function boot() {
     feed = openFeed({ config, onLocked: lock, onState: render, onData: (d) => { data = d; $('#login').hidden = true; $('#app').hidden = false; render(); } });
     thumbs = thumbStore({ feed, onChange: redraw });
     models = modelStore({ feed, busy: () => thumbs.busy() });
+    view3d = viewer({ dialog: $('#piece'), models, put, data: () => { const s = project(); return { s, l: A.items(s, answered, changed), kind }; }, still: hadPicture, go: (id) => show({ art: id }) });
   })();
   await ready;
   if (!globalThis.crypto?.subtle) { $('#login-error').textContent = 'This page needs a secure address (https) to open the feed.'; return; }

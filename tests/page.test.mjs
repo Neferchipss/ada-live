@@ -276,12 +276,22 @@ test("the project's own page opens the feed with the password, refuses a wrong o
   const b = make(); assert.equal(await b.restore(), true); assert.equal(got.length, 2);
   a.lock(); b.lock(); assert.equal(store.size, 0); assert.equal(await make().restore(), false);
 });
-test('the turntable: only entries with a model lead to it, their cards come alive, it says what it shows, and text never becomes markup', async () => {
-  const A = await import('../docs/art.mjs'), e = (id, x = {}) => ({ id, title: BAD, group: '', state: 'made', holds: [], from: [], rounds: [], card: { n: 1, at: 1, role: '', details: [], looks: 0, credits: 0, choices: [] }, ...x });
-  const [s] = M.swarms({ swarms: [swarm({ tasks: [], art: [e(1, { model: { v: 'abc', bytes: 5, game: true } }), e(2), e(3, { model: { v: 7 } })] })] }), l = A.items(s), page = A.galleryHtml(l);
-  assert.deepEqual(l.map(A.hasModel), [true, false, false]); assert.equal((page.match(/data-alive/g) || []).length, 1); assert.match(page, /data-art="1" data-alive/); assert.match(A.entryHtml(s, l[0], '', () => '', now), /data-model="1"/); assert.doesNotMatch(A.entryHtml(s, l[1], '', () => '', now), /data-model/); assert.ok(A.fromModel(l[0])); assert.ok(!page.includes(BAD));
-  const on = { light: 'day', look: 'mesh', turning: true, person: false, move: BAD }, real = A.tableHtml({ tris: 60033, size: [1.79, 1.6, 4.2], moves: [BAD, 'Walk Turn Left', 'Walk Loop'], bones: 55 }, { ...on, move: 'Walk Loop' }), copy = A.tableHtml({ tris: 5, size: null, moves: [] }, on);
-  assert.match(real, /4\.2 m long, 1\.8 m wide, 1\.6 m high\. 60,033 triangles/); assert.match(real, /data-look="mesh" aria-pressed="true"/); assert.match(real, /data-flip="person"/); assert.match(real, /55 bones/); assert.match(real, /data-flip="bones" aria-pressed="false"/); assert.match(real, /data-move="Walk Loop" aria-pressed="true"/); assert.doesNotMatch(real, /<select/); assert.equal(A.walkOf(['Run', 'Walk Turn Left', 'Walk Loop']), 'Walk Loop'); assert.equal(A.walkOf(['Idle']), ''); assert.ok(!real.includes(BAD)); assert.doesNotMatch(copy, /person|data-move| long|Skeleton|Walk|Pause/); assert.equal(A.tableHtml(null, on), '');
-  const js = read('game/game.js'), html = read('game/index.html'); for (const id of ['table', 't-room', 't-say', 't-tools', 'table-title']) { assert.ok(html.includes(`id="${id}"`), id); assert.ok(js.includes(`#${id}`), id); }
-  for (const f of ['three.module.min.js', 'GLTFLoader.js', 'OrbitControls.js', 'RoomEnvironment.js']) { assert.ok(read('game/turntable.mjs').includes(`../vendor/three/${f}`)); assert.doesNotMatch(read(`vendor/three/${f}`), /from ['"]three['"]/); }
+test('the viewer: only entries with a model lead to it, it goes round its group, it says what it shows, and text never becomes markup', async () => {
+  const A = await import('../docs/art.mjs'), e = (id, x = {}) => ({ id, title: BAD, group: 'Animals', state: 'made', holds: [], from: [], rounds: [], card: { n: 1, at: 1, role: '', details: [], looks: 0, credits: 0, choices: [] }, ...x });
+  const [s] = M.swarms({ swarms: [swarm({ tasks: [], art: [e(1, { model: { v: 'abc', bytes: 5, game: true } }), e(2), e(3, { model: { v: 7 } }), e(4, { model: { v: 'd' } }), e(5, { group: 'Props', model: { v: 'e' } })] })] }), l = A.items(s), page = A.galleryHtml(l);
+  assert.deepEqual(l.map(A.hasModel), [true, false, false, true, true]); assert.equal((page.match(/data-alive/g) || []).length, 3); assert.match(page, /data-art="1" data-alive/); assert.ok(A.fromModel(l[0])); assert.ok(!page.includes(BAD));
+  assert.deepEqual(A.modelOrder(l, '', 1).sort(), [1, 4, 5]); assert.deepEqual(A.modelOrder(l, 'Animals', 1), [1, 4]); assert.deepEqual(A.modelOrder(l, 'Animals', 5).sort(), [1, 4, 5], 'outside the chosen group it goes round all of them');
+  // the window of an entry with a model has no heading and no button of its own: the model is already there
+  assert.doesNotMatch(A.entryHtml(s, l[0], '', () => '', now), /<h2|data-model|data-look/); assert.match(A.entryHtml(s, l[1], '', () => '', now), /<h2 id="piece-title">/);
+  assert.equal(A.thumbsHtml(l[0], '', () => ''), '', 'a model alone needs no thumbs');
+  const drawn = { ...l[0], rounds: [{ n: 1, at: 1, says: BAD, ask: false, answer: null, pics: [{ says: BAD }] }] }, thumbs = A.thumbsHtml(drawn, '', () => '');
+  assert.match(thumbs, /^<button type="button" class="v-3d" data-look="" aria-pressed="true"[\s\S]*data-look="1\.1" aria-pressed="false"/); assert.ok(!thumbs.includes(BAD));
+  const on = { light: 'night', look: 'mesh', bones: false, person: true }, real = A.lookHtml({ tris: 60033, size: [1.79, 1.6, 4.2], moves: [], bones: 55 }, on), copy = A.lookHtml({ tris: 5, size: null, moves: [], bones: 0 }, on);
+  assert.match(real, /4\.2 m long, 1\.8 m wide, 1\.6 m high\. 60,033 triangles/); assert.match(real, /data-light="night" aria-pressed="true"/); assert.match(real, /data-shown="mesh" aria-pressed="true"/); assert.match(real, /data-flip="person" aria-pressed="true"/); assert.match(real, /data-flip="bones" aria-pressed="false"/); assert.match(real, /55 bones/);
+  assert.doesNotMatch(copy, /person| long|Skeleton/); assert.match(A.lookHtml(null, on), /data-light="day"/);
+  const js = read('game/game.js') + read('game/viewer.mjs'), html = read('game/index.html');
+  for (const m of js.matchAll(/\$\('(v-[\w-]+)'\)/g)) assert.ok(html.includes(`id="${m[1]}"`), m[1]);
+  for (const m of read('game/viewer.mjs').matchAll(/icon\((?:\w+ \? )?'(\w+)'(?: : '(\w+)')?\)/g)) for (const name of m.slice(1).filter(Boolean)) assert.ok(html.includes(`id="i-${name}"`), name);
+  assert.doesNotMatch(html, /id="table"/);
+  for (const f of ['three.module.min.js', 'GLTFLoader.js', 'RoomEnvironment.js']) { assert.ok(read('game/turntable.mjs').includes(`../vendor/three/${f}`)); assert.doesNotMatch(read(`vendor/three/${f}`), /from ['"]three['"]/); }
 });

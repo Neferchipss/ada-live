@@ -141,3 +141,12 @@ test('the collector hands out small parts, which a page from before puts togethe
   for (const cmd of [{ model: true, swarm: 's1', art: 8, part: 0 }, { model: true, swarm: '../s1', art: 7, part: 0 }, { swarm: 's1', art: 7 }]) assert.equal(knownPart(cmd, root), null);
   fs.rmSync(root, { recursive: true, force: true });
 });
+test('a look at what is already here asks the laptop for nothing, and the quiet work waits while pictures are fetched', async () => {
+  const feed = laptop(), { shelf, models } = storeFor(feed);
+  assert.equal(await models.peek(swarm, entry(1)), null); assert.equal(feed.asks.length, 0);
+  await models.get(swarm, entry(1)); const n = feed.asks.length;
+  same(await storeFor(feed, shelf).models.peek(swarm, entry(1))); assert.equal(await models.peek(swarm, entry(1, { v: 'v2' })), null); assert.equal(feed.asks.length, n);
+  let pictures = true;
+  const slow = laptop(), two = storeFor(slow, memoryShelf(), { busy: () => pictures }).models, done = two.fill(swarm, [entry(2)]);
+  await wait(30); assert.equal(slow.asks.length, 0); pictures = false; await done; assert.ok(slow.asks.length);
+});

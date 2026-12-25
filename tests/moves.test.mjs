@@ -37,11 +37,10 @@ test('how fast the ground passes: from the feet that stand, and not at all when 
   const root = times.map((t) => [0, -.2 + .05 * Math.sin(t * 12), 0]);
   assert.ok(footSpeed(times, [root, foot(0), foot(.5)], 1) > 1, 'a root on the floor does not hide the feet');
 });
-test('the buttons of the movements: one each, the playing one marked, a few first when there are many', () => {
-  const on = { light: 'day', look: 'colour', turning: false, move: '' }, facts = (moves) => ({ tris: 5, size: null, moves, bones: 3 });
-  const eight = A.tableHtml(facts(EIGHT), on);
-  assert.equal((eight.match(/data-move=/g) || []).length, 8); assert.match(eight, /data-move="idle" aria-pressed="true">Stand still/); assert.doesNotMatch(eight, /data-all/); assert.match(eight, /data-flip="paused"[\s\S]*data-flip="slow"[\s\S]*data-flip="bones"/);
-  const some = A.tableHtml(facts(MANY), { ...on, move: 'Turn' });
-  assert.equal((some.match(/data-move=/g) || []).length, 8); assert.match(some, /data-move="Turn" aria-pressed="true"/, 'the playing one stays in view'); assert.match(some, /All 21 movements/);
-  assert.equal((A.tableHtml(facts(MANY), { ...on, all: true }).match(/data-move=/g) || []).length, 21);
+test('the row of movements: one button each, the playing one marked, all there before the model is', () => {
+  const row = A.movesRowHtml(EIGHT, 'walk');
+  assert.equal((row.match(/data-move=/g) || []).length, 8); assert.match(row, /data-move="walk" aria-pressed="true"/); assert.match(row, /data-move="idle" aria-pressed="false">Stand still/); assert.doesNotMatch(row, /disabled/);
+  assert.equal((A.movesRowHtml(MANY, 'Turn').match(/data-move=/g) || []).length, 21, 'none is hidden behind another button');
+  assert.equal((A.movesRowHtml(EIGHT, 'idle', false).match(/disabled/g) || []).length, 8);
+  assert.match(A.movesRowHtml([], ''), /no movements/); assert.equal(A.walkOf(['Run', 'Walk Turn Left', 'Walk Loop']), 'Walk Loop'); assert.equal(A.walkOf(['Idle']), '');
 });

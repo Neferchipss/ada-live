@@ -1,10 +1,11 @@
-// A turntable for one 3D model: drag to turn it, pinch or scroll to come closer. Only loaded when a model is opened.
+// A studio for 3D models: one canvas that lives on, with the models prepared in it beforehand, so that going to the next one
+// takes no time. It is used large in an entry's window, and small on a card. It draws only when something changes.
+// Only loaded when a model is to be shown.
 import * as T from '../vendor/three/three.module.min.js';
 import { GLTFLoader } from '../vendor/three/GLTFLoader.js';
-import { OrbitControls } from '../vendor/three/OrbitControls.js';
 import { RoomEnvironment } from '../vendor/three/RoomEnvironment.js';
 import { standing, travels, playsOnce, footSpeed } from '../moves.mjs?v=sm-22';
-import { fit as frame, eyeAt } from './camera.mjs?v=sm-22';
+import { fit, eyeAt, level, zoomAt, pan, nearest, HIGHEST } from './camera.mjs?v=sm-22';
 
 // how it can be lit: the light of the room, one strong light (from where, its colour and strength) and the ground under it
 const LIGHTS = {
@@ -14,6 +15,8 @@ const LIGHTS = {
 };
 const CLAY = 0x948e86, WIRE = 0xffb648, TALL = 1.7;
 const BLEND = .2, HOLD = 1.2; // seconds: one movement into the next, and how long the last picture of a single one stays
+const TURN = .7, TURN_FOR = 3.5; // the one slow turn when it opens: how far, and how long
+const HOME = { az: -.66, el: .2 };
 
 /** Somebody of ordinary height, to see how large the thing is. Made of plain round shapes. */
 function person() {
@@ -50,188 +53,441 @@ function closes(clip, size) {
   });
 }
 /** The floor that passes under a model that walks: marks across it that slide towards its back, and a few lines along it. */
-function floorOf(radius, step) {
-  const rows = Math.ceil(radius * 2 / step) + 1, geo = new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(new Float32Array((rows + 5) * 6), 3));
+function floorOf(rx, rz, step) {
+  const rows = Math.ceil(rz * 2 / step) + 1, geo = new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(new Float32Array((rows + 5) * 6), 3));
   const lines = new T.LineSegments(geo, new T.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: .34 }));
   let gone = 0;
   lines.frustumCulled = false; lines.visible = false; lines.renderOrder = 1;
   lines.roll = (by) => {
     gone = (gone + by) % step;
-    const at = geo.attributes.position, put = (i, x0, z0, x1, z1) => { at.setXYZ(i * 2, x0, .002 * radius, z0); at.setXYZ(i * 2 + 1, x1, .002 * radius, z1); };
-    for (let i = 0; i < rows; i++) { const z = -radius + i * step + gone, half = Math.sqrt(Math.max(0, radius * radius - z * z)); put(i, -half, z, half, z); }
-    for (let k = -2; k <= 2; k++) { const x = k * radius * .36, half = Math.sqrt(radius * radius - x * x); put(rows + k + 2, x, -half, x, half); }
+    const at = geo.attributes.position, put = (i, x0, z0, x1, z1) => { at.setXYZ(i * 2, x0, .002 * rz, z0); at.setXYZ(i * 2 + 1, x1, .002 * rz, z1); };
+    for (let i = 0; i < rows; i++) { const z = Math.min(rz, -rz + i * step + gone), half = rx * Math.sqrt(Math.max(0, 1 - (z / rz) ** 2)); put(i, -half, z, half, z); }
+    for (let k = -2; k <= 2; k++) { const u = k * .36, half = rz * Math.sqrt(1 - u * u); put(rows + k + 2, u * rx, -half, u * rx, half); }
     at.needsUpdate = true;
   };
   lines.roll(0);
   return lines;
 }
+function throwAway(root) {
+  root.traverse((o) => {
+    o.geometry?.dispose(); o.skeleton?.dispose();
+    for (const m of [o.material].flat().filter(Boolean)) { for (const v of Object.values(m)) if (v?.isTexture) { v.dispose(); v.source?.data?.close?.(); } m.dispose(); }
+  });
+}
 
-/** Puts a model on the table. Gives back what the page can do with it, or throws when this device can't show it. */
-export async function putOnTable(canvas, bytes, { real = false, still = false, card = false, onMove = () => {} } = {}) {
-  const gl = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+/**
+ * A studio on this canvas. card: the small one on a card, which nothing can be done with.
+ * onMove: a movement changed by itself. onFrame(at): after a picture was drawn, at: how far the movement is, 0 to 1.
+ * onTouch: he has taken hold of the model. onLost: the device took the graphics away.
+ */
+export function makeStudio(canvas, { card = false, calm = () => false, onMove = () => {}, onFrame = () => {}, onTouch = () => {}, onLost = () => {} } = {}) {
+  const gl = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: card ? 'low-power' : 'high-performance' });
   gl.toneMapping = T.ACESFilmicToneMapping; gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFSoftShadowMap;
-  const scene = new T.Scene(), eye = new T.PerspectiveCamera(32, 1, .01, 200), pm = new T.PMREMGenerator(gl);
-  scene.environment = pm.fromScene(new RoomEnvironment(), .04).texture; scene.background = new T.Color();
-  let gltf;
-  try { gltf = await new GLTFLoader().parseAsync(bytes, ''); } catch (e) { pm.dispose(); gl.dispose(); throw e; }
-  const own = gltf.asset?.extras || {}, model = gltf.scene, stand = new T.Group(), box = new T.Box3(), size = new T.Vector3(), mid = new T.Vector3(), meshes = []; let tris = 0;
-  stand.add(model); scene.add(stand); model.updateMatrixWorld(true);
-  // a raw shape comes without smooth light; work it out here
-  model.traverse((o) => { if (!o.isMesh) return; if (!o.geometry.attributes.normal) { o.geometry.computeVertexNormals(); o.material.flatShading = false; o.material.color?.set(CLAY); o.material.roughness = .82; o.material.metalness = 0; o.material.needsUpdate = true; } o.castShadow = o.receiveShadow = true; o.frustumCulled = false; meshes.push({ o, own: o.material }); tris += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3; });
-  if (!meshes.length) { pm.dispose(); gl.dispose(); throw new Error('There is nothing in this model.'); }
-  // a model that belongs to the game has its true size; any other is shown one metre tall
-  box.setFromObject(model, true).getSize(size);
-  const grow = real ? 1 : 1 / Math.max(size.x, size.y, size.z, 1e-6);
-  model.scale.multiplyScalar(grow); model.updateMatrixWorld(true); box.setFromObject(model, true).getSize(size); box.getCenter(mid);
-  model.position.x -= mid.x; model.position.z -= mid.z; model.position.y -= box.min.y;
-  const wide = Math.hypot(size.x, size.z) / 2, reach = Math.max(wide, size.y * .6);
-
-  const disc = new T.Mesh(new T.CylinderGeometry(wide * 1.32, wide * 1.35, reach * .05, 96), new T.MeshStandardMaterial({ roughness: .95 }));
-  disc.position.y = -reach * .025 - reach * .002; disc.receiveShadow = true; stand.add(disc);
-  const marks = new T.LineSegments(new T.BufferGeometry(), new T.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: .28 })), at = [];
-  for (let i = 0; i < 72; i++) { const a = i / 72 * Math.PI * 2, r = wide * 1.3, l = i % 18 ? (i % 6 ? .025 : .05) : .1; at.push(Math.cos(a) * r, 0, Math.sin(a) * r, Math.cos(a) * r * (1 - l), 0, Math.sin(a) * r * (1 - l)); }
-  marks.geometry.setAttribute('position', new T.Float32BufferAttribute(at, 3)); stand.add(marks);
-  const sun = new T.DirectionalLight(), s = sun.shadow; sun.castShadow = true; s.mapSize.set(1536, 1536); s.radius = 4; s.normalBias = reach * .004; s.bias = -.0004;
-  Object.assign(s.camera, { left: -reach * 1.7, right: reach * 1.7, top: reach * 1.7, bottom: -reach * 1.7, near: .01, far: reach * 14 }); scene.add(sun, sun.target); sun.target.position.y = size.y * .4;
-
-  const turn = new OrbitControls(eye, canvas);
-  // on a card nothing is to be done with it: a tap and a scroll go through to the page
-  if (card) { turn.enabled = false; canvas.style.touchAction = 'auto'; canvas.style.pointerEvents = 'none'; }
-  Object.assign(turn, { enableDamping: true, dampingFactor: .08, enablePan: true, minDistance: reach * .5, maxDistance: reach * 9, maxPolarAngle: Math.PI * .56, autoRotate: !still, autoRotateSpeed: 1.1 });
-  let dirty = true, open = true, who = null, lines = [], look = 'colour', bones = null; const joints = new Set(); model.traverse((o) => { if (o.isSkinnedMesh) for (const b of o.skeleton.bones) joints.add(b); });
-  // for a card: points of the model and of its disc, so that the camera can go as close as the picture allows
-  let facing = 0; // a walking model that looks the other way is shown from that side
-  const near = () => {
-    const points = [], rim = [], v = new T.Vector3(), all = meshes.reduce((n, { o }) => n + o.geometry.attributes.position.count, 0), step = Math.max(1, Math.floor(all / 900));
-    model.updateMatrixWorld(true);
-    for (const { o } of meshes) { o.skeleton?.update(); for (let i = 0; i < o.geometry.attributes.position.count; i += step) points.push(o.getVertexPosition(i, v).applyMatrix4(o.matrixWorld).toArray()); }
-    for (let i = 0; i < 16; i++) rim.push([Math.cos(i / 8 * Math.PI) * wide, 0, Math.sin(i / 8 * Math.PI) * wide]);
-    const t = Math.tan(T.MathUtils.degToRad(eye.fov / 2)), az = -.7 + facing, el = .22, found = frame([{ points, x: .92, y: .9 }, { points: rim, x: 1.25, y: 1.02 }], az, el, t * eye.aspect, t);
-    turn.target.set(...found.target); eye.position.set(...eyeAt({ target: found.target, az, el, dist: found.dist })); eye.near = reach * .02; eye.far = reach * 40; turn.minDistance = 0; turn.maxDistance = Infinity; eye.updateProjectionMatrix(); turn.update(); dirty = true;
-  };
-  const home = () => {
-    if (card) { near(); return; }
-    const tall = who ? Math.max(size.y, TALL) : size.y, half = T.MathUtils.degToRad(eye.fov / 2), far = Math.max(tall / 2 / Math.tan(half), (who ? wide * 1.35 : wide) / Math.tan(half) / Math.min(eye.aspect, 1.9)) * (eye.aspect < 1 ? 1.06 : 1.3) + wide * .45;
-    turn.target.set(0, tall * .47, 0); eye.position.set(-.62, .3, .78).normalize().multiplyScalar(far).add(turn.target); eye.near = reach * .02; eye.far = reach * 40; eye.updateProjectionMatrix(); turn.update(); dirty = true;
-  };
-  const fit = () => { const { clientWidth: w, clientHeight: h } = canvas.parentElement; if (!w || !h) return; gl.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2, Math.max(1, Math.sqrt(3.2e6 / (w * h))))); gl.setSize(w, h, false); eye.aspect = w / h; eye.updateProjectionMatrix(); if (!touched) home(); dirty = true; };
-  let touched = false; turn.addEventListener('start', () => { touched = true; });
-  const watch = new ResizeObserver(fit); watch.observe(canvas.parentElement); fit();
-  const mixer = gltf.animations.length ? new T.AnimationMixer(model) : null, clock = new T.Clock(); turn.addEventListener('change', () => { dirty = true; });
   // shadows are only worked out again when the model, the light or the look changes, not when he turns it
-  gl.shadowMap.autoUpdate = false; const shade = () => { gl.shadowMap.needsUpdate = true; dirty = true; };
+  gl.shadowMap.autoUpdate = false;
+  const scene = new T.Scene(), eye = new T.PerspectiveCamera(32, 1, .01, 200), pm = new T.PMREMGenerator(gl);
+  const room = new RoomEnvironment(), env = pm.fromScene(room, .04); scene.environment = env.texture; scene.background = new T.Color(); throwAway(room);
+  const disc = new T.Mesh(new T.CylinderGeometry(1, 1.02, 1, 96), new T.MeshStandardMaterial({ roughness: .95 })); disc.receiveShadow = true; scene.add(disc);
+  const marks = new T.LineSegments(new T.BufferGeometry(), new T.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: .28 })), at = [];
+  for (let i = 0; i < 72; i++) { const a = i / 72 * Math.PI * 2, l = i % 18 ? (i % 6 ? .025 : .05) : .1; at.push(Math.cos(a) * .985, 0, Math.sin(a) * .985, Math.cos(a) * (.985 - l), 0, Math.sin(a) * (.985 - l)); }
+  marks.geometry.setAttribute('position', new T.Float32BufferAttribute(at, 3)); scene.add(marks);
+  const sun = new T.DirectionalLight(), shadow = sun.shadow; sun.castShadow = true; shadow.mapSize.set(card ? 768 : 1536, card ? 768 : 1536); shadow.radius = 4; shadow.bias = -.0004; scene.add(sun, sun.target);
+  const loader = new GLTFLoader(), items = new Map(), ray = new T.Raycaster();
+
+  const set = { light: 'day', look: 'colour', bones: false, person: false };
+  let cur = null, lines = [], bones = null, who = null, closed = false, lost = false, draws = 0;
+  let frame = 0, last = 0, dirty = true, shade = true, width = 0, height = 0;
+  const now = { target: [0, 0, 0], az: 0, el: 0, dist: 3 }, goal = { target: [0, 0, 0], az: 0, el: 0, dist: 3 };
+  let named = 'home', quick = false, intro = null, spin = 0; // named: the view it was sent to, '' once he has moved it himself
+  let paused = false, pace = 1;
+
+  const wake = () => { if (!frame && !closed && !lost) frame = requestAnimationFrame(tick); };
+  const redraw = (shadows) => { dirty = true; if (shadows) shade = true; wake(); };
+  const tangents = () => { const y = Math.tan(T.MathUtils.degToRad(eye.fov / 2)); return [y * eye.aspect, y]; };
+
+  /* ---------------- the camera ---------------- */
+  /** Points all over the thing as it stands right now: what the camera has to keep in the picture. */
+  function sample(item) {
+    const points = [], v = new T.Vector3(), all = item.meshes.reduce((n, { o }) => n + o.geometry.attributes.position.count, 0), every = Math.max(1, Math.floor(all / 900));
+    item.stand.updateMatrixWorld(true);
+    for (const { o } of item.meshes) { o.skeleton?.update(); for (let i = 0; i < o.geometry.attributes.position.count; i += every) points.push(o.getVertexPosition(i, v).applyMatrix4(o.matrixWorld).toArray()); }
+    item.points = points;
+  }
+  const margins = () => (card ? { x: .94, y: .92 } : { x: Math.min(.92, Math.max(.66, 1 - 128 / (width || 1))), y: Math.min(.9, Math.max(.64, 1 - 124 / (height || 1))) });
+  /** Where the camera has to stand to have the whole thing in the picture from this side. */
+  function framed(az, el) {
+    if (!cur) return { target: [0, 0, 0], az, el, dist: 3 };
+    const m = margins(), [tx, ty] = tangents(), sets = [{ points: cur.points, x: m.x, y: m.y }, { points: cur.rim, x: 1.04, y: .98 }];
+    if (who) sets.push({ points: cur.beside, x: m.x, y: m.y });
+    const found = fit(sets, az, el, tx, ty);
+    return { target: found.target, az, el: level(el, found.target[1], found.dist, cur.floorY), dist: found.dist };
+  }
+  const sideOf = (name) => {
+    const f = cur?.facing || 0;
+    if (name === 'front') return [f, .08];
+    if (name === 'side') return [f + Math.PI / 2, .08];
+    if (name === 'back') return [f + Math.PI, .08];
+    // from above, a long thing lies along the longer side of the picture
+    if (name === 'top') return [f + (cur && cur.size.z > cur.size.x === eye.aspect > 1 ? Math.PI / 2 : 0), HIGHEST];
+    return [f + (card ? -.7 : HOME.az), card ? .22 : HOME.el];
+  };
+  const copy = (to, from) => { to.target = [...from.target]; to.az = from.az; to.el = from.el; to.dist = from.dist; };
+  /** Sends the camera somewhere. jump: without gliding. */
+  function go(view, jump = calm()) {
+    intro = null; quick = false;
+    copy(goal, { ...view, az: nearest(now.az, view.az) });
+    if (jump) copy(now, goal);
+    redraw();
+  }
+  /** He takes hold: whatever moved by itself stops where it is. */
+  function hold() {
+    if (intro || spin) { intro = null; spin = 0; copy(goal, now); }
+    quick = true; named = ''; onTouch();
+  }
+  /** Keeps what he does inside bounds: the model cannot be lost, seen from under the floor or entered. */
+  function bound() {
+    if (!cur) return;
+    const home = cur.homeDist || 3;
+    goal.dist = Math.min(home * 3, Math.max(cur.reach * .3, goal.dist));
+    const b = cur.size, hx = b.x * .6 + cur.reach * .1, hz = b.z * .6 + cur.reach * .1;
+    goal.target = [Math.min(hx, Math.max(-hx, goal.target[0])), Math.min(b.y * 1.1, Math.max(b.y * .02, goal.target[1])), Math.min(hz, Math.max(-hz, goal.target[2]))];
+    goal.el = level(goal.el, goal.target[1], goal.dist, cur.floorY);
+  }
+  function orbit(dx, dy) { goal.az -= dx * (Math.PI * 2 / Math.max(420, width)); goal.el += dy * (Math.PI / Math.max(320, height)); bound(); wake(); }
+  function zoom(by, x = 0, y = 0) {
+    if (!cur) return;
+    const [tx, ty] = tangents(), far = cur.homeDist * 3, near = cur.reach * .3, step = Math.min(far, Math.max(near, goal.dist * by)) / goal.dist;
+    const v = zoomAt(goal, x, y, step, tx, ty);
+    // farther than the whole thing needs: it drifts back to the middle
+    if (step > 1) { const back = 1 - 1 / step, mid = cur.middle; v.target = v.target.map((n, i) => n + (mid[i] - n) * back); }
+    goal.target = v.target; goal.dist = v.dist; bound(); wake();
+  }
+  function move2d(dx, dy) { const [, ty] = tangents(); goal.target = pan(goal, dx, dy, height || 1, ty).target; bound(); wake(); }
+  const ndc = (x, y) => { const r = canvas.getBoundingClientRect(); return [(x - r.left) / r.width * 2 - 1, 1 - (y - r.top) / r.height * 2]; };
+  /** Two taps: on the thing, go there; beside it, the whole thing again. */
+  function fly(x, y) {
+    if (!cur) return;
+    const [nx, ny] = ndc(x, y);
+    cur.stand.updateMatrixWorld(true);
+    for (const { o } of cur.meshes) if (o.isSkinnedMesh) o.boundingSphere = o.boundingBox = null;
+    ray.setFromCamera(new T.Vector2(nx, ny), eye);
+    const hit = ray.intersectObjects(cur.meshes.map((m) => m.o), false)[0];
+    // once he is close there may be no background left to tap: the same two taps lead back then
+    if (hit && goal.dist > cur.homeDist * .55) { named = ''; go({ target: hit.point.toArray(), az: goal.az, el: goal.el, dist: Math.max(cur.reach * .45, Math.min(goal.dist * .5, cur.homeDist * .5)) }); bound(); } else { named = 'home'; go(framed(goal.az, goal.el)); }
+  }
+
+  /* ---------------- fingers and mouse ---------------- */
+  const fingers = new Map();
+  let tapped = null, down = null;
+  const on = (type, fn, how) => canvas.addEventListener(type, fn, how);
+  if (!card) {
+    on('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button > 2) return;
+      e.preventDefault(); canvas.focus({ preventScroll: true });
+      try { canvas.setPointerCapture(e.pointerId); } catch { /* a pointer that is gone already */ }
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.button === 1 || e.shiftKey });
+      down = fingers.size === 1 ? { x: e.clientX, y: e.clientY, t: e.timeStamp } : null;
+      hold();
+    });
+    on('pointermove', (e) => {
+      const f = fingers.get(e.pointerId);
+      if (!f) return;
+      const dx = e.clientX - f.x, dy = e.clientY - f.y;
+      if (fingers.size === 1) { f.x = e.clientX; f.y = e.clientY; if (f.pan) move2d(dx, dy); else orbit(dx, dy); return; }
+      const [a, b] = [...fingers.values()], was = { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      f.x = e.clientX; f.y = e.clientY;
+      const d = Math.hypot(a.x - b.x, a.y - b.y), x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
+      if (d > 0 && was.d > 0) zoom(was.d / d, ...ndc(x, y));
+      move2d(x - was.x, y - was.y);
+    });
+    const up = (e) => {
+      if (!fingers.delete(e.pointerId) || !down || e.type !== 'pointerup') return;
+      const still = Math.hypot(e.clientX - down.x, e.clientY - down.y) < 10 && e.timeStamp - down.t < 350;
+      down = null;
+      if (!still) { tapped = null; return; }
+      if (tapped && e.timeStamp - tapped.t < 400 && Math.hypot(e.clientX - tapped.x, e.clientY - tapped.y) < 40) { tapped = null; fly(e.clientX, e.clientY); } else tapped = { x: e.clientX, y: e.clientY, t: e.timeStamp };
+    };
+    on('pointerup', up); on('pointercancel', up);
+    on('contextmenu', (e) => e.preventDefault());
+    on('wheel', (e) => {
+      e.preventDefault(); hold();
+      // two fingers pinched on a touchpad come as a wheel with the control key, in much smaller steps
+      const by = e.deltaY * (e.deltaMode === 1 ? 33 : 1) * (e.ctrlKey ? .01 : .0016);
+      zoom(Math.exp(Math.max(-.5, Math.min(.5, by))), ...ndc(e.clientX, e.clientY));
+    }, { passive: false });
+  }
+  on('webglcontextlost', (e) => { e.preventDefault(); lost = true; if (!closed) onLost(); });
 
   /* ---------------- the movements ---------------- */
-  const clips = new Map(gltf.animations.map((c) => [c.name, c])), idle = standing([...clips.keys()]), read = new Map(), once = new Map(), base = model.position.clone(), long = Math.max(size.x, size.y, size.z);
-  let action = null, playing = '', held = 0, rate = 1, pace = 1, speed = 0, floor = null, leaving = 0, follow = null;
   /**
    * Looks through a movement once, without showing it. A movement that carries the body away has a bone to follow, so that the
    * model stays on the table; for a walk or a run, also how fast the ground should pass, read from where the lowest bones go.
    */
-  function lookThrough(clip) {
-    const bones = [...joints], none = { speed: 0, carrier: null };
-    if (!bones.length || !clip.duration) return none;
-    const probe = new T.AnimationMixer(model), a = probe.clipAction(clip).play(), n = 48, times = [], tracks = bones.map(() => []), v = new T.Vector3();
-    for (let i = 0; i <= n; i++) { a.time = clip.duration * (i === n ? .999999 : i / n); probe.update(0); model.updateMatrixWorld(true); times.push(a.time); bones.forEach((b, k) => tracks[k].push(v.setFromMatrixPosition(b.matrixWorld).toArray())); }
-    a.stop(); probe.uncacheRoot(model); model.updateMatrixWorld(true);
+  function lookThrough(item, clip) {
+    const list = [...item.joints], none = { speed: 0, carrier: null };
+    if (!list.length || !clip.duration) return none;
+    const probe = new T.AnimationMixer(item.model), a = probe.clipAction(clip).play(), n = 48, times = [], tracks = list.map(() => []), v = new T.Vector3();
+    for (let i = 0; i <= n; i++) { a.time = clip.duration * (i === n ? .999999 : i / n); probe.update(0); item.model.updateMatrixWorld(true); times.push(a.time); list.forEach((b, k) => tracks[k].push(v.setFromMatrixPosition(b.matrixWorld).toArray())); }
+    a.stop(); probe.uncacheRoot(item.model); item.model.updateMatrixWorld(true);
     const travel = (t) => Math.max(...t.map((p) => Math.hypot(p[0] - t[0][0], p[2] - t[0][2]))), middle = times.map((_, i) => [0, 1, 2].map((c) => tracks.reduce((sum, t) => sum + t[i][c], 0) / tracks.length));
-    let carrier = null, on = tracks;
-    if (travel(middle) > long * .3) {
-      const depth = (o) => (o.parent ? 1 + depth(o.parent) : 0), k = bones.map((b, i) => i).filter((i) => travel(tracks[i]) > travel(middle) * .7).sort((x, y) => depth(bones[x]) - depth(bones[y]))[0];
+    let carrier = null, moved = tracks;
+    if (travel(middle) > item.long * .3) {
+      const depth = (o) => (o.parent ? 1 + depth(o.parent) : 0), k = list.map((b, i) => i).filter((i) => travel(tracks[i]) > travel(middle) * .7).sort((x, y) => depth(list[x]) - depth(list[y]))[0];
       if (k !== undefined) {
-        const t = tracks[k]; carrier = { bone: bones[k], x: t[0][0], z: t[0][2] };
-        on = tracks.map((track) => track.map((p, i) => [p[0] - t[i][0] + t[0][0], p[1], p[2] - t[i][2] + t[0][2]]));
+        const t = tracks[k]; carrier = { bone: list[k], x: t[0][0], z: t[0][2] };
+        moved = tracks.map((track) => track.map((p, i) => [p[0] - t[i][0] + t[0][0], p[1], p[2] - t[i][2] + t[0][2]]));
       }
     }
     // a movement that walks away says itself how fast it goes; one on the spot has to be read from its feet
-    const gone = carrier ? tracks[bones.indexOf(carrier.bone)] : null;
-    return { speed: !travels(clip.name) ? 0 : gone ? -(gone[n][2] - gone[0][2]) / clip.duration : footSpeed(times, tracks, size.y), carrier };
+    const gone = carrier ? tracks[list.indexOf(carrier.bone)] : null;
+    return { speed: !travels(clip.name) ? 0 : gone ? -(gone[n][2] - gone[0][2]) / clip.duration : footSpeed(times, tracks, item.size.y), carrier };
   }
+  const seen = (item, clip) => { if (!item.read.has(clip.name)) item.read.set(clip.name, lookThrough(item, clip)); return item.read.get(clip.name); };
   /** Holds a movement that walks away in the middle of the table. */
-  function stayPut() {
-    model.position.copy(base);
-    if (!follow) return;
-    model.updateMatrixWorld(true);
-    const at = new T.Vector3().setFromMatrixPosition(follow.bone.matrixWorld);
-    model.position.x -= at.x - follow.x; model.position.z -= at.z - follow.z;
+  function stayPut(item) {
+    item.model.position.copy(item.base);
+    if (!item.follow) return;
+    item.model.updateMatrixWorld(true);
+    const p = new T.Vector3().setFromMatrixPosition(item.follow.bone.matrixWorld);
+    item.model.position.x -= p.x - item.follow.x; item.model.position.z -= p.z - item.follow.z;
   }
   function play(name, blend = BLEND) {
-    const clip = clips.get(name) || (name === '' ? clips.get(idle) : null), was = action;
-    held = 0; playing = clip?.name ?? '';
-    if (clip && !once.has(clip.name)) once.set(clip.name, playsOnce(clip.name, closes(clip, long / grow)));
-    if (clip && !read.has(clip.name)) { const at = was?.time; was?.stop(); model.position.copy(base); read.set(clip.name, lookThrough(clip)); if (was) { was.play().time = at; mixer.update(0); } }
-    action = clip ? mixer.clipAction(clip) : null;
+    const item = cur;
+    if (!item) return '';
+    const clip = item.clips.get(name) || (name === '' ? item.clips.get(item.idle) : null), was = item.action;
+    item.held = 0; item.playing = clip?.name ?? '';
+    if (clip && !item.once.has(clip.name)) item.once.set(clip.name, playsOnce(clip.name, closes(clip, item.long / item.grow)));
+    if (clip && !item.read.has(clip.name)) { const t = was?.time; was?.stop(); item.model.position.copy(item.base); seen(item, clip); if (was) { was.play().time = t; item.mixer.update(0); } }
+    const action = item.action = clip ? item.mixer.clipAction(clip) : null;
     if (action) {
-      action.reset().setLoop(once.get(clip.name) ? T.LoopOnce : T.LoopRepeat, Infinity); action.clampWhenFinished = true; action.enabled = true; action.setEffectiveWeight(1).play();
+      action.reset().setLoop(item.once.get(clip.name) ? T.LoopOnce : T.LoopRepeat, Infinity); action.clampWhenFinished = true; action.enabled = true; action.setEffectiveWeight(1).play();
       if (was && was !== action && blend) action.crossFadeFrom(was, blend, false); else if (!was && blend) action.fadeIn(blend); else if (was && was !== action) was.stop();
     } else if (was) was.fadeOut(blend || .001);
-    leaving = action ? 0 : blend; // going back to no movement at all: keep drawing until the pose is back
-    const found = clip ? read.get(clip.name) : null;
-    speed = found?.speed || 0;
-    follow = found?.carrier ? { ...found.carrier } : follow && blend ? { ...follow, left: blend } : null;
-    if (speed && !floor) stand.add(floor = floorOf(wide * 1.28, Math.max(size.y * .22, wide * .2)));
-    if (floor) floor.visible = speed !== 0;
-    mixer.update(0); stayPut(); shade();
+    item.leaving = action ? 0 : blend; // going back to no movement at all: keep drawing until the pose is back
+    const found = clip ? item.read.get(clip.name) : null;
+    item.speed = found?.speed || 0;
+    item.follow = found?.carrier ? { ...found.carrier } : item.follow && blend ? { ...item.follow, left: blend } : null;
+    if (item.speed && !item.floor) item.stand.add(item.floor = floorOf(item.rx * .97, item.rz * .97, Math.max(item.size.y * .22, item.wide * .2)));
+    if (item.floor) item.floor.visible = item.speed !== 0;
+    item.mixer?.update(0); stayPut(item); redraw(true);
+    return item.playing;
   }
-  /** Moves everything on by dt seconds. True when the picture has changed. */
+  const running = () => !!(cur?.mixer && !paused && (cur.action || cur.leaving > 0) && !(cur.action && cur.action.loop === T.LoopOnce && cur.action.time >= cur.action.getClip().duration && cur.action.getClip().name === cur.idle));
+  /** Moves the movement on by dt seconds. */
   function step(dt) {
-    if (!mixer || !(action || leaving > 0)) return false;
-    const by = dt * rate * pace;
-    if (!by) return false;
-    mixer.update(by);
-    if (follow?.left !== undefined && (follow.left -= by) <= 0) follow = null;
-    stayPut();
-    if (speed) floor.roll(speed * by);
-    if (!action) leaving -= by;
-    else if (action.loop === T.LoopOnce && action.time >= action.getClip().duration && (held += by) >= HOLD && action.getClip().name !== idle) { play(idle); onMove(idle); }
-    return true;
+    const item = cur, by = dt * pace;
+    item.mixer.update(by);
+    if (item.follow?.left !== undefined && (item.follow.left -= by) <= 0) item.follow = null;
+    stayPut(item);
+    if (item.speed) item.floor.roll(item.speed * by);
+    const a = item.action;
+    if (!a) item.leaving -= by;
+    else if (a.loop === T.LoopOnce && a.time >= a.getClip().duration && (item.held += by) >= HOLD && a.getClip().name !== item.idle) { play(item.idle); onMove(item.playing); }
   }
-  // it only draws when something moves, so an open window doesn't warm up the phone
-  const loop = () => { const dt = Math.min(clock.getDelta(), .1); if (!open || document.hidden) return; turn.update(dt); if (step(dt)) shade(); if (dirty) { dirty = false; gl.render(scene, eye); } };
+  const moment = () => { const a = cur?.action, d = a?.getClip().duration; return d ? Math.min(1, a.time / d) : 0; };
 
-  const table = {
-    // the page gets a small copy; what the model really has is written in it
-    facts: { tris: own.tris || Math.round(tris), light: own.tris > own.light * 1.1 ? own.light : 0, size: real ? [size.x, size.y, size.z] : null, moves: gltf.animations.map((a) => a.name), bones: joints.size },
-    /** How fast the floor passes under the movement that plays, in the model's size per second; 0: it lies still. */
-    pace: () => speed,
-    light(name) { const l = LIGHTS[name] || LIGHTS.day; scene.environmentIntensity = l.room; sun.color.set(l.tint); sun.intensity = l.sun; sun.position.set(...l.from).multiplyScalar(reach * 2); scene.background.set(l.back); disc.material.color.set(l.disc); gl.toneMappingExposure = l.expose; shade(); },
-    /** colour: as it will look, clay: only its shape, mesh: its shape with every edge */
-    look(name) {
-      look = name; for (const l of lines) { l.parent?.remove(l); l.material.dispose(); } lines = [];
-      for (const { o, own } of meshes) {
-        if (o.material !== own) for (const m of [o.material].flat()) m.dispose();
-        o.material = look === 'colour' ? own : clay([own].flat().some((m) => m.side === T.DoubleSide));
-        if (look !== 'mesh') continue;
-        const m = new T.MeshBasicMaterial({ color: WIRE, wireframe: true, transparent: true, opacity: .3 }), l = o.isSkinnedMesh ? new T.SkinnedMesh(o.geometry, m) : new T.Mesh(o.geometry, m);
-        if (o.isSkinnedMesh) l.bind(o.skeleton, o.bindMatrix); l.frustumCulled = false; l.position.copy(o.position); l.quaternion.copy(o.quaternion); l.scale.copy(o.scale); l.renderOrder = 1; o.parent.add(l); lines.push(l);
+  /* ---------------- drawing ---------------- */
+  function tick(t) {
+    frame = 0;
+    if (closed || lost || document.hidden) return;
+    const dt = last ? Math.min(.1, Math.max(0, (t - last) / 1000)) : 1 / 60;
+    let more = false;
+    if (intro) {
+      intro.done = Math.min(1, intro.done + dt / TURN_FOR);
+      now.az = goal.az - TURN * (1 - intro.done) ** 3; dirty = true;
+      if (intro.done < 1) more = true; else intro = null;
+    } else {
+      if (spin) { goal.az += spin * dt; now.az += spin * dt; dirty = true; more = true; }
+      const k = 1 - Math.exp(-dt * (quick ? 24 : 8)), ease = (a, b) => (Math.abs(b - a) < 1e-4 ? b : a + (b - a) * k);
+      const next = { target: now.target.map((v, i) => ease(v, goal.target[i])), az: ease(now.az, goal.az), el: ease(now.el, goal.el), dist: ease(now.dist, goal.dist) };
+      if (next.az !== now.az || next.el !== now.el || next.dist !== now.dist || next.target.some((v, i) => v !== now.target[i])) { copy(now, next); dirty = true; more = true; }
+    }
+    if (running()) { step(dt); dirty = true; shade = true; more = true; }
+    if (dirty && cur) draw();
+    last = more ? t : 0;
+    if (more) wake();
+  }
+  function draw() {
+    const el = level(now.el, now.target[1], now.dist, cur.floorY);
+    eye.position.set(...eyeAt({ ...now, el })); eye.lookAt(...now.target);
+    if (shade) gl.shadowMap.needsUpdate = true;
+    gl.render(scene, eye); dirty = shade = false; draws++;
+    onFrame(moment());
+  }
+  function resize() {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h || (w === width && h === height) || closed || lost) return;
+    width = w; height = h;
+    gl.setPixelRatio(Math.min(window.devicePixelRatio || 1, card ? 1.5 : 2, Math.max(1, Math.sqrt(3.2e6 / (w * h))))); gl.setSize(w, h, false);
+    eye.aspect = w / h; eye.updateProjectionMatrix();
+    if (!cur) return;
+    cur.homeDist = framed(...sideOf('home')).dist;
+    if (named) { const [az, elv] = sideOf(named); const keep = intro; go(framed(named === 'home' && !card ? goal.az : az, elv), true); intro = keep; }
+    redraw();
+    draw(); // at once: a new size empties the canvas
+  }
+  const watch = new ResizeObserver(resize); watch.observe(canvas);
+  const woke = () => { if (!document.hidden) redraw(); };
+  document.addEventListener('visibilitychange', woke);
+
+  /* ---------------- the models ---------------- */
+  async function build(bytes, real) {
+    const gltf = await loader.parseAsync(bytes.buffer ? bytes.slice().buffer : bytes.slice(0), '');
+    const own = gltf.asset?.extras || {}, model = gltf.scene, stand = new T.Group(), box = new T.Box3(), size = new T.Vector3(), mid = new T.Vector3(), meshes = [];
+    let tris = 0;
+    stand.add(model); model.updateMatrixWorld(true);
+    // a raw shape comes without smooth light; work it out here
+    model.traverse((o) => { if (!o.isMesh) return; if (!o.geometry.attributes.normal) { o.geometry.computeVertexNormals(); o.material.flatShading = false; o.material.color?.set(CLAY); o.material.roughness = .82; o.material.metalness = 0; o.material.needsUpdate = true; } o.castShadow = o.receiveShadow = true; o.frustumCulled = false; meshes.push({ o, own: o.material }); tris += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3; });
+    if (!meshes.length) throw new Error('There is nothing in this model.');
+    // a model that belongs to the game has its true size; any other is shown one metre tall
+    box.setFromObject(model, true).getSize(size);
+    const grow = real ? 1 : 1 / Math.max(size.x, size.y, size.z, 1e-6);
+    model.scale.multiplyScalar(grow); model.updateMatrixWorld(true); box.setFromObject(model, true).getSize(size); box.getCenter(mid);
+    model.position.x -= mid.x; model.position.z -= mid.z; model.position.y -= box.min.y; model.updateMatrixWorld(true);
+    const long = Math.max(size.x, size.y, size.z), pad = (size.x + size.z) * .04, least = size.y * .14;
+    const rx = Math.max(size.x / 2 * 1.08 + pad, least), rz = Math.max(size.z / 2 * 1.08 + pad, least);
+    const wide = Math.hypot(size.x, size.z) / 2, reach = Math.max(wide, size.y * .6);
+    const rim = Array.from({ length: 16 }, (_, i) => [Math.cos(i / 8 * Math.PI) * rx, 0, Math.sin(i / 8 * Math.PI) * rz]);
+    const joints = new Set(); model.traverse((o) => { if (o.isSkinnedMesh) for (const b of o.skeleton.bones) joints.add(b); });
+    const clips = new Map(gltf.animations.map((c) => [c.name, c]));
+    const item = {
+      stand, model, meshes, size, long, grow, wide, reach, rx, rz, points: [], rim, joints, clips, base: model.position.clone(),
+      mixer: gltf.animations.length ? new T.AnimationMixer(model) : null, idle: standing([...clips.keys()]), read: new Map(), once: new Map(),
+      action: null, playing: '', held: 0, leaving: 0, follow: null, speed: 0, floor: null, facing: 0, floorY: Math.max(size.y * .03, reach * .015), middle: [0, size.y / 2, 0], beside: [], homeDist: reach * 5,
+      // the page gets a small copy; what the model really has is written in it
+      facts: { tris: own.tris || Math.round(tris), light: own.tris > own.light * 1.1 ? own.light : 0, size: real ? [size.x, size.y, size.z] : null, moves: gltf.animations.map((a) => a.name), bones: joints.size },
+    };
+    // a walk tells which way it looks: a model made for a game often looks the other way
+    const walk = [...clips.keys()].find((n) => travels(n) && !/turn|left|right|back/i.test(n));
+    if (walk) item.facing = seen(item, clips.get(walk)).speed > 0 ? Math.PI : 0;
+    return item;
+  }
+  /** Makes a model ready without showing it: read, its pictures and programs on the graphics card. */
+  function prepare(key, bytes, { real = false } = {}) {
+    let p = items.get(key);
+    if (p) return p.ready;
+    p = { item: null, ready: null };
+    p.ready = (async () => {
+      const item = await build(bytes, real);
+      if (closed || items.get(key) !== p) { throwAway(item.stand); return null; }
+      try { await gl.compileAsync(item.stand, eye, scene); for (const { own } of item.meshes) for (const m of [own].flat()) for (const t of Object.values(m)) if (t?.isTexture) gl.initTexture(t); } catch { /* then they are made with the first picture */ }
+      if (closed || items.get(key) !== p) { throwAway(item.stand); return null; }
+      return (p.item = item);
+    })();
+    items.set(key, p);
+    p.ready.catch(() => { if (items.get(key) === p) items.delete(key); });
+    return p.ready;
+  }
+  function plain() {
+    for (const l of lines) { l.parent?.remove(l); l.material.dispose(); } lines = [];
+    for (const { o, own } of cur?.meshes || []) if (o.material !== own) { for (const m of [o.material].flat()) m.dispose(); o.material = own; }
+    if (bones) { scene.remove(bones); bones.dots.geometry.dispose(); bones.dots.material.dispose(); bones.dispose(); bones = null; }
+  }
+  /** colour: as it will look, clay: only its shape, mesh: its shape with every edge. The skeleton has the body half see-through. */
+  function dressUp() {
+    if (!cur) return;
+    plain();
+    for (const { o, own } of cur.meshes) {
+      if (set.look !== 'colour') o.material = clay([own].flat().some((m) => m.side === T.DoubleSide));
+      if (set.look !== 'mesh') continue;
+      const m = new T.MeshBasicMaterial({ color: WIRE, wireframe: true, transparent: true, opacity: .3 }), l = o.isSkinnedMesh ? new T.SkinnedMesh(o.geometry, m) : new T.Mesh(o.geometry, m);
+      if (o.isSkinnedMesh) l.bind(o.skeleton, o.bindMatrix); l.frustumCulled = false; l.position.copy(o.position); l.quaternion.copy(o.quaternion); l.scale.copy(o.scale); l.renderOrder = 1; o.parent.add(l); lines.push(l);
+    }
+    if (set.bones && cur.facts.bones) {
+      bones = new Bones(cur.model); scene.add(bones);
+      for (const { o } of cur.meshes) { if (set.look === 'colour') o.material = Array.isArray(o.material) ? o.material.map((m) => m.clone()) : o.material.clone(); for (const m of [o.material].flat()) Object.assign(m, { transparent: true, opacity: .42, depthWrite: true }); }
+    }
+    redraw(true);
+  }
+  // the clones above share their pictures with the model's own material, so only materials are thrown away in plain()
+  function light() {
+    const l = LIGHTS[set.light] || LIGHTS.day, reach = cur?.reach || 1;
+    scene.environmentIntensity = l.room; sun.color.set(l.tint); sun.intensity = l.sun; sun.position.set(...l.from).multiplyScalar(reach * 2); scene.background.set(l.back); disc.material.color.set(l.disc); gl.toneMappingExposure = l.expose;
+    redraw(true);
+  }
+  function stage() {
+    const { rx, rz, reach, size } = cur, thick = reach * .045;
+    disc.scale.set(rx, thick, rz); disc.position.y = -thick / 2 - reach * .002; marks.scale.set(rx, 1, rz);
+    const half = Math.max(rx, rz, reach) * 1.6;
+    Object.assign(shadow.camera, { left: -half, right: half, top: half, bottom: -half, near: .01, far: reach * 16 }); shadow.camera.updateProjectionMatrix(); shadow.normalBias = reach * .004;
+    sun.target.position.y = size.y * .4; eye.near = reach * .02; eye.far = reach * 60; eye.updateProjectionMatrix();
+  }
+  function place() {
+    if (who) { scene.remove(who); who.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); who = null; }
+    if (!set.person || !cur?.facts.size) return;
+    const along = cur.size.x <= cur.size.z, x = along ? cur.size.x / 2 + .5 : 0, z = along ? 0 : cur.size.z / 2 + .5;
+    who = person(); who.position.set(x, 0, z); scene.add(who);
+    cur.beside = [-.3, .3].flatMap((a) => [0, TALL].flatMap((y) => [[x + a, y, z], [x, y, z + a]]));
+  }
+  function leave() {
+    if (!cur) return;
+    plain(); scene.remove(cur.stand);
+    cur.mixer?.stopAllAction(); cur.action = null; cur.follow = null; cur.speed = 0; if (cur.floor) cur.floor.visible = false; cur.model.position.copy(cur.base);
+    cur = null;
+  }
+
+  return {
+    prepare,
+    ready: (key) => !!items.get(key)?.item,
+    /** Puts a prepared model on the table. intro: it turns a little, once. turn: it keeps turning slowly (a card). */
+    show(key, { intro: hello = false, turn = false, move } = {}) {
+      const item = items.get(key)?.item;
+      if (!item) return null;
+      leave(); cur = item; paused = false;
+      scene.add(item.stand); stage(); light(); place(); dressUp();
+      play(move === undefined ? item.idle : move, 0);
+      sample(item);
+      resize();
+      named = 'home'; spin = turn && !calm() ? .22 : 0; fingers.clear(); tapped = null;
+      item.homeDist = framed(...sideOf('home')).dist;
+      go(framed(...sideOf('home')), true);
+      if (hello && !calm()) { intro = { done: 0 }; now.az = goal.az - TURN; }
+      last = 0; redraw(true);
+      return item.facts;
+    },
+    /** Keeps only these models; the others are thrown away. */
+    keep(keys) {
+      for (const [key, p] of items) {
+        if (keys.includes(key)) continue;
+        if (p.item === cur && cur) leave();
+        items.delete(key);
+        if (p.item) { p.item.mixer?.uncacheRoot(p.item.model); if (p.item.floor) p.item.stand.add(p.item.floor); throwAway(p.item.stand); }
       }
-      if (bones) for (const { o } of meshes) { if (look === 'colour') o.material = Array.isArray(o.material) ? o.material.map((m) => m.clone()) : o.material.clone(); for (const m of [o.material].flat()) Object.assign(m, { transparent: true, opacity: .42, depthWrite: true }); }
-      shade();
     },
-    turning(on) { turn.autoRotate = on; dirty = true; },
-    person(on) { if (on && !who) { who = person(); who.position.set(size.x <= size.z ? size.x / 2 + .5 : 0, 0, size.x <= size.z ? 0 : size.z / 2 + .5); stand.add(who); } else if (!on && who) { stand.remove(who); who.traverse((o) => o.geometry?.dispose()); who = null; } home(); shade(); },
+    /** light, look, bones, person: whatever is given changes. */
+    set(changes) {
+      const had = set.person;
+      Object.assign(set, changes);
+      if (!cur) return;
+      light(); dressUp();
+      if (had !== set.person) { place(); if (named) { named = 'home'; go(framed(goal.az, goal.el)); } }
+    },
+    view(name) { if (!cur) return; named = name; spin = 0; sample(cur); const [az, el] = sideOf(name); go(framed(az, el)); },
     /** Plays one movement, blending over from the one before. '': it stands. */
-    move(name, blend) { play(name, blend); if (card) { facing = speed > 0 ? Math.PI : 0; near(); } return playing; },
-    paused(on) { rate = on ? 0 : 1; },
-    slow(on) { pace = on ? .5 : 1; },
-    /** The skeleton, with the body half see-through around it. */
-    bones(on) {
-      if (on === !!bones) return;
-      if (on) { bones = new Bones(model); scene.add(bones); } else { scene.remove(bones); bones.dots.geometry.dispose(); bones.dots.material.dispose(); bones.dispose(); bones = null; }
-      table.look(look);
+    move(name, blend) { paused = false; return play(name, blend); },
+    paused(on) { paused = on; if (!on && cur?.action && cur.action.loop === T.LoopOnce && moment() >= 1) cur.action.reset().play(); redraw(); },
+    slow(on) { pace = on ? .4 : 1; wake(); },
+    /** Stops at one moment of the movement, 0 to 1. */
+    seek(at01) {
+      const a = cur?.action;
+      if (!a) return;
+      paused = true; cur.held = 0;
+      for (const other of cur.clips.values()) if (other !== a.getClip()) cur.mixer.existingAction(other)?.stop();
+      a.stopFading(); a.enabled = true; a.paused = false; a.setEffectiveWeight(1).play(); a.time = Math.min(.99999, Math.max(0, at01)) * a.getClip().duration;
+      cur.mixer.update(0); stayPut(cur); redraw(true);
     },
-    home() { touched = false; home(); },
+    turnBy(dx, dy) { if (!cur) return; hold(); quick = false; goal.az += dx; goal.el += dy; bound(); wake(); },
+    zoomBy(by) { if (!cur) return; hold(); quick = false; zoom(by); },
     /** The picture as it is now, as a file. */
-    still() { gl.shadowMap.needsUpdate = true; turn.update(); gl.render(scene, eye); return new Promise((ok) => canvas.toBlob(ok, 'image/webp', .84)); },
-    close() {
-      open = false; gl.setAnimationLoop(null); watch.disconnect(); turn.dispose(); table.bones(false); table.look('colour'); table.person(false);
-      scene.traverse((o) => { o.geometry?.dispose(); for (const m of [o.material].flat().filter(Boolean)) { for (const v of Object.values(m)) if (v?.isTexture) v.dispose(); m.dispose(); } });
-      scene.environment.dispose(); pm.dispose(); gl.dispose(); gl.forceContextLoss();
+    still() { resize(); if (!cur) return Promise.resolve(null); shade = true; copy(now, goal); draw(); return new Promise((ok) => canvas.toBlob(ok, 'image/webp', .84)); },
+    /** How things are: for the page and for checking. */
+    info: () => ({
+      view: named, az: now.az, el: now.el, dist: now.dist, target: [...now.target], eyeY: eyeAt(now)[1], moving: !!(intro || spin), playing: cur?.playing ?? '', at: moment(), paused, slow: pace < 1, speed: cur?.speed || 0,
+      draws, lost, items: [...items.keys()], geometries: gl.info.memory.geometries, textures: gl.info.memory.textures, programs: gl.info.programs?.length || 0, ...set,
+    }),
+    dispose() {
+      this.keep([]); closed = true; cancelAnimationFrame(frame); watch.disconnect(); document.removeEventListener('visibilitychange', woke);
+      throwAway(scene); shadow.dispose(); env.dispose(); pm.dispose(); gl.dispose(); gl.forceContextLoss();
     },
   };
-  table.light('day');
-  // the first picture is drawn once the shaders are ready, so that the page doesn't stand still while they are built
-  try { await gl.compileAsync(scene, eye); } catch { /* then they are built with the first picture */ }
-  gl.setAnimationLoop(loop);
-  return table;
 }
