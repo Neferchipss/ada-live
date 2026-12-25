@@ -32,7 +32,11 @@ test('the small copy is webp, at most 900 wide and 4:3 where the border was plai
   const out = await makeSmall(file);
   assert.equal(out.subarray(8, 12).toString(), 'WEBP'); assert.ok(out.length < 130_000);
   const size = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', '-'], { input: out }).toString().trim();
-  assert.equal(size, '900,675');
+  assert.equal(size, '900,676');
+  // almost 4:3 once cut: the frame must still come out, with its odd height rounded
+  const near = path.join(path.dirname(file), 'near.jpg');
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=white:s=2010x1510', '-vf', 'drawbox=x=0:y=300:w=2010:h=900:color=red:t=fill,drawbox=x=400:y=0:w=900:h=1510:color=red:t=fill', '-frames:v', '1', near]);
+  assert.ok(await makeSmall(near), 'a picture of nearly 4:3 gets its small copy');
 });
 test('several pictures in one answer, made once, kept, and answered from the last look', async () => {
   const { home, keep, swarm, make } = made(); let n = 0;

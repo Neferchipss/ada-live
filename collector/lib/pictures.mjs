@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 
 const KEEP = path.join(os.homedir(), '.ada-viewer', 'previews');
-const WIDE = 900, TALL = 675, MOST = 6, LOOKS_AT = 128, FAR = 26, LOOK = 1; // LOOK goes up when the copies are made differently
+const WIDE = 900, TALL = 676, MOST = 6, LOOKS_AT = 128, FAR = 26, LOOK = 2; // TALL is even: ffmpeg rounds an odd frame down and then refuses // LOOK goes up when the copies are made differently
 const EXT = ['png', 'jpg', 'jpeg', 'webp'];
 let known = []; // the swarms of the last look, so that a picture is answered without reading every project again
 let busy = null;
@@ -45,7 +45,7 @@ export async function makeSmall(file) {
   const raw = await ffmpeg(['-i', file, '-frames:v', '1', '-vf', `scale=${LOOKS_AT}:-2`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1']);
   const box = raw?.length ? contentBox(raw, LOOKS_AT) : null;
   // a plain border: cut to the thing, then even it out to 4:3 in the border's own colour
-  const how = box ? `crop=iw*${box.w.toFixed(4)}:ih*${box.h.toFixed(4)}:iw*${box.x.toFixed(4)}:ih*${box.y.toFixed(4)},scale=${WIDE}:${TALL}:force_original_aspect_ratio=decrease,pad=${WIDE}:${TALL}:(ow-iw)/2:(oh-ih)/2:color=0x${box.colour}`
+  const how = box ? `crop=iw*${box.w.toFixed(4)}:ih*${box.h.toFixed(4)}:iw*${box.x.toFixed(4)}:ih*${box.y.toFixed(4)},scale=${WIDE}:${TALL}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=${WIDE}:${TALL}:(ow-iw)/2:(oh-ih)/2:color=0x${box.colour}`
     : `scale='min(${WIDE},iw)':-2`;
   let out = null;
   for (const quality of [80, 62, 45]) {
