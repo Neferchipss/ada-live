@@ -44,7 +44,7 @@ export async function putOnTable(canvas, bytes, { real = false, still = false } 
   scene.environment = pm.fromScene(new RoomEnvironment(), .04).texture; scene.background = new T.Color();
   let gltf;
   try { gltf = await new GLTFLoader().parseAsync(bytes, ''); } catch (e) { pm.dispose(); gl.dispose(); throw e; }
-  const model = gltf.scene, stand = new T.Group(), box = new T.Box3(), size = new T.Vector3(), mid = new T.Vector3(), meshes = []; let tris = 0;
+  const own = gltf.asset?.extras || {}, model = gltf.scene, stand = new T.Group(), box = new T.Box3(), size = new T.Vector3(), mid = new T.Vector3(), meshes = []; let tris = 0;
   stand.add(model); scene.add(stand); model.updateMatrixWorld(true);
   // a raw shape comes without smooth light; work it out here
   model.traverse((o) => { if (!o.isMesh) return; if (!o.geometry.attributes.normal) { o.geometry.computeVertexNormals(); o.material.flatShading = false; o.material.color?.set(CLAY); o.material.roughness = .82; o.material.metalness = 0; o.material.needsUpdate = true; } o.castShadow = o.receiveShadow = true; o.frustumCulled = false; meshes.push({ o, own: o.material }); tris += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3; });
@@ -78,7 +78,8 @@ export async function putOnTable(canvas, bytes, { real = false, still = false } 
   gl.setAnimationLoop(() => { const dt = Math.min(clock.getDelta(), .1); if (!open || document.hidden) return; turn.update(dt); if (moving) { mixer.update(dt); dirty = true; } if (dirty) { dirty = false; gl.render(scene, eye); } });
 
   const table = {
-    facts: { tris: Math.round(tris), size: real ? [size.x, size.y, size.z] : null, moves: gltf.animations.map((a) => a.name), bones: joints.size },
+    // the page gets a small copy; what the model really has is written in it
+    facts: { tris: own.tris || Math.round(tris), light: own.tris > own.light * 1.1 ? own.light : 0, size: real ? [size.x, size.y, size.z] : null, moves: gltf.animations.map((a) => a.name), bones: joints.size },
     light(name) { const l = LIGHTS[name] || LIGHTS.day; scene.environmentIntensity = l.room; sun.color.set(l.tint); sun.intensity = l.sun; sun.position.set(...l.from).multiplyScalar(reach * 2); scene.background.set(l.back); disc.material.color.set(l.disc); gl.toneMappingExposure = l.expose; dirty = true; },
     /** colour: as it will look, clay: only its shape, mesh: its shape with every edge */
     look(name) {

@@ -1,10 +1,10 @@
 // One project's own page. It opens the same sealed feed as the main dashboard and shows the project that has a page.
-import * as M from '../model.mjs?v=sm-18';
-import * as D from '../draw.mjs?v=sm-18';
-import * as P from '../project.mjs?v=sm-18';
-import * as S from '../stats.mjs?v=sm-18';
-import * as A from '../art.mjs?v=sm-18';
-import { openFeed } from './feed.mjs?v=sm-18';
+import * as M from '../model.mjs?v=sm-19';
+import * as D from '../draw.mjs?v=sm-19';
+import * as P from '../project.mjs?v=sm-19';
+import * as S from '../stats.mjs?v=sm-19';
+import * as A from '../art.mjs?v=sm-19';
+import { openFeed } from './feed.mjs?v=sm-19';
 
 const { esc, icon, mins } = D, $ = (s) => document.querySelector(s);
 let feed = null, data = null, now = 0, newsShown = 8, peek = null, replying = '', busy = '', picBusy = false, dressed = '', area = '', allNotes = false, drawnAt = 0, kind = '', screen = 0, editing = 0;
@@ -161,6 +161,8 @@ function renderArt(s, root, l) {
     put(part('facts'), A.factsHtml(on)); if (part('more')) put(part('more'), A.moreHtml(l, on));
     answerBox(part('answer'), A.answerHtml(on, pick, replying === key, said.get(key), live));
   }
+  // the turntable's code comes along quietly, so that the first model opens as quickly as the next
+  if (!warm && l.some(A.hasModel)) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-19').catch(() => { warm = false; }), 1500); }
   for (const a of l.filter(A.hasModel)) { const src = artPicture(s, A.face(a)); if (src) put(root.querySelector(`[data-shelf="${a.id}"]`), `<img src="${src}" alt="">`); }
   put(part('kinds'), A.kindsHtml(l, kind)); put(part('happened'), A.storyHtml(l, now));
   for (const a of A.wall(l, kind)) {
@@ -171,7 +173,7 @@ function renderArt(s, root, l) {
 }
 /* the turntable: one model in a window of its own */
 const models = new Map(); // entry and version -> the model's bytes; only while the page is open
-let table = null, turned = null; // table: what turntable.mjs gives back, turned: { id, on, facts }
+let warm = false, table = null, turned = null; // table: what turntable.mjs gives back, turned: { id, on, facts }
 const bytesOf = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 /** The model of an entry, in parts from the laptop. A part that gets lost is asked for again. */
 async function modelOf(s, a, say) {
@@ -197,7 +199,7 @@ async function openModel(id) {
   if ($('#piece').open) $('#piece').close();
   if (!box.open) box.showModal();
   try {
-    const code = import('./turntable.mjs?v=sm-18'), bytes = await modelOf(s, a, (x) => { if (turned === me) say(`Fetching the model from the laptop, ${Math.round(x * 100)}%.`); }), { putOnTable } = await code;
+    const code = import('./turntable.mjs?v=sm-19'), bytes = await modelOf(s, a, (x) => { if (turned === me) say(`Fetching the model from the laptop, ${Math.round(x * 100)}%.`); }), { putOnTable } = await code;
     if (turned !== me) return;
     say('Putting it on the table.');
     const c = document.createElement('canvas'); c.setAttribute('aria-label', `${a.title}, a 3D model to turn`); c.tabIndex = 0; $('#t-room').prepend(c);

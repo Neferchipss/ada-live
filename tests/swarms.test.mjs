@@ -145,10 +145,17 @@ test('3D models: one of the game comes from its main branch, any other is a copy
   const git = async (args) => { asked.push(args[0]); return args[0] === 'ls-tree' ? Buffer.from(`100644 blob ${hash}  ${one.length}\tcars/red car.glb\n`) : args[2] === hash ? one : null; };
   const list = [{ id: 1, model: { file: 'cars/red car.glb' } }, { id: 2, model: { file: null } }, { id: 3, model: { file: '../../secret.glb' } }, { id: 4, model: { file: 'cars/later.glb' } }, { id: 5 }], art = () => [1, 2, 3, 4, 5].map((id) => ({ id }));
   fs.mkdirSync(path.join(root, 'art')); fs.writeFileSync(path.join(root, 'art', '2-model.glb'), one);
-  withModels(art(), list, { dir: root, root, git }); await new Promise((r) => setTimeout(r, 20));
-  const a = art(); withModels(a, list, { dir: root, root, git }); assert.deepEqual(a.map((x) => x.model?.game), [true, false, undefined, undefined, undefined]); assert.equal(asked.filter((x) => x === 'ls-tree').length, 1, 'the branch is only looked at once a minute');
-  const swarm = { id: 'a', dir: root, art: a }, pics = async () => Buffer.from('tiny!'), get = (cmd) => modelPart(cmd, { swarm, list, root, git, pics });
+  withModels(art(), list, { dir: root, root, git, keep: null }); await new Promise((r) => setTimeout(r, 20));
+  const a = art(); withModels(a, list, { dir: root, root, git, keep: null }); assert.deepEqual(a.map((x) => x.model?.game), [true, false, undefined, undefined, undefined]); assert.equal(asked.filter((x) => x === 'ls-tree').length, 1, 'the branch is only looked at once a minute');
+  const swarm = { id: 'a', dir: root, art: a }, pics = async () => Buffer.from('tiny!'), get = (cmd) => modelPart(cmd, { swarm, list, root, git, pics, keep: null });
   for (const x of [{ art: 3, part: 0 }, { art: 4, part: 0 }, { art: 9, part: 0 }, { art: '1', part: 0 }]) assert.equal((await get(x)).err, 'no such model'); for (const part of [1, -1, undefined, '0']) assert.equal((await get({ art: 1, part })).err, 'no such part');
   for (const id of [1, 2]) { const r = await get({ art: id, part: 0 }), b = zlib.gunzipSync(Buffer.from(r.d, 'base64')), n = b.readUInt32LE(12), j = JSON.parse(b.subarray(20, 20 + n)); assert.equal(r.n, 1); assert.equal(b.readUInt32LE(8), b.length); assert.equal(j.images[0].mimeType, 'image/webp'); assert.equal(b.subarray(28 + n, 32 + n).toString(), 'MESH'); const v = j.bufferViews[1]; assert.equal(b.subarray(28 + n + v.byteOffset, 28 + n + v.byteOffset + v.byteLength).toString(), 'tiny!'); }
-  await assert.rejects(lighter(Buffer.from('not a model at all, sorry')), /not a model/); fs.rmSync(root, { recursive: true, force: true });
+  await assert.rejects(lighter(Buffer.from('not a model at all, sorry')), /not a model/);
+  // the small copies are made ahead, once, and those of older versions go
+  const keep = path.join(root, 'kept'), until = async (fn) => { for (let i = 0; i < 400 && !fn(); i++) await new Promise((r) => setTimeout(r, 25)); return fn(); }, files = () => (fs.existsSync(keep) ? fs.readdirSync(keep).filter((f) => f.endsWith('.gz')).sort() : []);
+  const b = art(); withModels(b, list, { dir: root, root, git, keep }); assert.ok(await until(() => files().length === 2), 'two small copies'); const old = files().find((f) => f.includes('-2-'));
+  const n = asked.length, r = await modelPart({ art: 1, part: 0 }, { swarm: { id: 'b', dir: root, art: b }, list, root, git, pics, keep }); assert.ok(r.ok); assert.equal(asked.length, n, 'it came from the shelf');
+  const t = new Date(Date.now() + 5000); fs.utimesSync(path.join(root, 'art', '2-model.glb'), t, t); await new Promise((r2) => setTimeout(r2, 60));
+  withModels(art(), list, { dir: root, root, git, keep }); assert.ok(await until(() => files().length === 2 && !files().includes(old)), 'the newer one took its place');
+  fs.rmSync(root, { recursive: true, force: true });
 });

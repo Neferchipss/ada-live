@@ -1,7 +1,10 @@
 // The 3D models of the art page. A model that belongs to the game is read from the project's main branch, so the page
-// always shows the newest merged one; any other is a copy that ada-swarm keeps. The page asks for a model in parts.
+// always shows the newest merged one; any other is a copy that ada-swarm keeps. The page gets a small copy, made here as
+// soon as a model turns up and kept in ~/.ada-viewer/previews, so that it opens at once. The model itself is never changed.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { spawn } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -9,6 +12,9 @@ import { promisify } from 'node:util';
 const HEAVY = 40e6, PART = 1_200_000, MINUTE = 60e3, HELD = 3;
 const branch = new Map(); // project folder -> { at, busy, files: path -> { v, bytes } }
 const ready = new Map();  // model and version -> the packed bytes, or the promise of them
+const LOOK = 1;           // goes up when shrink3d.mjs makes them differently
+const PREVIEWS = path.join(os.homedir(), '.ada-viewer', 'previews');
+const TOOLS = process.env.ADA_GLTF_TOOLS || path.join(os.homedir(), 'tools', 'gltf-transform', 'node_modules'); // not there: the page gets the whole model with smaller pictures
 
 /** Runs a program and gives back what it wrote, or null. input: bytes for it to read. */
 function run(program, args, { cwd, input, timeout = 20e3 } = {}) {
@@ -35,7 +41,7 @@ function inBranch(dir, files, git) {
 const gitRun = (args, cwd) => run('git', args, { cwd });
 
 /** Notes on every entry whether it has a model, and which version. list: the entries as ada-swarm keeps them. */
-export function withModels(art, list, { dir, root, git = gitRun }) {
+export function withModels(art, list, { dir, root, git = gitRun, keep = PREVIEWS }) {
   const want = list.filter((x) => x.model && (x.model.file ? plain(x.model.file) : true)), own = [...new Set(want.map((x) => x.model.file).filter(Boolean))], had = own.length ? inBranch(dir, own, git) : new Map();
   for (const x of want) {
     const a = art.find((y) => y.id === x.id);
@@ -43,6 +49,53 @@ export function withModels(art, list, { dir, root, git = gitRun }) {
     if (x.model.file) { const f = had.get(x.model.file); if (f && f.bytes <= HEAVY) a.model = { v: f.v.slice(0, 12), bytes: f.bytes, game: true }; continue; }
     try { const st = fs.statSync(path.join(root, 'art', `${Number(x.id)}-model.glb`)); a.model = { v: String(Math.round(st.mtimeMs)), bytes: st.size, game: false }; } catch { /* no model any more */ }
   }
+  if (keep) ahead(art.filter((a) => a.model && list.some((x) => x.id === a.id)).map((a) => ({ a: { id: a.id, model: a.model }, x: list.find((x) => x.id === a.id) })), { dir, root, git, keep });
+}
+
+/* ---------------- the small copies ---------------- */
+let busy = null; const failed = new Set(), told = { key: '' };
+const nameOf = (root, a) => `${crypto.createHash('sha256').update(path.resolve(root)).digest('hex').slice(0, 10)}-${a.id}-`;
+const fileOf = (keep, root, a) => path.join(keep, `${nameOf(root, a)}${a.model.v.replace(/\W/g, '')}-${LOOK}.gz`);
+/** Makes the missing small copies in the background, one at a time, and throws away those of older versions. */
+function ahead(items, { dir, root, git, keep }) {
+  const key = items.map(({ a }) => fileOf(keep, root, a)).join();
+  if (busy || (told.key === key && told.done)) return;
+  busy = (async () => {
+    let left = false;
+    for (const { a, x } of items) {
+      const file = fileOf(keep, root, a);
+      if (fs.existsSync(file) || failed.has(file)) continue;
+      try { await small(x, a, { dir, root, git, keep }); } catch { failed.add(file); left = true; }
+    }
+    const now = new Set(items.map(({ a }) => path.basename(fileOf(keep, root, a)))), mine = items.map(({ a }) => nameOf(root, a));
+    for (const f of await fs.promises.readdir(keep).catch(() => [])) if (!now.has(f) && mine.some((m) => f.startsWith(m))) await fs.promises.rm(path.join(keep, f), { force: true });
+    Object.assign(told, { key, done: !left });
+  })().catch(() => {}).finally(() => { busy = null; });
+}
+const making = new Map();
+/** The small copy of a model, packed. From the shelf, or made now. */
+function small(x, a, { dir, root, git, keep, pics, shrinker = shrinkModel }) {
+  const file = keep && fileOf(keep, root, a), job = file || `${root}|${a.id}|${a.model.v}`;
+  if (making.has(job)) return making.get(job);
+  const p = (async () => {
+    if (file) { const had = await fs.promises.readFile(file).catch(() => null); if (had?.length) return had; }
+    const raw = x.model.file ? await git(['cat-file', 'blob', branch.get(dir)?.files.get(x.model.file)?.v || ''], dir) : await fs.promises.readFile(path.join(root, 'art', `${Number(a.id)}-model.glb`));
+    if (!raw?.length) throw new Error('the model could not be read');
+    const out = await promisify(zlib.gzip)((file && await shrinker(raw)) || await lighter(raw, pics), { level: 9 });
+    if (file) { await fs.promises.mkdir(keep, { recursive: true }); await fs.promises.writeFile(`${file}.part`, out); await fs.promises.rename(`${file}.part`, file); }
+    return out;
+  })().finally(() => making.delete(job));
+  making.set(job, p); return p;
+}
+/** Runs shrink3d.mjs. null: the tools for it are not on this computer, or it did not work with this model. */
+async function shrinkModel(raw) {
+  if (!fs.existsSync(path.join(TOOLS, '@gltf-transform', 'core'))) return null;
+  const tmp = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'ada-model-')), from = path.join(tmp, 'in.glb'), to = path.join(tmp, 'out.glb');
+  try {
+    await fs.promises.writeFile(from, raw);
+    const ok = await run(process.execPath, [path.join(import.meta.dirname, 'shrink3d.mjs'), TOOLS, from, to], { timeout: 240e3 });
+    return ok ? await fs.promises.readFile(to) : null;
+  } catch { return null; } finally { await fs.promises.rm(tmp, { recursive: true, force: true }).catch(() => {}); }
 }
 
 /** The same model with pictures small enough for a phone. pics: how one picture is made smaller. */
@@ -68,17 +121,13 @@ export async function lighter(glb, pics = shrink) {
 const shrink = (b) => run('ffmpeg', ['-v', 'error', '-i', 'pipe:0', '-frames:v', '1', '-vf', "scale='min(1536,iw)':-2", '-c:v', 'libwebp', '-quality', '84', '-f', 'webp', 'pipe:1'], { input: b });
 
 /** One part of one model, for the page. The page only sends numbers; which file that is, is known here. */
-export async function modelPart({ art, part }, { swarm, list, root, git = gitRun, pics } = {}) {
+export async function modelPart({ art, part }, { swarm, list, root, git = gitRun, pics, keep = PREVIEWS } = {}) {
   const a = Number.isSafeInteger(art) && swarm?.art?.find((x) => x.id === art), x = a?.model && list.find((y) => y.id === art);
   if (!x?.model) return { ok: false, err: 'no such model' };
   const key = `${swarm.id}|${art}|${a.model.v}`;
   if (!ready.has(key)) {
     while (ready.size >= HELD) ready.delete(ready.keys().next().value);
-    ready.set(key, (async () => {
-      const raw = x.model.file ? await git(['cat-file', 'blob', branch.get(swarm.dir)?.files.get(x.model.file)?.v || ''], swarm.dir) : await fs.promises.readFile(path.join(root, 'art', `${art}-model.glb`));
-      if (!raw?.length) throw new Error('the model could not be read');
-      return promisify(zlib.gzip)(await lighter(raw, pics), { level: 6 });
-    })());
+    ready.set(key, small(x, a, { dir: swarm.dir, root, git, keep, pics }));
     ready.get(key).catch(() => ready.delete(key));
   }
   const all = await ready.get(key), n = Math.max(1, Math.ceil(all.length / PART));
