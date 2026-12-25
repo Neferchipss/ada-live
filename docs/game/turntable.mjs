@@ -53,7 +53,7 @@ function floorOf(radius, step) {
   const rows = Math.ceil(radius * 2 / step) + 1, geo = new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(new Float32Array((rows + 5) * 6), 3));
   const lines = new T.LineSegments(geo, new T.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: .34 }));
   let gone = 0;
-  lines.frustumCulled = false; lines.visible = false;
+  lines.frustumCulled = false; lines.visible = false; lines.renderOrder = 1;
   lines.roll = (by) => {
     gone = (gone + by) % step;
     const at = geo.attributes.position, put = (i, x0, z0, x1, z1) => { at.setXYZ(i * 2, x0, .002 * radius, z0); at.setXYZ(i * 2 + 1, x1, .002 * radius, z1); };
@@ -100,40 +100,64 @@ export async function putOnTable(canvas, bytes, { real = false, still = false, o
     const tall = who ? Math.max(size.y, TALL) : size.y, half = T.MathUtils.degToRad(eye.fov / 2), far = Math.max(tall / 2 / Math.tan(half), (who ? wide * 1.35 : wide) / Math.tan(half) / Math.min(eye.aspect, 1.9)) * (eye.aspect < 1 ? 1.06 : 1.3) + wide * .45;
     turn.target.set(0, tall * .47, 0); eye.position.set(-.62, .3, .78).normalize().multiplyScalar(far).add(turn.target); eye.near = reach * .02; eye.far = reach * 40; eye.updateProjectionMatrix(); turn.update(); dirty = true;
   };
-  const fit = () => { const { clientWidth: w, clientHeight: h } = canvas.parentElement; if (!w || !h) return; gl.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2, Math.max(1, Math.sqrt(3.2e6 / (w * h))))); gl.setSize(w, h, false); eye.aspect = w / h; eye.updateProjectionMatrix(); dirty = true; };
-  const watch = new ResizeObserver(fit); watch.observe(canvas.parentElement); fit(); home();
+  const fit = () => { const { clientWidth: w, clientHeight: h } = canvas.parentElement; if (!w || !h) return; gl.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2, Math.max(1, Math.sqrt(3.2e6 / (w * h))))); gl.setSize(w, h, false); eye.aspect = w / h; eye.updateProjectionMatrix(); if (!touched) home(); dirty = true; };
+  let touched = false; turn.addEventListener('start', () => { touched = true; });
+  const watch = new ResizeObserver(fit); watch.observe(canvas.parentElement); fit();
   const mixer = gltf.animations.length ? new T.AnimationMixer(model) : null, clock = new T.Clock(); turn.addEventListener('change', () => { dirty = true; });
   // shadows are only worked out again when the model, the light or the look changes, not when he turns it
   gl.shadowMap.autoUpdate = false; const shade = () => { gl.shadowMap.needsUpdate = true; dirty = true; };
 
   /* ---------------- the movements ---------------- */
-  const clips = new Map(gltf.animations.map((c) => [c.name, c])), idle = standing([...clips.keys()]), speeds = new Map(), once = new Map();
-  let action = null, playing = '', held = 0, rate = 1, pace = 1, speed = 0, floor = null, leaving = 0;
-  /** The pose at one time of a movement, without playing it. */
-  const poseAt = (a, t) => { a.time = t; mixer.update(0); model.updateMatrixWorld(true); };
-  /** How fast the ground should pass under this walk or run, read from where the lowest bones go. */
-  function groundSpeed(clip) {
-    const bones = [...joints]; if (!bones.length || !travels(clip.name) || !clip.duration) return 0;
+  const clips = new Map(gltf.animations.map((c) => [c.name, c])), idle = standing([...clips.keys()]), read = new Map(), once = new Map(), base = model.position.clone(), long = Math.max(size.x, size.y, size.z);
+  let action = null, playing = '', held = 0, rate = 1, pace = 1, speed = 0, floor = null, leaving = 0, follow = null;
+  /**
+   * Looks through a movement once, without showing it. A movement that carries the body away has a bone to follow, so that the
+   * model stays on the table; for a walk or a run, also how fast the ground should pass, read from where the lowest bones go.
+   */
+  function lookThrough(clip) {
+    const bones = [...joints], none = { speed: 0, carrier: null };
+    if (!bones.length || !clip.duration) return none;
     const probe = new T.AnimationMixer(model), a = probe.clipAction(clip).play(), n = 48, times = [], tracks = bones.map(() => []), v = new T.Vector3();
-    for (let i = 0; i <= n; i++) { a.time = clip.duration * i / n * (i === n ? .999999 : 1); probe.update(0); model.updateMatrixWorld(true); times.push(a.time); bones.forEach((b, k) => tracks[k].push(v.setFromMatrixPosition(b.matrixWorld).toArray())); }
+    for (let i = 0; i <= n; i++) { a.time = clip.duration * (i === n ? .999999 : i / n); probe.update(0); model.updateMatrixWorld(true); times.push(a.time); bones.forEach((b, k) => tracks[k].push(v.setFromMatrixPosition(b.matrixWorld).toArray())); }
     a.stop(); probe.uncacheRoot(model); model.updateMatrixWorld(true);
-    return footSpeed(times, tracks, size.y);
+    const travel = (t) => Math.max(...t.map((p) => Math.hypot(p[0] - t[0][0], p[2] - t[0][2]))), middle = times.map((_, i) => [0, 1, 2].map((c) => tracks.reduce((sum, t) => sum + t[i][c], 0) / tracks.length));
+    let carrier = null, on = tracks;
+    if (travel(middle) > long * .3) {
+      const depth = (o) => (o.parent ? 1 + depth(o.parent) : 0), k = bones.map((b, i) => i).filter((i) => travel(tracks[i]) > travel(middle) * .7).sort((x, y) => depth(bones[x]) - depth(bones[y]))[0];
+      if (k !== undefined) {
+        const t = tracks[k]; carrier = { bone: bones[k], x: t[0][0], z: t[0][2] };
+        on = tracks.map((track) => track.map((p, i) => [p[0] - t[i][0] + t[0][0], p[1], p[2] - t[i][2] + t[0][2]]));
+      }
+    }
+    // a movement that walks away says itself how fast it goes; one on the spot has to be read from its feet
+    const gone = carrier ? tracks[bones.indexOf(carrier.bone)] : null;
+    return { speed: !travels(clip.name) ? 0 : gone ? -(gone[n][2] - gone[0][2]) / clip.duration : footSpeed(times, tracks, size.y), carrier };
+  }
+  /** Holds a movement that walks away in the middle of the table. */
+  function stayPut() {
+    model.position.copy(base);
+    if (!follow) return;
+    model.updateMatrixWorld(true);
+    const at = new T.Vector3().setFromMatrixPosition(follow.bone.matrixWorld);
+    model.position.x -= at.x - follow.x; model.position.z -= at.z - follow.z;
   }
   function play(name, blend = BLEND) {
     const clip = clips.get(name) || (name === '' ? clips.get(idle) : null), was = action;
     held = 0; playing = clip?.name ?? '';
-    if (clip && !once.has(clip.name)) once.set(clip.name, playsOnce(clip.name, closes(clip, Math.max(size.x, size.y, size.z) / grow)));
-    if (clip && !speeds.has(clip.name)) { const keep = was && was.time; was?.stop(); speeds.set(clip.name, groundSpeed(clip)); if (was) { was.play(); was.time = keep; mixer.update(0); } }
+    if (clip && !once.has(clip.name)) once.set(clip.name, playsOnce(clip.name, closes(clip, long / grow)));
+    if (clip && !read.has(clip.name)) { const at = was?.time; was?.stop(); model.position.copy(base); read.set(clip.name, lookThrough(clip)); if (was) { was.play().time = at; mixer.update(0); } }
     action = clip ? mixer.clipAction(clip) : null;
     if (action) {
       action.reset().setLoop(once.get(clip.name) ? T.LoopOnce : T.LoopRepeat, Infinity); action.clampWhenFinished = true; action.enabled = true; action.setEffectiveWeight(1).play();
       if (was && was !== action && blend) action.crossFadeFrom(was, blend, false); else if (!was && blend) action.fadeIn(blend); else if (was && was !== action) was.stop();
     } else if (was) was.fadeOut(blend || .001);
     leaving = action ? 0 : blend; // going back to no movement at all: keep drawing until the pose is back
-    speed = clip ? speeds.get(clip.name) : 0;
-    if (speed && !floor) stand.add(floor = floorOf(wide * 1.3, Math.max(size.y * .22, wide * .2)));
-    if (floor) floor.visible = speed > 0;
-    shade();
+    const found = clip ? read.get(clip.name) : null;
+    speed = found?.speed || 0;
+    follow = found?.carrier ? { ...found.carrier } : follow && blend ? { ...follow, left: blend } : null;
+    if (speed && !floor) stand.add(floor = floorOf(wide * 1.28, Math.max(size.y * .22, wide * .2)));
+    if (floor) floor.visible = speed !== 0;
+    mixer.update(0); stayPut(); shade();
   }
   /** Moves everything on by dt seconds. True when the picture has changed. */
   function step(dt) {
@@ -141,6 +165,8 @@ export async function putOnTable(canvas, bytes, { real = false, still = false, o
     const by = dt * rate * pace;
     if (!by) return false;
     mixer.update(by);
+    if (follow?.left !== undefined && (follow.left -= by) <= 0) follow = null;
+    stayPut();
     if (speed) floor.roll(speed * by);
     if (!action) leaving -= by;
     else if (action.loop === T.LoopOnce && action.time >= action.getClip().duration && (held += by) >= HOLD && action.getClip().name !== idle) { play(idle); onMove(idle); }
@@ -180,7 +206,7 @@ export async function putOnTable(canvas, bytes, { real = false, still = false, o
       if (on) { bones = new Bones(model); scene.add(bones); } else { scene.remove(bones); bones.dots.geometry.dispose(); bones.dots.material.dispose(); bones.dispose(); bones = null; }
       table.look(look);
     },
-    home,
+    home() { touched = false; home(); },
     close() {
       open = false; gl.setAnimationLoop(null); watch.disconnect(); turn.dispose(); table.bones(false); table.look('colour'); table.person(false);
       scene.traverse((o) => { o.geometry?.dispose(); for (const m of [o.material].flat().filter(Boolean)) { for (const v of Object.values(m)) if (v?.isTexture) v.dispose(); m.dispose(); } });

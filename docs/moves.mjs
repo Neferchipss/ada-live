@@ -55,21 +55,24 @@ export function playsOnce(name, closed) {
 
 const median = (l) => { const s = [...l].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 /**
- * How fast the ground passes under the feet: in the frame of a model that walks on the spot, a foot that stands moves backwards,
- * towards +Z (the front looks along -Z). times: seconds, bones: per bone one [x, y, z] per time, tall: the model's height.
- * 0 when it can't be told reliably, and then the floor stays still.
+ * How fast the ground passes under the feet: on a model that walks on the spot, a foot that stands moves towards its back.
+ * times: seconds, bones: per bone one [x, y, z] per time, tall: the model's height. The speed is along Z: above 0 for a model
+ * that looks along -Z, below 0 for one that looks the other way. 0 when it can't be told reliably, and then the floor stays still.
  */
 export function footSpeed(times, bones, tall) {
-  const lows = bones.map((b) => Math.min(...b.map((p) => p[1]))), ground = Math.min(...lows), feet = [];
-  for (let k = 0; k < bones.length; k++) {
-    const b = bones[k], low = lows[k], lift = Math.max(...b.map((p) => p[1])) - low;
-    if (low - ground > tall * .08 || lift < tall * .015) continue; // too high to be a foot, or it never leaves the ground
-    const down = low + Math.max(lift * .2, tall * .006), v = [];
+  // A foot lifts and swings. What doesn't (a root on the floor, bobbing with the body) is none, and says nothing about the ground.
+  const range = (b, c) => { const l = b.map((p) => p[c]); return { low: Math.min(...l), high: Math.max(...l) }; }, span = (r) => r.high - r.low;
+  const moving = bones.map((b) => ({ b, ...range(b, 1) })).filter((x) => span(x) >= tall * .015 && span(range(x.b, 2)) >= tall * .05);
+  const ground = Math.min(...moving.map((x) => x.low)), feet = [];
+  for (const { b, low, high } of moving) {
+    if (low - ground > tall * .12) continue; // too high to be a foot
+    const down = low + Math.max((high - low) * .2, tall * .006), v = [];
     for (let i = 1; i < b.length; i++) if (b[i - 1][1] <= down && b[i][1] <= down) v.push((b[i][2] - b[i - 1][2]) / (times[i] - times[i - 1]));
-    if (v.length >= 3) feet.push({ speed: median(v), back: v.filter((x) => x > 0).length / v.length });
+    if (v.length < 3) continue;
+    const speed = median(v);
+    if (Math.abs(speed) > tall * .08 && v.filter((x) => x * speed > 0).length >= v.length * .7) feet.push(speed);
   }
-  const good = feet.filter((f) => f.speed > tall * .08 && f.back >= .7);
-  if (good.length < 2) return 0;
-  const speed = median(good.map((f) => f.speed)), agree = good.filter((f) => f.speed > speed * .6 && f.speed < speed * 1.6).length;
-  return agree >= 2 && agree >= good.length * .6 ? speed : 0;
+  if (feet.length < 2) return 0;
+  const speed = median(feet), agree = feet.filter((f) => f / speed > .6 && f / speed < 1.6).length;
+  return agree >= 2 && agree >= feet.length * .6 ? speed : 0;
 }

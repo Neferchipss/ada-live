@@ -33,7 +33,9 @@ test('how fast the ground passes: from the feet that stand, and not at all when 
   const v = footSpeed(times, [foot(0), foot(.5), foot(.25), foot(.75), body, tail], 1);
   assert.ok(Math.abs(v - V) < .1, `speed ${v}`);
   assert.equal(footSpeed(times, [body, tail], 1), 0); assert.equal(footSpeed(times, [foot(0), body], 1), 0, 'one foot is not enough');
-  assert.equal(footSpeed(times, [foot(0), foot(.5)].map((f) => [...f].reverse()), 1), 0, 'feet that go forward while down');
+  assert.ok(Math.abs(footSpeed(times, [foot(0), foot(.5)].map((f) => [...f].reverse()), 1) + V) < .1, 'a model that looks the other way');
+  const root = times.map((t) => [0, -.2 + .05 * Math.sin(t * 12), 0]);
+  assert.ok(footSpeed(times, [root, foot(0), foot(.5)], 1) > 1, 'a root on the floor does not hide the feet');
 });
 test('the buttons of the movements: one each, the playing one marked, a few first when there are many', () => {
   const on = { light: 'day', look: 'colour', turning: false, move: '' }, facts = (moves) => ({ tris: 5, size: null, moves, bones: 3 });
