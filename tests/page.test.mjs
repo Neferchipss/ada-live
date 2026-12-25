@@ -166,6 +166,15 @@ test("another maker's workers carry their own name, and their free places too", 
   const [, g] = P.team(s, now); assert.equal(g.title, 'Gemini 1'); assert.equal(M.loginWord('gemini2'), 'Gemini 2'); assert.match(g.free, /^2 places are free: 2 Neon\./); assert.match(P.placeHtml(g.workers[0], now), /title="Neon"[\s\S]*Neon, Building/); assert.match(P.dotWords(s), /the green ones Neon/);
   assert.match(S.statsHtml(s, now, 400), /<i class="c3"><\/i>Neon/);
 });
+test('a piece that is handed in sits at no account and names no model', async () => {
+  const P = await import('../docs/project.mjs'), S = await import('../docs/stats.mjs'), page = { areas: [{ id: 'guns', name: 'Guns' }] };
+  const [s] = M.swarms({ swarms: [swarm({ page, crew: { seats: { claude3: { opus: 1, sonnet: 2 }, gemini: { opus: 0, sonnet: 5 } }, logins: [{ name: 'claude3', free: 30 }, { name: 'gemini', free: 80, label: 'Neon' }] }, stats: { sessions: [['gemini', 'n', 'b', 1, now / 1e3 - 900, now / 1e3 - 300]] },
+    tasks: [task(1, 'working', { area: 'guns', model: 'opus', login: 'gemini', phase: 'testing', since: now - 6e4 }), task(2, 'working', { area: 'guns', model: 'opus', login: 'claude3', phase: 'testing', since: now }), task(3, 'working', { area: 'guns', model: 'opus', login: 'claude3', phase: 'reviewing', since: now }), task(4, 'working', { area: 'guns', model: 'opus', login: 'claude3', phase: 'reviewing', doing: 'waiting for a turn on Opus', since: now })] })] });
+  const [c, g, line, ...more] = P.team(s, now); assert.equal(more.length, 0); assert.deepEqual([c.workers.map((w) => w.id), g.workers, line.title, line.workers.map((w) => w.id)], [[3], [], 'Handed in', [1, 2, 4]]);
+  assert.match(c.free, /^2 places are free: 2 Sonnet\./); assert.match(g.free, /^5 places are free: 5 Neon\./); assert.doesNotMatch(P.placeHtml(line.workers[0], now), /Opus|Sonnet|Neon/); assert.match(P.placeHtml(line.workers[0], now), /lamp test/); assert.match(P.placeHtml(line.workers[2], now), /Waits for its check/);
+  assert.equal(P.sentence(s), '1 worker is on it right now, and 3 more pieces are handed in.');
+  assert.match(P.dotWords(s), /A ring is a piece that is handed in/); assert.doesNotMatch(S.statsHtml(s, now, 400).split('Who worked on what')[1].split('</section>')[0], /by Opus[^"]*"[^>]*>[^]*?by Opus/);
+});
 test('the stats page: right numbers, drawn with much, little or no data, and text never becomes markup', async () => {
   const S = await import('../docs/stats.mjs'), page = { areas: [{ id: 'guns', name: BAD }] }, H = 36e5;
   const done = Array.from({ length: 24 }, (_, i) => task(i + 1, 'done', { area: 'guns', title: BAD, created: now - 9 * H, started: now - 8 * H + i * 6e5, finished: now - 8 * H + i * 6e5 + 30 * 6e4, sent: i % 4 === 0 ? 2 : 0 }));

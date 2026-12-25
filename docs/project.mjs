@@ -1,8 +1,8 @@
 // One project's own page: a map of its areas with the workers in them, the team by account, and what is new.
 // The swarm sends the areas, the map and the colours (`page` in the project's ada-swarm.json); nothing about a project is written here.
 // Every value that comes from a snapshot goes through esc(), and names used in styles are checked.
-import { esc, icon, mins } from './draw.mjs?v=sm-11';
-import { plural, loginWord, modelWord } from './model.mjs?v=sm-11';
+import { esc, icon, mins } from './draw.mjs?v=sm-12';
+import { plural, loginWord, modelWord } from './model.mjs?v=sm-12';
 
 const list = (x) => (Array.isArray(x) ? x : []);
 const WORD = /^[a-z][a-z0-9-]{0,30}$/, COLOUR = /^#[0-9a-f]{6}$/i, FONT = /^[A-Za-z][A-Za-z0-9 ]{0,40}$/;
@@ -39,9 +39,9 @@ export function saying(w) {
   return SAY.find(([re]) => re.test(d))?.[1] || (/[\\/{}$=]/.test(d) || d.length > 70 ? 'Working on it' : d[0].toUpperCase() + d.slice(1));
 }
 export const PHASE = { building: 'Building', testing: 'Testing', reviewing: 'Being checked', fixing: 'Fixing' };
-const dot = (w) => { const m = modelWord(w.model); return `<i class="lamp ${m === 'Opus' ? 'big' : m === 'Sonnet' ? '' : 'other'}" title="${esc(m)}"></i>`; };
+const dot = (w) => { if (w.inLine) return '<i class="lamp test" title="Handed in"></i>'; const m = modelWord(w.model); return `<i class="lamp ${m === 'Opus' ? 'big' : m === 'Sonnet' ? '' : 'other'}" title="${esc(m)}"></i>`; };
 /** What the dots on the plan mean, for the models that sit there. */
-export function dotWords(s) { const other = [...new Set(s.workersNow.map((w) => modelWord(w.model)))].filter((m) => !['Opus', 'Sonnet'].includes(m)); return `Each dot is a worker: the big orange ones are Opus, the small white ones Sonnet${other.length ? `, the green ones ${other.join(' and ')}` : ''}.`; }
+export function dotWords(s) { const typing = s.workersNow.filter((w) => !w.inLine), other = [...new Set(typing.map((w) => modelWord(w.model)))].filter((m) => !['Opus', 'Sonnet'].includes(m)); return `Each dot is a worker: the big orange ones are Opus, the small white ones Sonnet${other.length ? `, the green ones ${other.join(' and ')}` : ''}.${typing.length < s.workersNow.length ? ' A ring is a piece that is handed in and waits for its test or its check.' : ''}`; }
 
 /** The areas with their tasks and workers. A task without an area is left to the list at the end. */
 export function areas(s) {
@@ -58,8 +58,8 @@ export function roomHtml(a) {
 }
 
 export function sentence(s) {
-  const n = s.workersNow.length, first = { finished: 'Everything is in.', stopped: 'The team is not running. Its progress is saved.', paused: 'The team is paused. Its work is saved.', held: 'The team is on hold. Nothing new starts until this is solved.' }[s.state];
-  return first || (n ? `${plural(n, 'worker is', 'workers are')} on it right now.` : s.merging.length ? 'Finished work is going in.' : 'The next pieces are being handed out.');
+  const tested = s.workersNow.filter((w) => w.inLine).length, n = s.workersNow.length - tested, first = { finished: 'Everything is in.', stopped: 'The team is not running. Its progress is saved.', paused: 'The team is paused. Its work is saved.', held: 'The team is on hold. Nothing new starts until this is solved.' }[s.state];
+  return first || (n ? `${plural(n, 'worker is', 'workers are')} on it right now${tested ? `, and ${plural(tested, 'more piece is', 'more pieces are')} handed in` : ''}.` : tested ? `${plural(tested, 'piece is', 'pieces are')} handed in and being tested.` : s.merging.length ? 'Finished work is going in.' : 'The next pieces are being handed out.');
 }
 export function tally(s, forYou) {
   const checked = s.workersNow.filter((w) => ['reviewing', 'testing'].includes(w.phase)).length + s.merging.length;
@@ -72,6 +72,7 @@ export const clock = (t) => new Date(t).toLocaleTimeString('en-IN', { hour: 'num
 /** Every account with its places: who sits there, how many are free and why, and what it has finished so far. */
 export function team(s, now = Date.now()) {
   const seats = s.crew?.seats || {}, info = new Map(list(s.crew?.logins).map((l) => [l.name, l])), names = [...new Set([...Object.keys(seats), ...s.workersNow.map((w) => w.login).filter(Boolean)])];
+  const line = s.workersNow.filter((w) => w.inLine).map((w) => ({ ...w, words: s.page?.words }));
   return names.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).map((name) => {
     const mine = s.workersNow.filter((w) => w.login === name).map((w) => ({ ...w, words: s.page?.words })), want = seats[name] || { opus: 0, sonnet: 0 }, l = info.get(name), did = s.stats?.accounts?.[name];
     const free = Object.fromEntries(['opus', 'sonnet'].map((k) => [k, Math.max(0, (Number(want[k]) || 0) - mine.filter((w) => (w.model === 'opus') === (k === 'opus')).length)]));
@@ -79,12 +80,12 @@ export function team(s, now = Date.now()) {
     const why = !n || !s.running ? '' : l && !l.free ? ` Its limit is reached${l.full > now ? `, full again at ${clock(l.full)}` : ''}.` : ' No piece is ready for them right now.';
     return { name, title: loginWord(name), workers: mine, free: n ? `${n === 1 ? 'One place is' : `${n} places are`} free: ${kinds}.${why}` : '',
       note: [did && `${plural(did.done, 'piece')} finished, ${share(did.first, did.done)} right the first time`, Number.isFinite(l?.session) && `${l.session}% of its 5 hours used`, Number.isFinite(l?.week) && `${l.week}% of its week`].filter(Boolean).join(' · ').replaceAll(' · ', ', ') };
-  });
+  }).concat(line.length ? [{ name: 'handed in', title: 'Handed in', workers: line, free: '', note: 'Finished by their builders. They wait for their test or their check and use no account.' }] : []);
 }
 /** pic: the picture's address, or '' while there is none. */
 export function placeHtml(w, now, pic = '') {
-  const kind = modelWord(w.model);
-  return `<button type="button" class="seat" data-piece="${Number(w.id)}"><span class="shot">${pic ? `<img src="${esc(pic)}" alt="">` : icon('build')}</span><span class="s-t">${esc(w.title)}</span><span class="s-d">${dot(w)}${esc(saying(w))}</span><span class="s-m">${esc([kind, PHASE[w.phase] || 'Building', w.since ? mins(now - w.since) : '', w.sent ? `came back ${w.sent === 1 ? 'once' : `${w.sent} times`}` : ''].filter(Boolean).join(', '))}</span></button>`;
+  const kind = w.inLine ? '' : modelWord(w.model);
+  return `<button type="button" class="seat" data-piece="${Number(w.id)}"><span class="shot">${pic ? `<img src="${esc(pic)}" alt="">` : icon('build')}</span><span class="s-t">${esc(w.title)}</span><span class="s-d">${dot(w)}${esc(saying(w))}</span><span class="s-m">${esc([kind, w.inLine && w.phase !== 'testing' ? 'Waits for its check' : PHASE[w.phase] || 'Building', w.since ? mins(now - w.since) : '', w.sent ? `came back ${w.sent === 1 ? 'once' : `${w.sent} times`}` : ''].filter(Boolean).join(', '))}</span></button>`;
 }
 export function coachHtml(s, now) {
   const c = s.crew ? s.coach : null;

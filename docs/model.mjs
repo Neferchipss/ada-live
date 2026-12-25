@@ -12,11 +12,13 @@ export const midnight = (t) => new Date(t).setHours(0, 0, 0, 0);
 // ---------- swarms ----------
 export const STAGES = [['build', 'Build'], ['test', 'Test'], ['eye', 'Review']];
 const STAGE_OF = { testing: 1, reviewing: 2 };
+/** Handed in, and nobody is at it: the computer tests it, or it waits until somebody is free to check it. */
+const inLine = (t) => t.phase === 'testing' || /^waiting for a turn/.test(t.doing || '');
 /** Each swarm with its workers (tasks being worked on now) and the tasks around them. */
 export function swarms(data) {
   return list(data?.swarms).map((s) => {
     const by = (...st) => s.tasks.filter((t) => st.includes(t.status));
-    const workers = s.running ? by('working').map((t) => ({ ...t, stage: STAGE_OF[t.phase] ?? 0, fixing: t.phase === 'fixing' })) : [];
+    const workers = s.running ? by('working').map((t) => ({ ...t, stage: STAGE_OF[t.phase] ?? 0, fixing: t.phase === 'fixing', ...(inLine(t) ? { login: null, model: null, inLine: true } : {}) })) : [];
     const merging = by('queued', 'merging');
     const rest = by('ready', 'proposed', 'asking', 'replan', 'owner', 'stuck', ...(s.running ? [] : ['working']));
     const state = !s.running ? (s.counts.total && s.counts.done === s.counts.total ? 'finished' : 'stopped') : s.paused ? 'paused' : s.guard || s.hold ? 'held' : 'running';

@@ -1,10 +1,10 @@
 // One project's own page. It opens the same sealed feed as the main dashboard and shows the project that has a page.
-import * as M from '../model.mjs?v=sm-11';
-import * as D from '../draw.mjs?v=sm-11';
-import * as P from '../project.mjs?v=sm-11';
-import * as S from '../stats.mjs?v=sm-11';
-import * as A from '../art.mjs?v=sm-11';
-import { openFeed } from './feed.mjs?v=sm-11';
+import * as M from '../model.mjs?v=sm-12';
+import * as D from '../draw.mjs?v=sm-12';
+import * as P from '../project.mjs?v=sm-12';
+import * as S from '../stats.mjs?v=sm-12';
+import * as A from '../art.mjs?v=sm-12';
+import { openFeed } from './feed.mjs?v=sm-12';
 
 const { esc, icon, mins } = D, $ = (s) => document.querySelector(s);
 let feed = null, data = null, now = 0, newsShown = 8, peek = null, replying = '', busy = '', picBusy = false, dressed = '', area = '', allNotes = false, drawnAt = 0, kind = '', screen = 0;
