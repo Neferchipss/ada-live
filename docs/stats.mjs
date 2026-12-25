@@ -1,8 +1,8 @@
 // The stats page of one project, drawn as the pages of an account book. All numbers come from the swarm's own records:
 // the tasks with their times, and `stats` with the counts. Colours were checked on the paper colour for colour-blind eyes.
-import { esc, mins } from './draw.mjs?v=sm-10';
-import { plural, loginWord, modelWord } from './model.mjs?v=sm-10';
-import { areas, clock } from './project.mjs?v=sm-10';
+import { esc, mins } from './draw.mjs?v=sm-11';
+import { plural, loginWord, modelWord } from './model.mjs?v=sm-11';
+import { areas, clock } from './project.mjs?v=sm-11';
 
 const HOUR = 36e5, list = (x) => (Array.isArray(x) ? x : []), num = (x) => (Number.isFinite(x) ? x : 0);
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
@@ -22,7 +22,7 @@ function columns(rows, cls = 'c1') {
 export function tiles(s, now) {
   const done = s.finishedTasks, first = done.filter((t) => !t.sent).length, sent = s.tasks.reduce((n, t) => n + num(t.sent), 0), fresh = done.filter((t) => now - t.finished < 3 * HOUR).length;
   const typical = median(done.map((t) => (t.started && t.finished ? (t.finished - t.started) / 6e4 : NaN))), seats = Object.values(s.crew?.seats || {}).reduce((n, x) => n + num(x.opus) + num(x.sonnet), 0) || s.workers || 0;
-  const ready = s.tasks.filter((t) => t.status === 'ready' && !list(t.waits).length && !t.held).length, tr = list(s.stats?.trains);
+  const ready = s.tasks.filter((t) => t.status === 'ready' && !list(t.waits).length && !list(t.needs).length && !t.held).length, tr = list(s.stats?.trains);
   return [
     ['In the game', s.counts.done, `of ${s.counts.total} pieces`], ['In the last 3 hours', fresh, 'pieces went in'], ['A typical piece', dur(typical), 'from the start until it is in'], ['Right the first time', `${pct(first, done.length)}%`, `${first} of ${done.length} pieces`],
     ['Came back', sent, 'times, and then got fixed'], ['Working now', `${s.workersNow.length} of ${seats}`, 'places are taken'], ['Ready to start', ready, ready ? 'waiting for a free place' : 'the rest waits for other pieces'], ['Trains that arrived', tr.length ? `${pct(tr.filter((t) => t.ok).length, tr.length)}%` : 'none yet', tr.length ? `${tr.filter((t) => t.ok).length} of ${tr.length < 60 ? tr.length : 'the last 60'}` : ''],

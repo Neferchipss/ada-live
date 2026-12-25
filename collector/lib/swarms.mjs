@@ -11,7 +11,7 @@ const FRESH_MS = 30e3;         // a running swarm writes every 2 s; older than t
 const KEEP_MS = 30 * 86400e3;  // finished swarms stay listed for a month
 const MAX_SWARMS = 12, MAX_BYTES = 400_000;
 // What the page may do. Everything else (plans, retries, approvals) is the orchestrator's job on the laptop.
-const ACTIONS = new Set(['pause', 'resume', 'seen', 'reply']);
+const ACTIONS = new Set(['pause', 'resume', 'seen', 'reply', 'art-yes', 'art-no']);
 
 /** Is this a worker's own folder? Those sessions belong to the swarm page, not to the list of chats. */
 export const inSwarmCopy = (cwd, home = SWARM_HOME) => normPath(cwd || '').startsWith(normPath(home) + path.sep);
@@ -58,29 +58,48 @@ export function checkAct(cmd, swarms) {
     if (!text || text.length > 4000) return { err: 'write what should change' };
     input.text = text;
   }
+  if (cmd.action === 'art-yes' || cmd.action === 'art-no') {
+    // exactly the version that was on the screen; ada-swarm refuses it when a newer one has come in
+    const a = Number.isSafeInteger(cmd.art) && s.art?.find((x) => x.id === cmd.art), r = a && a.rounds?.find((x) => x.n === cmd.round && x.ask);
+    if (!r) return { err: 'no such picture' };
+    const text = typeof cmd.text === 'string' ? cmd.text.trim() : '';
+    if (text.length > 4000 || (cmd.action === 'art-no' && !text)) return { err: 'write what should change' };
+    Object.assign(input, { id: a.id, round: r.n, text });
+    if (cmd.action === 'art-yes') {
+      if (r.pics.length > 1 && !(Number.isSafeInteger(cmd.pick) && cmd.pick >= 1 && cmd.pick <= r.pics.length)) return { err: 'choose one of the pictures' };
+      input.pick = r.pics.length > 1 ? cmd.pick : 1;
+    }
+  }
   return { dir: s.dir, input };
 }
 
 const kept = new Map(); // small copies of pictures already sent
 /** The newest picture of one task, small enough for a phone. Only the pictures a listed swarm keeps itself. */
 export async function swarmPicture(cmd, { swarms = readSwarms(), home = SWARM_HOME, shrink = small } = {}) {
-  const s = swarms.find((x) => x.id === cmd.swarm), t = s?.tasks.find((x) => x.id === cmd.task);
-  if (!t || !Number.isSafeInteger(cmd.task)) return { ok: false, err: 'no such task' };
-  const file = path.join(home, 'projects', s.id, 'pictures', `t${t.id}.png`);
-  let st;
+  const s = swarms.find((x) => x.id === cmd.swarm), big = cmd.big === true;
+  let file = null, st;
+  if (cmd.art != null) file = artFile(s, cmd, home);
+  else { const t = Number.isSafeInteger(cmd.task) && s?.tasks.find((x) => x.id === cmd.task); if (t) file = path.join(home, 'projects', s.id, 'pictures', `t${t.id}.png`); }
+  if (!file) return { ok: false, err: cmd.art != null ? 'no such picture' : 'no such task' };
   try { st = fs.statSync(file); } catch { return { ok: false, err: 'no picture yet' }; }
-  const key = `${file}|${Math.round(st.mtimeMs)}`;
+  const key = `${file}|${big ? 'big' : 'small'}|${Math.round(st.mtimeMs)}`;
   if (!kept.has(key)) {
-    const jpg = await shrink(file);
-    if (!jpg?.length || jpg.length > 600_000) return { ok: false, err: 'the picture could not be made small' };
-    for (const k of [...kept.keys()].filter((k) => k.startsWith(`${file}|`)).concat(kept.size > 80 ? [kept.keys().next().value] : [])) kept.delete(k);
+    const jpg = await shrink(file, big ? 1600 : 720);
+    if (!jpg?.length || jpg.length > (big ? 1_200_000 : 600_000)) return { ok: false, err: 'the picture could not be made small' };
+    for (const k of [...kept.keys()].filter((k) => k.startsWith(`${file}|${big ? 'big' : 'small'}|`)).concat(kept.size > 80 ? [kept.keys().next().value] : [])) kept.delete(k);
     kept.set(key, jpg.toString('base64'));
   }
   return { ok: true, at: Math.round(st.mtimeMs), jpg: kept.get(key) };
 }
-function small(file) {
+/** One picture of the art page. The page only sends numbers; the file's name is made here. */
+function artFile(s, { art, round, pic }, home) {
+  const r = [art, round, pic].every(Number.isSafeInteger) && s?.art?.find((x) => x.id === art)?.rounds?.find((x) => x.n === round);
+  if (!r || pic < 1 || pic > r.pics.length) return null;
+  return ['png', 'jpg', 'jpeg', 'webp'].map((e) => path.join(home, 'projects', s.id, 'art', `${art}-${round}-${pic}.${e}`)).find((f) => fs.existsSync(f)) || null;
+}
+function small(file, width) {
   return new Promise((resolve) => {
-    const out = [], p = spawn('ffmpeg', ['-v', 'error', '-i', file, '-frames:v', '1', '-vf', "scale='min(720,iw)':-2", '-q:v', '6', '-f', 'mjpeg', 'pipe:1'], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], timeout: 15e3 });
+    const out = [], p = spawn('ffmpeg', ['-v', 'error', '-i', file, '-frames:v', '1', '-vf', `scale='min(${width},iw)':-2`, '-q:v', '6', '-f', 'mjpeg', 'pipe:1'], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], timeout: 15e3 });
     p.stdout.on('data', (d) => out.push(d)); p.on('error', () => resolve(null)); p.on('close', (code) => resolve(code === 0 ? Buffer.concat(out) : null));
   });
 }

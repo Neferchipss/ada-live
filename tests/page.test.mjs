@@ -177,8 +177,22 @@ test('the stats page: right numbers, drawn with much, little or no data, and tex
   assert.deepEqual(Object.values(S.lanes(stats.sessions.slice(0, 3), 0)).map((l) => l.map((x) => x.map((y) => y[3]))), [[[1, 3], [2]]]);
   assert.equal(S.median([3, 1, 2, NaN]), 2); assert.equal(S.growth(full).length, 2); assert.equal(S.growth(full)[0].all, '1 to 10');
 });
+test('the art page: what waits, which picture stands for it, what happened, and text never becomes markup', async () => {
+  const A = await import('../docs/art.mjs'), P = await import('../docs/project.mjs'), r = (n, ask, answer = null, pics = 1, at = now - 100 * min + n) => ({ n, at, ask, says: BAD, pics: Array.from({ length: pics }, () => ({ says: BAD })), answer });
+  const yes = (pick = 1) => ({ yes: true, pick, text: '', at: now - 50 * min }), no = { yes: false, pick: null, text: BAD, at: now - 60 * min };
+  const tasks = [task(1, 'done', { finished: now - min, picture: now - 5 * min }), task(2, 'ready', { needs: [2] }), task(3, 'working', { phase: 'building', picture: now - 200 * min })];
+  const art = [{ id: 1, title: BAD, group: BAD, state: 'yes', holds: [1], from: [], rounds: [r(1, true, yes(2), 3)] }, { id: 2, title: 'Mill', group: 'Places', state: 'asks', holds: [2], from: [3], rounds: [r(1, true, no), r(2, true, null, 2)] }, { id: 3, title: 'Road', group: 'Places', state: 'made', holds: [], from: [3, 99], rounds: [] }, { id: 4, title: 'Tree', group: '', state: 'made', holds: [], from: [], rounds: [] }];
+  const [s] = M.swarms({ swarms: [swarm({ tasks, art })] }), l = A.items(s), by = (id, x = l) => x.find((a) => a.id === id);
+  assert.deepEqual(A.waiting(l).map((a) => a.id), [2]); assert.deepEqual(A.wall(l).map((a) => a.id), [2, 3, 4, 1]); assert.deepEqual(A.wall(l, 'Places').map((a) => a.id), [2, 3]);
+  assert.deepEqual([A.face(by(1)).task, A.face(by(2)).round, A.face(by(3)).task, A.face(by(4))], [1, 2, 3, null]); assert.equal(A.stateOf(by(1))[1], 'In the game'); assert.equal(A.stateOf(by(3))[1], 'Being made'); assert.equal(A.stateOf(by(4))[1], 'Not started yet');
+  assert.equal(A.items(s, new Map([['2:2', 'yes']]))[1].state, 'yes', 'his own answer shows at once'); assert.equal(A.items(s, new Map([['2:1', 'yes']]))[1].state, 'asks', 'an answer to an older version does not count');
+  assert.match(A.answerHtml(by(2), 2, false, '', true), /data-art-yes="2"[\s\S]*Yes, build number 2/); assert.doesNotMatch(A.answerHtml(by(1), 1, false, '', true), /data-art-yes/); assert.match(A.answerHtml(by(2), 1, false, '', false), /isn’t connected/);
+  assert.equal(A.story(l).length, 6); assert.match(A.storyHtml(l, now), /You said yes to/); assert.match(P.boardHtml(s, '', now), /Waits for your yes on its picture/);
+  for (const h of [A.pageHtml(s, l, '', by(2)), A.pageHtml(s, l, '', null), A.pageHtml(s, [], '', null), A.kindsHtml(l, ''), A.moreHtml(l, by(2)), A.factsHtml(by(2)), A.pickHtml(by(2), 1, () => BAD), A.answerHtml(by(2), 1, true, BAD, true), A.storyHtml(l, now), ...l.flatMap((a) => [A.tileHtml(a), A.entryHtml(s, a, A.firstLook(a), () => BAD, now)])]) assert.ok(!h.includes(BAD), h.slice(0, 200));
+  const html = read('game/index.html'); for (const m of read('art.mjs').matchAll(/icon(?:\(|: |: r\.\w+(?:\.\w+)? \? )'([\w-]+)'|\['(\w+)', '[A-Z]/g)) assert.ok(html.includes(`id="i-${m[1] || m[2]}"`), m[1] || m[2]);
+});
 test("the project's own page: same version everywhere, only icons and ids that exist, nothing about any project in it", () => {
-  const html = read('game/index.html'), js = read('game/game.js'), all = html + js + read('game/feed.mjs') + read('game/style.css') + read('stats.mjs') + read('project.mjs');
+  const html = read('game/index.html'), js = read('game/game.js'), all = html + js + read('game/feed.mjs') + read('game/style.css') + read('stats.mjs') + read('project.mjs') + read('art.mjs');
   assert.deepEqual([...new Set([...(all + read('app.js')).matchAll(/\?v=([\w-]+)/g)].map((m) => m[1]))].length, 1);
   for (const m of (js + read('project.mjs')).matchAll(/icon\('([\w-]+)'\)/g)) assert.ok(html.includes(`id="i-${m[1]}"`), `icon ${m[1]}`);
   for (const m of js.matchAll(/\$\('#([\w-]+)'\)/g)) if (m[1] !== 'own-fonts') assert.ok(html.includes(`id="${m[1]}"`), `#${m[1]}`);

@@ -1,8 +1,8 @@
 // One project's own page: a map of its areas with the workers in them, the team by account, and what is new.
 // The swarm sends the areas, the map and the colours (`page` in the project's ada-swarm.json); nothing about a project is written here.
 // Every value that comes from a snapshot goes through esc(), and names used in styles are checked.
-import { esc, icon, mins } from './draw.mjs?v=sm-10';
-import { plural, loginWord, modelWord } from './model.mjs?v=sm-10';
+import { esc, icon, mins } from './draw.mjs?v=sm-11';
+import { plural, loginWord, modelWord } from './model.mjs?v=sm-11';
 
 const list = (x) => (Array.isArray(x) ? x : []);
 const WORD = /^[a-z][a-z0-9-]{0,30}$/, COLOUR = /^#[0-9a-f]{6}$/i, FONT = /^[A-Za-z][A-Za-z0-9 ]{0,40}$/;
@@ -94,7 +94,7 @@ export function coachHtml(s, now) {
 
 /** What a piece added, for somebody who plays. A worker's own report counts only when it reads like a sentence and not like code. */
 export const newsText = (t) => t.news || (/[`_{}]|\w\/\w|\.\w{2,5}\b|#\d/.test(t.said || '') ? '' : t.said || '');
-const dayName = (t, now) => { const d = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5); return now - t < 36e5 ? 'In the last hour' : !d ? 'Earlier today' : d === 1 ? 'Yesterday' : new Date(t).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' }); };
+export const dayName = (t, now) => { const d = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5); return now - t < 36e5 ? 'In the last hour' : !d ? 'Earlier today' : d === 1 ? 'Yesterday' : new Date(t).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' }); };
 /** Finished pieces under the day they went in. */
 export function newsGroups(tasks, now) { const g = []; for (const t of tasks) { const name = t.finished ? dayName(t.finished, now) : 'Going in now'; if (g.at(-1)?.name === name) g.at(-1).tasks.push(t); else g.push({ name, tasks: [t] }); } return g; }
 export function newsHtml(t, now, pic = '') {
@@ -123,7 +123,7 @@ export function happened(s, e) {
 const BUILD = ['starting', 'building', 'fixing', null, undefined];
 export function board(s, area = '') {
   const mine = (l) => l.filter((t) => !area || t.area === area), open = mine(s.tasks.filter((t) => ['ready', 'proposed', 'asking', 'replan', 'stuck'].includes(t.status))), at = mine(s.tasks.filter((t) => t.status === 'working'));
-  const stop = (t) => list(t.waits).length || t.held || t.status !== 'ready';
+  const stop = (t) => list(t.waits).length || list(t.needs).length || t.held || t.status !== 'ready';
   return [
     { id: 'next', name: 'Up next', none: 'Nothing is ready to start.', tasks: open.filter((t) => !stop(t)) }, { id: 'wait', name: 'Waiting', none: 'Nothing waits for another piece.', tasks: open.filter(stop) },
     { id: 'build', name: 'Being built', none: 'Nobody is building right now.', tasks: at.filter((t) => BUILD.includes(t.phase)) },
@@ -134,6 +134,7 @@ export function board(s, area = '') {
 function cardNote(t, s, now) {
   if (t.status === 'done') return t.finished ? `${mins(now - t.finished) === 'now' ? 'just now' : `${mins(now - t.finished)} ago`}` : '';
   if (list(t.waits).length) { const n = t.waits.map((id) => s.tasks.find((x) => x.id === id)?.title).filter(Boolean); return !n.length ? 'Waits for another piece' : `Waits for ${n.length > 2 ? `“${n[0]}”, “${n[1]}” and ${n.length - 2} more` : n.map((x) => `“${x}”`).join(' and ')}`; }
+  if (list(t.needs).length) return 'Waits for your yes on its picture';
   if (t.held) return 'On hold for now';
   if (t.status === 'working') return `${stateWord(t, s)}${t.since ? `, ${mins(now - t.since)}` : ''}`;
   return t.status === 'ready' ? `Needs ${modelWord(t.model)}` : stateWord(t, s);

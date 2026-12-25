@@ -2,10 +2,10 @@
 // It can send five things, each sealed with the same key: read a chat, answer a swarm's note, pause or resume a swarm,
 // star a folder,
 // and start an orchestrator (which also needs the PIN). The laptop refuses everything else.
-import * as M from './model.mjs?v=sm-10';
-import * as D from './draw.mjs?v=sm-10';
-import { approvalMessage, noteKey } from './approvals.mjs?v=sm-10';
-import { launchJobFor, launchRefusal } from './launch.mjs?v=sm-10';
+import * as M from './model.mjs?v=sm-11';
+import * as D from './draw.mjs?v=sm-11';
+import { approvalMessage, noteKey } from './approvals.mjs?v=sm-11';
+import { launchJobFor, launchRefusal } from './launch.mjs?v=sm-11';
 
 const { esc, icon, mins } = D;
 const $ = (s) => document.querySelector(s);

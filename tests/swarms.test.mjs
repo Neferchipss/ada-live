@@ -100,3 +100,18 @@ test('pictures: only the ones a listed swarm keeps, made small once', async () =
   fs.mkdirSync(dir); fs.writeFileSync(path.join(dir, 't3.png'), 'x');
   const r = await get({ swarm: 'a', task: 3 }); assert.equal(Buffer.from(r.jpg, 'base64').toString(), 'small'); assert.ok(r.at); await get({ swarm: 'a', task: 3 }); assert.equal(n, 1);
 });
+const ART = [{ id: 2, title: 'Mill', rounds: [{ n: 1, ask: true, says: 'x', pics: [{ says: '' }, { says: '' }] }, { n: 2, ask: false, says: 'y', pics: [{ says: '' }] }] }];
+test('art: a yes or no only for a version that was asked, and only for one of its pictures', () => {
+  const l = readSwarms({ home: home(view('a', { art: ART })) }), go = (x) => checkAct({ swarm: 'a', art: 2, round: 1, ...x }, l);
+  assert.deepEqual(go({ action: 'art-yes', pick: 2, text: ' ok ' }).input, { action: 'art-yes', id: 2, round: 1, text: 'ok', pick: 2 });
+  assert.deepEqual(go({ action: 'art-no', text: 'darker' }).input, { action: 'art-no', id: 2, round: 1, text: 'darker' });
+  for (const x of [{ action: 'art-yes' }, { action: 'art-yes', pick: 3 }, { action: 'art-yes', pick: '1' }, { action: 'art-no', text: ' ' }, { action: 'art-no', text: 'x'.repeat(4001) }, { action: 'art-yes', pick: 1, round: 2 }, { action: 'art-yes', pick: 1, art: 9 }, { action: 'art-yes', pick: 1, art: '2' }]) assert.ok(go(x).err, JSON.stringify(x));
+});
+test('art pictures: only numbers from a listed version reach a file, large and small are kept apart', async () => {
+  const h = home(view('a', { art: ART })), l = readSwarms({ home: h }), dir = path.join(h, 'projects', 'a', 'art'), widths = [];
+  const get = (cmd) => swarmPicture({ swarm: 'a', ...cmd }, { swarms: l, home: h, shrink: async (f, w) => { widths.push(w); return Buffer.from(path.basename(f)); } });
+  fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, '2-1-2.png'), 'x');
+  for (const x of [{ art: 9, round: 1, pic: 1 }, { art: 2, round: 7, pic: 1 }, { art: 2, round: 1, pic: 3 }, { art: 2, round: 1, pic: 0 }, { art: '../2', round: 1, pic: 1 }, { art: 2, round: 1, pic: 1 }]) assert.equal((await get(x)).err, 'no such picture', JSON.stringify(x));
+  const r = await get({ art: 2, round: 1, pic: 2 }); assert.equal(Buffer.from(r.jpg, 'base64').toString(), '2-1-2.png');
+  await get({ art: 2, round: 1, pic: 2, big: true }); await get({ art: 2, round: 1, pic: 2 }); assert.deepEqual(widths, [720, 1600]);
+});
