@@ -1,10 +1,10 @@
 // One project's own page. It opens the same sealed feed as the main dashboard and shows the project that has a page.
-import * as M from '../model.mjs?v=sm-14';
-import * as D from '../draw.mjs?v=sm-14';
-import * as P from '../project.mjs?v=sm-14';
-import * as S from '../stats.mjs?v=sm-14';
-import * as A from '../art.mjs?v=sm-14';
-import { openFeed } from './feed.mjs?v=sm-14';
+import * as M from '../model.mjs?v=sm-15';
+import * as D from '../draw.mjs?v=sm-15';
+import * as P from '../project.mjs?v=sm-15';
+import * as S from '../stats.mjs?v=sm-15';
+import * as A from '../art.mjs?v=sm-15';
+import { openFeed } from './feed.mjs?v=sm-15';
 
 const { esc, icon, mins } = D, $ = (s) => document.querySelector(s);
 let feed = null, data = null, now = 0, newsShown = 8, peek = null, replying = '', busy = '', picBusy = false, dressed = '', area = '', allNotes = false, drawnAt = 0, kind = '', screen = 0, editing = 0;
@@ -233,7 +233,7 @@ function tap(e) {
   else if ((b = hit('card-edit'))) { editing = Number(b.dataset.cardEdit); said.delete(`c${editing}`); render(); document.querySelector(`textarea[data-draft="c${editing}:0"]`)?.focus(); }
   else if ((b = hit('look'))) { peek.look = b.dataset.look; render(); }
   else if ((b = hit('pick'))) { const on = A.items(s, answered, changed).find((x) => x.id === Number($('#own [data-part="big"]').dataset.art)); if (on) picks.set(`${on.id}:${on.q.n}`, Number(b.dataset.pick)); render(); }
-  else if ((b = hit('screen'))) { screen = Number(b.dataset.screen); render(); }
+  else if ((b = hit('screen'))) { const up = 'up' in b.dataset; screen = Number(b.dataset.screen); render(); if (up) document.querySelector('.screen')?.scrollIntoView({ block: 'start' }); }
   else if ((b = hit('kind'))) { kind = b.dataset.kind; render(); }
   else if ((b = hit('art'))) show({ art: Number(b.dataset.art) });
   else if ((b = hit('piece'))) show({ task: Number(b.dataset.piece) });

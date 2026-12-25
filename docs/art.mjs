@@ -1,8 +1,8 @@
 // The art page of a project: a card for every concept (its words first, then its pictures), what waits for a yes, and what happened.
 // Pictures are asked for one at a time, by numbers only. Every value that comes from a snapshot goes through esc().
-import { esc, icon, mins } from './draw.mjs?v=sm-14';
-import { plural } from './model.mjs?v=sm-14';
-import { pieceRow, dayName, clock } from './project.mjs?v=sm-14';
+import { esc, icon, mins } from './draw.mjs?v=sm-15';
+import { plural } from './model.mjs?v=sm-15';
+import { pieceRow, dayName, clock } from './project.mjs?v=sm-15';
 
 const list = (x) => (Array.isArray(x) ? x : []), num = (x) => (Number.isFinite(x) ? x : 0), last = (l) => l[l.length - 1];
 export const askedRound = (a) => last(list(a.rounds).filter((r) => r.ask)) || null;
@@ -57,6 +57,8 @@ export function pageHtml(s, l, group, on) {
     + '<section class="stitch"><h2>What happened</h2><div data-part="happened"></div></section>';
 }
 export const kindsHtml = (l, group) => { const g = groups(l); return g.length < 2 ? '' : [['', 'Everything', l.length], ...g.map((x) => [x, x, l.filter((a) => a.group === x).length])].map(([id, name, n]) => `<button type="button" data-kind="${esc(id)}" aria-pressed="${id === group}">${esc(name)}<span>${n}</span></button>`).join(''); };
+/** From the card up to where he can say yes, or choose one of several. */
+const toScreen = (a) => `<div class="acts"><button type="button" class="b yes" data-screen="${a.id}" data-up>${a.q.pics.length > 1 ? `See all ${a.q.pics.length} and choose` : 'Look and say yes'}</button></div>`;
 /** The words of one card. editing: its details are open, line: what became of the last try. Boxes are named c<entry>:<detail>. */
 export function cardHtml(a, editing = false, line = '', live = true) {
   const c = a.card, [i, words, cls] = stateOf(a), w = wordsState(a), key = `c${a.id}`, box = (n, name, text) => `<label><span>${esc(name)}</span><textarea data-draft="${key}:${n}" rows="1" maxlength="600">${esc(text)}</textarea></label>`;
@@ -64,7 +66,7 @@ export function cardHtml(a, editing = false, line = '', live = true) {
   const head = `<h3>${esc(a.title)}</h3>${c?.role ? `<p class="c-role">${esc(c.role)}</p>` : ''}<p class="a-state ${cls}">${icon(i)}${esc(words)}</p>`, foot = said ? `<p class="ans" role="status">${esc(said)}</p>` : '';
   if (!c) return head + foot;
   if (editing) return `${head}<div class="c-edit">${c.details.map((d, n) => box(n, d.name, d.text)).join('')}${c.details.some((d) => d.name === 'Anything else') ? '' : box(c.details.length, 'Anything else', '')}</div><div class="acts"><button type="button" class="b go" data-card-save="${a.id}">Save</button>${w === 'read' || w === 'go' ? `<button type="button" class="b yes" data-card-make="${a.id}">Save and make ${esc(make)}</button>` : ''}<button type="button" class="b quiet" data-card-cancel="${a.id}">Cancel</button></div>${foot}`;
-  return `${head}<dl>${c.details.map((d) => `<div><dt>${esc(d.name)}</dt><dd>${esc(d.text)}</dd></div>`).join('')}</dl>${c.sent || a.state === 'asks' ? '' : `${w === 'choose' ? `<div class="c-ways">${c.choices.map((x, n) => `<button type="button" class="b" data-card-way="${a.id}" data-way="${n}">${esc(x)}</button>`).join('')}</div>` : ''}<div class="acts">${w === 'read' ? `<button type="button" class="b yes" data-card-go="${a.id}">${icon('check')}Make ${esc(make)}</button>` : ''}<button type="button" class="b" data-card-edit="${a.id}">${icon('edit')}Change the details</button></div>`}${foot}`;
+  return `${head}<dl>${c.details.map((d) => `<div><dt>${esc(d.name)}</dt><dd>${esc(d.text)}</dd></div>`).join('')}</dl>${a.state === 'asks' && a.q ? toScreen(a) : c.sent ? '' : `${w === 'choose' ? `<div class="c-ways">${c.choices.map((x, n) => `<button type="button" class="b" data-card-way="${a.id}" data-way="${n}">${esc(x)}</button>`).join('')}</div>` : ''}<div class="acts">${w === 'read' ? `<button type="button" class="b yes" data-card-go="${a.id}">${icon('check')}Make ${esc(make)}</button>` : ''}<button type="button" class="b" data-card-edit="${a.id}">${icon('edit')}Change the details</button></div>`}${foot}`;
 }
 /** What he wrote into the boxes of a card, one text per detail and one for anything else. null: he changed nothing. */
 export function cardTexts(a, drafts) {
