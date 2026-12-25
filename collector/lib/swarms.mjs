@@ -12,7 +12,7 @@ import { withModels, modelPart } from './models3d.mjs';
 export const SWARM_HOME = process.env.ADA_SWARM_HOME || path.join(os.homedir(), '.ada-swarm');
 const FRESH_MS = 30e3;         // a running swarm writes every 2 s; older than this and it is not running any more
 const KEEP_MS = 30 * 86400e3;  // finished swarms stay listed for a month
-const MAX_SWARMS = 12, MAX_BYTES = 400_000;
+const MAX_SWARMS = 12, MAX_BYTES = 1_500_000; // an art page of 150 entries makes about 600 KB
 // What the page may do. Everything else (plans, retries, approvals) is the orchestrator's job on the laptop.
 const ACTIONS = new Set(['pause', 'resume', 'seen', 'reply', 'art-yes', 'art-no', 'art-card']);
 
@@ -34,7 +34,7 @@ export function readSwarms({ home = SWARM_HOME, now = Date.now() } = {}) {
       const running = v.running === true && now - v.at < FRESH_MS;
       if (!running && now - last > KEEP_MS) continue;
       const kept = v.art?.length ? artKept(path.join(root, d.name, 'state.db')) : [];
-      withCards(kept, v.art); if (v.dir) withModels(v.art || [], kept, { dir: v.dir, root: path.join(root, d.name) });
+      withCards(kept, v.art); withSteps(kept, v.art, v.tasks); if (v.dir) withModels(v.art || [], kept, { dir: v.dir, root: path.join(root, d.name) });
       const agents = agentWork(path.join(root, d.name, 'state.db')); // what each agent did so far
       const { at, ...rest } = v; // `at` moves every 2 s and would make every snapshot look new
       out.push({ ...rest, ...(agents ? { agents } : {}), running, last });
@@ -52,6 +52,19 @@ function artKept(file) {
 function withCards(kept, art) {
   if (!Array.isArray(art) || art.some((a) => 'card' in a)) return;
   for (const x of kept) { const a = art.find((y) => y.id === x.id); if (a && x.card) { const { n, at, role, details, looks, credits, go, choices, choice } = x.card; a.card = { n, at, role, details, looks, credits, go, choices, choice }; } }
+}
+
+/** The same for the steps of an entry and what each round of pictures shows. Tasks that were dropped leave their step. */
+function withSteps(kept, art, tasks) {
+  if (!Array.isArray(art) || art.some((a) => 'steps' in a)) return;
+  const here = new Set(tasks.map((t) => t.id));
+  for (const x of kept) {
+    const a = art.find((y) => y.id === x.id);
+    if (!a) continue;
+    // a dashboard only gets the tasks that still count; one that is older than the list it gets has long been done
+    if (Array.isArray(x.steps)) a.steps = x.steps.map((s) => (s.tasks ? { ...s, tasks: s.tasks.filter((id) => here.has(id) || tasks.length >= 200) } : s));
+    for (const r of a.rounds || []) { const kind = x.rounds?.find((y) => y.n === r.n)?.kind; if (kind) r.kind = kind; }
+  }
 }
 
 /** The installed ada-swarm program, or null. */

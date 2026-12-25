@@ -116,6 +116,17 @@ test('art cards: only the version he saw, only his words, and a team from before
   for (const x of [{}, { go: 'yes' }, { go: true, round: 2 }, { go: true, art: 9 }, { texts: ['a'] }, { texts: ['a', 'b', 'c', 'd'] }, { texts: ['a', 1] }, { texts: ['a', 'x'.repeat(601)] }, { texts: 'ab' }, { choice: 2 }, { choice: '1' }]) assert.ok(go(x).err, JSON.stringify(x));
   assert.ok(checkAct({ swarm: 'a', action: 'art-card', art: 2, round: 1, go: true }, readSwarms({ home: home(view('a', { art: ART })) })).err);
 });
+test('a project with a full art page is still shown', () => {
+  const art = Array.from({ length: 150 }, (_, i) => ({ id: i + 1, title: 'Heron', card: null, steps: [], rounds: [], says: 'x'.repeat(4000) }));
+  assert.equal(readSwarms({ home: home(view('a', { art })) })[0]?.art.length, 150);
+});
+test('art steps: a team from before them still hands them on, without the tasks that were dropped', () => {
+  const art = [{ id: 2, title: 'Mill', rounds: [{ n: 1, ask: true, says: 'x', pics: [] }] }, { id: 3, title: 'Heron', rounds: [] }], h = home(view('a', { art, tasks: [{ id: 4, status: 'done' }] })), db = new DatabaseSync(path.join(h, 'projects', 'a', 'state.db'));
+  const steps = [{ name: 'Shape', side: 'asset', tasks: [4, 5] }, { name: 'Sound', side: 'asset', done: false, wait: 'Pick one.' }];
+  db.exec('CREATE TABLE kv(k TEXT PRIMARY KEY, v TEXT)'); db.prepare('INSERT INTO kv VALUES(?,?)').run('art', JSON.stringify([{ id: 2, steps, rounds: [{ n: 1, kind: 'asset' }] }, { id: 3 }])); db.close();
+  const [a, b] = readSwarms({ home: h })[0].art;
+  assert.deepEqual(a.steps, [{ ...steps[0], tasks: [4] }, steps[1]]); assert.equal(a.rounds[0].kind, 'asset'); assert.equal('steps' in b, false);
+});
 test('agents: sessions, checks, advice and changes are read from the records, and a team without them still shows up', () => {
   const h = home(view('a'), view('b')), db = new DatabaseSync(path.join(h, 'projects', 'a', 'state.db')), t = Date.now() - 36e5, m = 6e4;
   db.exec('CREATE TABLE attempts (id INTEGER PRIMARY KEY, task INTEGER, role TEXT, model TEXT, started INTEGER, ended INTEGER, outcome TEXT, agent TEXT); CREATE TABLE events (id INTEGER PRIMARY KEY, at INTEGER, kind TEXT, task INTEGER, text TEXT); CREATE TABLE kv (k TEXT, v TEXT)');

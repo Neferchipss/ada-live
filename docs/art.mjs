@@ -1,9 +1,10 @@
-// The art page of a project: a card for every concept (its words first, then its pictures), what waits for a yes, and what happened.
+// The art page of a project: what waits for a yes, how far every asset is, a card for every entry (concepts and assets apart), and what happened.
+// An entry is a concept until its concept steps are done, then an asset.
 // Pictures are asked for one at a time, by numbers only. Every value that comes from a snapshot goes through esc().
-import { esc, icon, mins } from './draw.mjs?v=sm-19';
-import { plural } from './model.mjs?v=sm-19';
-import { pieceRow, dayName, clock } from './project.mjs?v=sm-19';
-import { moveList, standing, movesInShort } from './moves.mjs?v=sm-19';
+import { esc, icon, mins } from './draw.mjs?v=sm-21';
+import { plural } from './model.mjs?v=sm-21';
+import { pieceRow, dayName, clock } from './project.mjs?v=sm-21';
+import { moveList, standing, movesInShort } from './moves.mjs?v=sm-21';
 
 const list = (x) => (Array.isArray(x) ? x : []), num = (x) => (Number.isFinite(x) ? x : 0), last = (l) => l[l.length - 1];
 export const askedRound = (a) => last(list(a.rounds).filter((r) => r.ask)) || null;
@@ -13,8 +14,42 @@ export function items(s, answered = new Map(), changed = new Map()) {
   return list(s?.art).map((a) => {
     const q = askedRound(a), mine = q && answered.get(`${a.id}:${q.n}`), at = (ids) => list(ids).map((id) => s.tasks.find((t) => t.id === id)).filter(Boolean);
     const c = a.card && { ...a.card, details: list(a.card.details) }, own = c && changed.get(a.id), card = own?.n === c?.n ? c && { ...c, ...own, sent: true } : c;
-    return { ...a, rounds: list(a.rounds), card: card || null, q, state: mine || a.state, holds: at(a.holds), from: at(a.from) };
+    const x = { ...a, rounds: list(a.rounds), card: card || null, q, state: mine || a.state, holds: at(a.holds), from: at(a.from) };
+    x.track = track(x, s);
+    x.phase = x.track.some((k) => k.side === 'concept' && k.st !== 'done') ? 'concept' : 'asset';
+    return x;
   });
+}
+const BUSY = ['working', 'queued', 'merging', 'owner'];
+const busy = (l) => l.some((t) => BUSY.includes(t.status));
+/** The steps of an entry, each done, now (worked on), you (it waits for him) or next. An entry without steps gets them from what is known. */
+function track(a, s) {
+  const asking = a.state === 'asks', unread = ['read', 'choose'].includes(wordsState(a)), linked = [...new Set([...a.from, ...a.holds])];
+  const built = linked.length > 0 && linked.every((t) => t.status === 'done');
+  // a picture of the real thing that asks doesn't take back the yes to the concept
+  const yes = a.state === 'yes' || (asking && a.q?.kind === 'asset' && a.rounds.some((r) => r.answer?.yes));
+  let steps = list(a.steps).map((x) => {
+    const ids = list(x.tasks), ts = ids.map((id) => s.tasks.find((t) => t.id === id)).filter(Boolean);
+    // a task that is no longer in the list was finished long ago
+    const over = ids.length - ts.length + ts.filter((t) => t.status === 'done').length;
+    const st = x.yes ? (yes ? 'done' : asking && a.q?.kind !== 'asset' ? 'you' : 'next') : x.words ? (a.card?.go ? 'done' : unread ? 'you' : 'next')
+      : x.tasks ? (ids.length && over === ids.length ? 'done' : busy(ts) || over ? 'now' : 'next') : x.done === true ? 'done' : 'next';
+    const wait = st !== 'done' && x.wait ? String(x.wait) : '';
+    return { name: String(x.name), side: x.side === 'concept' ? 'concept' : 'asset', yes: !!x.yes, ts, of: ids.length, over, wait, st: wait ? 'you' : st };
+  });
+  if (!steps.length) {
+    // no pictures were ever asked for: the workers made it straight away
+    const straight = built && !a.card?.looks && a.state === 'made' && !a.rounds.some((r) => r.ask), drawn = a.rounds.length > 0 || a.state === 'yes' || straight;
+    const step = (name, side, ts, st, x = {}) => ({ name, side, ts, of: ts.length, over: ts.filter((t) => t.status === 'done').length, wait: '', st, ...x });
+    const real = drawn ? linked : a.holds, done = real.length > 0 && real.every((t) => t.status === 'done');
+    steps = [step('Pictures', 'concept', drawn ? [] : a.from, drawn ? 'done' : busy(a.from) ? 'now' : 'next'), step('Your yes', 'concept', [], yes || straight ? 'done' : 'next', { yes: true }),
+      step('Build', 'asset', real, done ? 'done' : busy(real) || real.some((t) => t.status === 'done') ? 'now' : 'next')];
+  }
+  if ((asking || unread) && !steps.some((k) => k.st === 'you')) {
+    const real = asking && a.q?.kind === 'asset', k = steps.find((x) => x.st !== 'done' && (!real || x.side === 'asset')) || steps.find((x) => x.yes) || steps.at(-1);
+    k.st = 'you';
+  }
+  return [...steps, { name: 'In the game', side: 'asset', ts: [], of: 0, over: 0, wait: '', st: steps.every((k) => k.st === 'done') ? 'done' : 'next' }];
 }
 /** read: he can change the words and let the pictures be made, go: he has, choose and chosen: he says what happens with it, '': the card doesn't need him now */
 export function wordsState(a) {
@@ -48,20 +83,64 @@ export function tableHtml(facts, on) {
 
 /** Which picture stands for an entry: the newest one, his own choice, or what a worker has just made. */
 export function face(a) {
-  const r = a.state === 'asks' ? a.q : last(a.rounds), all = r ? [{ art: a.id, round: r.n, pic: (r === a.q && r.answer?.pick) || 1, at: r.at }] : [];
-  if (a.state !== 'asks') for (const t of [...a.from, ...a.holds]) if (t.picture) all.push({ task: t.id, at: t.picture });
+  const made = [...new Set([...a.from, ...a.holds, ...list(a.track).flatMap((k) => k.ts)])], r = a.state === 'asks' ? a.q : last(a.rounds), all = r ? [{ art: a.id, round: r.n, pic: (r === a.q && r.answer?.pick) || 1, at: r.at }] : [];
+  if (a.state !== 'asks') for (const t of made) if (t.picture) all.push({ task: t.id, at: t.picture });
   return all.sort((x, y) => num(y.at) - num(x.at))[0] || null;
 }
+const lower = (s) => (/^.[A-Z]/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1));
+const DOING = { testing: 'being tested', reviewing: 'being checked', fixing: 'being fixed' };
+/** What is happening with it now, in one short sentence: [icon, words, class]. */
 export function stateOf(a) {
   if (a.state === 'asks') return ['eye', 'Waits for your yes', 'you'];
-  const w = wordsState(a);
+  const w = wordsState(a), k = a.track, tasks = k.flatMap((x) => x.ts);
   if (w === 'choose') return ['choice', 'You choose what happens', 'you'];
-  if (w === 'chosen') return ['check', `You chose: ${a.card.choices[a.card.choice]}`, ''];
-  if (w) return w === 'read' ? ['edit', 'Read it, change what you like', 'you'] : ['check', 'You approved it, the pictures come next', ''];
+  if (w === 'read') return ['edit', 'Read it, change what you like', 'you'];
+  if (k.every((x) => x.st === 'done')) return ['check', 'In the game', 'in'];
+  const asks = k.find((x) => x.wait);
+  if (asks) return ['eye', asks.wait, 'you'];
+  if (tasks.some((t) => t.status === 'owner')) return ['eye', 'Waits for you to check it', 'you'];
+  const now = k.find((x) => x.st === 'now' && busy(x.ts));
+  if (now) { const t = now.ts.find((x) => x.status === 'working'); return ['build', `${now.name}: ${t ? DOING[t.phase] || 'being worked on' : 'going into the game'}`, '']; }
+  const stuck = k.find((x) => x.st !== 'done' && x.ts.some((t) => t.status === 'stuck'));
+  if (stuck) return ['flag', `${stuck.name}: stuck for now`, ''];
   if (a.state === 'no') return ['edit', 'You asked for a change', ''];
-  const all = [...a.from, ...a.holds], on = (l) => l.some((t) => ['working', 'queued', 'merging', 'owner'].includes(t.status));
-  if (a.state === 'yes') return a.holds.length && a.holds.every((t) => t.status === 'done') ? ['check', 'In the game', 'in'] : on(a.holds) ? ['build', 'You said yes, being built', ''] : ['check', a.holds.length ? 'You said yes, waits its turn' : 'You said yes', ''];
-  return on(all) ? ['build', 'Being made', ''] : ['dots', a.rounds.length ? 'More to come' : 'Not started yet', ''];
+  if (w === 'chosen') return ['check', `You chose: ${a.card.choices[a.card.choice]}`, ''];
+  if (w === 'go' && !a.rounds.length) return ['check', 'You approved it, the pictures come next', ''];
+  const part = k.find((x) => x.st === 'now');
+  if (part) return ['dots', part.of > 1 ? `${part.name}: ${part.over} of ${part.of} done` : `${part.name}: under way`, ''];
+  const next = k.find((x) => x.st !== 'done');
+  return ['dots', k.some((x) => x.st === 'done') ? `Next: ${lower(next.name)}` : 'Not started yet', ''];
+}
+/** Rows that need him first, then what is worked on, then the rest, finished ones last. */
+export const urgency = (a) => (stateOf(a)[2] === 'you' || a.track.some((k) => k.st === 'you') ? 0 : a.track.every((k) => k.st === 'done') ? 3 : a.track.some((k) => k.st === 'now') ? 1 : 2);
+const SAID = { done: 'done', now: 'being worked on', you: 'waits for you', next: 'still to come' };
+const PHASES = { concept: ['edit', 'Concept'], asset: ['cube', 'Asset'] };
+const isA = (a) => `<span class="c-is">${icon(PHASES[a.phase][0])}${PHASES[a.phase][1]}</span>`;
+/** The thread of steps, sewn as far as it is done. small: only the marks, the names are for a screen reader. */
+export const trackHtml = (a, small = false) => `<span class="track${small ? ' small' : ''}" role="list">${a.track.map((k, i) => `<span role="listitem" class="k is-${k.st}${i && k.side === 'asset' && a.track[i - 1].side === 'concept' ? ' fold' : ''}"><i aria-hidden="true"></i><span class="${small ? 'sr' : 'k-n'}">${esc(k.name)}</span><span class="sr">, ${SAID[k.st]}</span></span>`).join('')}</span>`;
+const count = (n, word) => (n ? plural(n, word) : `no ${word}s`);
+export function sumLine(l) {
+  const assets = l.filter((a) => a.phase === 'asset'), inGame = assets.filter((a) => a.track.every((k) => k.st === 'done')).length;
+  const s = `${count(l.length - assets.length, 'concept')}, ${count(assets.length, 'asset')}${assets.length ? `, ${inGame || 'none'} of them in the game` : ''}`;
+  return s[0].toUpperCase() + s.slice(1);
+}
+/** The progress board without what changes often: a row for every asset, by group, the most urgent group and row first. */
+export function boardHtml(l, group = '') {
+  const rows = wall(l, group).filter((a) => a.phase === 'asset').sort((a, b) => urgency(a) - urgency(b) || a.id - b.id), names = [...new Set(rows.map((a) => a.group))];
+  if (!rows.length) return '<p class="muted">No assets yet. A concept moves here when you have said yes to it.</p>';
+  return names.map((g) => `<div class="p-group">${names.length > 1 || g ? `<h3>${esc(g || 'Other')}</h3>` : ''}<ul>${rows.filter((a) => a.group === g).map((a) => `<li><button type="button" class="p-row" data-art="${a.id}"><span class="shot p-shot${face(a) ? '' : ' none'}" data-thumb="${a.id}">${icon('cube')}</span><span class="p-in" data-row="${a.id}"></span></button></li>`).join('')}</ul></div>`).join('');
+}
+export function rowHtml(a) {
+  const [i, words, cls] = stateOf(a);
+  return `<span class="p-name"><b>${esc(a.title)}</b><span class="a-state ${cls}">${icon(i)}${esc(words)}</span></span>${trackHtml(a)}`;
+}
+/** The cards of the two kinds, in the order they are shown. Those with a picture and those with only words stand apart, so that the small ones stay small. */
+export function sections(l, group = '') {
+  const all = wall(l, group), split = (x) => {
+    const seen = x.filter(face), bare = x.filter((a) => !face(a)), first = bare.some((a) => stateOf(a)[2] === 'you') && !seen.some((a) => stateOf(a)[2] === 'you');
+    return (first ? [bare, seen] : [seen, bare]).filter((y) => y.length);
+  };
+  return { concept: split(all.filter((a) => a.phase === 'concept')), asset: split(all.filter((a) => a.phase === 'asset').sort((a, b) => urgency(a) - urgency(b))) };
 }
 export const groups = (l) => [...new Set(l.map((a) => a.group).filter(Boolean))].sort((a, b) => a.localeCompare(b));
 const rank = (a) => (a.state === 'asks' ? 0 : ['read', 'choose'].includes(wordsState(a)) ? 1 : { no: 2, made: 3, yes: 4 }[a.state]);
@@ -69,14 +148,18 @@ const rank = (a) => (a.state === 'asks' ? 0 : ['read', 'choose'].includes(wordsS
 const quarter = (a) => Math.floor(num(face(a)?.at) / 9e5);
 export const wall = (l, group = '') => l.filter((a) => !group || a.group === group).sort((a, b) => rank(a) - rank(b) || quarter(b) - quarter(a) || a.id - b.id);
 
-export const shape = (l, group, on) => ['art', waiting(l).length > 0, on?.id, on?.q.n, on?.q.pics.length, wall(l, group).map((a) => [a.id, !!face(a), !!a.card?.looks]), groups(l), l.filter(hasModel).map((a) => [a.id, !!a.model.game])];
+export const shape = (l, group, on) => ['art', waiting(l).length > 0, on?.id, on?.q.n, on?.q.pics.length, Object.values(sections(l, group)).map((x) => x.map((y) => y.map((a) => [a.id, !!face(a), !!a.card?.looks]))), groups(l), l.filter(hasModel).map((a) => [a.id, !!a.model.game])];
 export function pageHtml(s, l, group, on) {
-  const n = waiting(l).length, r = toRead(l).length;
+  const n = waiting(l).length, r = toRead(l).length, two = sections(l, group);
+  const card = (kind, a) => `<li class="card ${kind}${a.card?.looks ? ' tall' : ''}${face(a) ? '' : ' bare'}"><div class="c-in">${face(a) ? `<div class="c-frame"><button type="button" class="c-pic" data-art="${a.id}" data-see="${a.id}" aria-label="Every picture of ${esc(a.title)}"></button></div>` : ''}<div class="c-say" data-tile="${a.id}"></div></div></li>`;
+  const cards = (kind, title, lede, none) => `<section class="stitch of-${kind}"><h2>${title}</h2><p class="lede">${lede}</p>${two[kind].length ? two[kind].map((x) => `<ul class="cards ${kind}s${face(x[0]) ? '' : ' bares'}">${x.map((a) => card(kind, a)).join('')}</ul>`).join('') : `<p class="muted">${none}</p>`}</section>`;
   return `<header class="s-head"><h1>Art</h1><p>${n ? `<b>${plural(n, 'picture')} ${n === 1 ? 'waits' : 'wait'} for your yes.</b> ` : ''}${r ? `<b>${plural(r, 'card')} ${r === 1 ? 'waits' : 'wait'} for you.</b> ` : ''}Nothing goes into the game before you say yes.</p></header>`
     + (on ? `<section class="screen" aria-label="Waiting for your yes"><div class="s-film"><button type="button" class="s-big" data-art="${on.id}" data-part="big" aria-label="Open ${esc(on.title)}"></button>${on.q.pics.length > 1 ? `<div class="s-pick${on.card?.looks ? ' tall' : ''}" role="group" aria-label="Choose one" data-part="pick"></div>` : ''}</div><div class="s-say"><h2>${esc(on.title)}</h2><p class="s-words">${esc(on.q.says)}</p>${turn(on)}<div data-part="facts"></div><div data-part="answer"></div></div></section>` : '')
     + (n > 1 ? '<div class="s-more" data-part="more"></div>' : '')
+    + (l.length ? '<section class="stitch progress"><h2 data-part="sum"></h2><div class="chips" role="group" aria-label="Show one kind" data-part="kinds"></div><div class="p-board" data-part="board"></div></section>' : '')
+    + cards('concept', 'Concepts', 'How it should look. Nothing is built yet.', 'No concepts open.')
+    + cards('asset', 'Assets', 'The real thing, being built or already in the game.', 'No assets yet.')
     + (l.some(hasModel) ? `<section class="stitch"><h2>In 3D</h2><p class="lede">Finished models. Open one, turn it, come close, and put a person next to it.</p><ul class="shelf">${l.filter(hasModel).sort((a, b) => a.id - b.id).map((a) => `<li><button type="button" data-model="${a.id}"><span class="shot" data-shelf="${a.id}">${icon('cube')}</span><b>${esc(a.title)}</b><span>${a.model.game ? 'In the game' : 'Not in the game yet'}</span>${movesInShort(a.model.moves) ? `<span>Moves: ${esc(movesInShort(a.model.moves))}</span>` : ''}</button></li>`).join('')}</ul></section>` : '')
-    + `<section class="stitch"><h2>The cards</h2><p class="lede">Read the words and change what you like. Pictures that cost credits are only made when you press the yellow button.</p><div class="chips" role="group" aria-label="Show one kind" data-part="kinds"></div>${l.length ? `<ul class="cards">${wall(l, group).map((a) => `<li class="card${a.card?.looks ? ' tall' : ''}"><div class="c-in">${face(a) ? `<button type="button" class="c-pic" data-art="${a.id}" data-see="${a.id}" aria-label="Every picture of ${esc(a.title)}"></button>` : '<p class="c-pic none"><span>No picture yet</span></p>'}<div class="c-say" data-tile="${a.id}"></div></div></li>`).join('')}</ul>` : '<p class="muted">No cards yet.</p>'}</section>`
     + '<section class="stitch"><h2>What happened</h2><div data-part="happened"></div></section>';
 }
 export const kindsHtml = (l, group) => { const g = groups(l); return g.length < 2 ? '' : [['', 'Everything', l.length], ...g.map((x) => [x, x, l.filter((a) => a.group === x).length])].map(([id, name, n]) => `<button type="button" data-kind="${esc(id)}" aria-pressed="${id === group}">${esc(name)}<span>${n}</span></button>`).join(''); };
@@ -86,10 +169,13 @@ const toScreen = (a) => `<div class="acts"><button type="button" class="b yes" d
 export function cardHtml(a, editing = false, line = '', live = true) {
   const c = a.card, [i, words, cls] = stateOf(a), w = wordsState(a), key = `c${a.id}`, box = (n, name, text) => `<label><span>${esc(name)}</span><textarea data-draft="${key}:${n}" rows="1" maxlength="600">${esc(text)}</textarea></label>`;
   const make = c?.looks ? `the ${c.looks === 1 ? 'picture' : `${c.looks} pictures`}${c.credits ? `, ${plural(c.credits, 'credit')}` : ''}` : '', said = line || (c?.sent ? 'Saved.' : live ? '' : 'The laptop isn’t connected right now, so nothing can be sent.');
-  const head = `<h3>${esc(a.title)}</h3>${c?.role ? `<p class="c-role">${esc(c.role)}</p>` : ''}<p class="a-state ${cls}">${icon(i)}${esc(words)}</p>${turn(a)}`, foot = said ? `<p class="ans" role="status">${esc(said)}</p>` : '';
+  const head = `${isA(a)}<h3>${esc(a.title)}</h3>${c?.role ? `<p class="c-role">${esc(c.role)}</p>` : ''}<p class="a-state ${cls}">${icon(i)}${esc(words)}</p>${trackHtml(a, true)}${turn(a)}`, foot = said ? `<p class="ans" role="status">${esc(said)}</p>` : '';
   if (!c) return head + foot;
   if (editing) return `${head}<div class="c-edit">${c.details.map((d, n) => box(n, d.name, d.text)).join('')}${c.details.some((d) => d.name === 'Anything else') ? '' : box(c.details.length, 'Anything else', '')}</div><div class="acts"><button type="button" class="b go" data-card-save="${a.id}">Save</button>${w === 'read' || w === 'go' ? `<button type="button" class="b yes" data-card-make="${a.id}">Save and make ${esc(make)}</button>` : ''}<button type="button" class="b quiet" data-card-cancel="${a.id}">Cancel</button></div>${foot}`;
-  return `${head}<dl>${c.details.map((d) => `<div><dt>${esc(d.name)}</dt><dd>${esc(d.text)}</dd></div>`).join('')}</dl>${a.state === 'asks' && a.q ? toScreen(a) : c.sent ? '' : `${w === 'choose' ? `<div class="c-ways">${c.choices.map((x, n) => `<button type="button" class="b" data-card-way="${a.id}" data-way="${n}">${esc(x)}</button>`).join('')}</div>` : ''}<div class="acts">${w === 'read' ? `<button type="button" class="b yes" data-card-go="${a.id}">${icon('check')}Make ${esc(make)}</button>` : ''}<button type="button" class="b" data-card-edit="${a.id}">${icon('edit')}Change the details</button></div>`}${foot}`;
+  const dl = `<dl>${c.details.map((d) => `<div><dt>${esc(d.name)}</dt><dd>${esc(d.text)}</dd></div>`).join('')}</dl>`;
+  // the words stay folded where they are settled, or where there is no picture yet; never when he has to read them
+  const fold = (a.phase === 'asset' || !face(a)) && a.state !== 'asks' && w !== 'read' && w !== 'choose' && c.details.length;
+  return `${head}${fold ? `<details class="c-words"><summary>Description</summary>${dl}</details>` : dl}${a.state === 'asks' && a.q ? toScreen(a) : c.sent ? '' : `${w === 'choose' ? `<div class="c-ways">${c.choices.map((x, n) => `<button type="button" class="b" data-card-way="${a.id}" data-way="${n}">${esc(x)}</button>`).join('')}</div>` : ''}<div class="acts">${w === 'read' ? `<button type="button" class="b yes" data-card-go="${a.id}">${icon('check')}Make ${esc(make)}</button>` : ''}<button type="button" class="b" data-card-edit="${a.id}">${icon('edit')}Change the details</button></div>`}${foot}`;
 }
 /** What he wrote into the boxes of a card, one text per detail and one for anything else. null: he changed nothing. */
 export function cardTexts(a, drafts) {
@@ -126,14 +212,18 @@ export function storyHtml(l, now) {
   const all = story(l);
   return all.length ? `<ol class="feed">${all.map((x) => `<li>${icon(x.icon)}<button type="button" data-art="${x.art}">${esc(x.text)}</button><time>${esc(new Date(x.at).toDateString() === new Date(now).toDateString() ? clock(x.at) : dayName(x.at, now))}</time></li>`).join('')}</ol>` : '<p class="muted">Nothing yet.</p>';
 }
-/** One entry in the window: its newest picture large, every earlier version, and the pieces it belongs to. */
+/** One entry in the window: its newest picture large, the concept and asset pictures apart, and every step with its pieces. */
 export function entryHtml(s, a, look, src, now) {
-  const [i, words, cls] = stateOf(a), shown = a.rounds.flatMap((r) => r.pics.map((p, k) => ({ key: `${r.n}.${k + 1}`, r, k: k + 1, p }))), tasks = [...new Set([...a.from, ...a.holds])], made = tasks.filter((t) => t.picture).map((t) => ({ key: `t${t.id}`, t }));
+  const [i, words, cls] = stateOf(a), asked = a.track.some((k) => k.side === 'concept' && k.yes);
+  const shown = a.rounds.flatMap((r) => r.pics.map((p, k) => ({ key: `${r.n}.${k + 1}`, side: r.kind || (asked ? 'concept' : 'asset'), r, k: k + 1, p })));
+  const tasks = [...new Set([...a.from, ...a.holds, ...a.track.flatMap((k) => k.ts)])], made = tasks.filter((t) => t.picture).map((t) => ({ key: `t${t.id}`, side: a.track.find((k) => k.ts.includes(t))?.side || 'asset', t }));
   const all = [...shown, ...made], on = all.find((x) => x.key === look) || null;
   const label = (x) => (x.t ? 'In the making' : `Version ${x.r.n}${x.r.pics.length > 1 ? `, picture ${x.k}` : ''}`), big = on && src(on, true);
-  return `<h2 id="piece-title">${esc(a.title)}</h2><p class="a-state ${cls}">${icon(i)}${esc(words)}</p>${turn(a)}${on ? `<span class="shot large">${big ? `<img src="${esc(big)}" alt="${esc(on.t ? on.t.title : on.r.says)}">` : 'The picture is on its way.'}</span><p>${esc(on.t ? on.t.title : [on.r.says, on.p.says].filter(Boolean).join(' '))}</p>${on.r?.answer ? `<p class="said">${on.r.answer.yes ? 'You said yes' : `You: “${esc(on.r.answer.text)}”`}, ${esc(mins(now - on.r.answer.at) === 'now' ? 'just now' : `${mins(now - on.r.answer.at)} ago`)}</p>` : ''}` : '<p>No picture yet.</p>'}`
-    + (all.length > 1 ? `<div class="s-pick${a.card?.looks ? ' tall' : ''}" role="group" aria-label="Every picture of it">${all.map((x) => `<button type="button" data-look="${esc(x.key)}" aria-pressed="${x === on}"><span class="shot">${src(x) ? `<img src="${esc(src(x))}" alt="">` : ''}</span><span>${esc(label(x))}</span></button>`).join('')}</div>` : '')
-    + (tasks.length ? `<h3>Its pieces</h3><ul class="in-room">${tasks.map((t) => pieceRow(t, s)).join('')}</ul>` : '');
+  const strip = (side, title, none) => { const l = all.filter((x) => x.side === side); return `<div class="strip-of ${side}"><h3>${title}</h3>${l.length ? `<div class="s-pick${a.card?.looks && side === 'concept' ? ' tall' : ''}" role="group" aria-label="${title} pictures">${l.map((x) => `<button type="button" data-look="${esc(x.key)}" aria-pressed="${x === on}"><span class="shot">${src(x) ? `<img src="${esc(src(x))}" alt="">` : ''}</span><span>${esc(label(x))}</span></button>`).join('')}</div>` : `<p class="muted">${none}</p>`}</div>`; };
+  const pieces = (l) => (l.length ? `<ul class="in-room">${l.map((t) => pieceRow(t, s)).join('')}</ul>` : ''), rest = tasks.filter((t) => !a.track.some((k) => k.ts.includes(t)));
+  const cap = (x) => x[0].toUpperCase() + x.slice(1);
+  return `<h2 id="piece-title">${esc(a.title)}</h2>${isA(a)}<p class="a-state ${cls}">${icon(i)}${esc(words)}</p>${turn(a)}<div class="e-cols"><div class="e-pics">${on ? `<span class="shot large ${on.side}">${big ? `<img src="${esc(big)}" alt="${esc(on.t ? on.t.title : on.r.says)}">` : 'The picture is on its way.'}</span><p>${esc(on.t ? on.t.title : [on.r.says, on.p.says].filter(Boolean).join(' '))}</p>${on.r?.answer ? `<p class="said">${on.r.answer.yes ? 'You said yes' : `You: “${esc(on.r.answer.text)}”`}, ${esc(mins(now - on.r.answer.at) === 'now' ? 'just now' : `${mins(now - on.r.answer.at)} ago`)}</p>` : ''}` : ''}</div>`
+    + `<div class="e-steps"><h3>Steps</h3><ol class="steps">${a.track.map((k) => `<li class="is-${k.st}"><i aria-hidden="true"></i><p><b>${esc(k.name)}</b><span>${cap(SAID[k.st])}</span></p>${k.wait ? `<p class="wait">${esc(k.wait)}</p>` : ''}${pieces(k.ts)}</li>`).join('')}</ol>${rest.length ? `<h3>Other pieces</h3>${pieces(rest)}` : ''}</div><div class="e-all">${strip('concept', 'Concept', 'No concept picture yet.')}${strip('asset', 'Asset', 'Nothing built to show yet.')}</div></div>`;
 }
 /** The picture the window opens with. */
 export const firstLook = (a) => { const f = face(a); return !f ? '' : f.task ? `t${f.task}` : `${f.round}.${f.pic}`; };
