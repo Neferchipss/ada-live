@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { normPath } from './util.mjs';
 import { agentWork } from './agents.mjs';
+import { withModels, modelPart } from './models3d.mjs';
 
 export const SWARM_HOME = process.env.ADA_SWARM_HOME || path.join(os.homedir(), '.ada-swarm');
 const FRESH_MS = 30e3;         // a running swarm writes every 2 s; older than this and it is not running any more
@@ -32,7 +33,8 @@ export function readSwarms({ home = SWARM_HOME, now = Date.now() } = {}) {
       const last = Math.max(0, ...[v.events, v.posts, v.blocks].flatMap((l) => (l || []).map((e) => e.at || 0))) || v.at; // brand new: when it was written
       const running = v.running === true && now - v.at < FRESH_MS;
       if (!running && now - last > KEEP_MS) continue;
-      withCards(path.join(root, d.name, 'state.db'), v.art);
+      const kept = v.art?.length ? artKept(path.join(root, d.name, 'state.db')) : [];
+      withCards(kept, v.art); if (v.dir) withModels(v.art || [], kept, { dir: v.dir, root: path.join(root, d.name) });
       const agents = agentWork(path.join(root, d.name, 'state.db')); // what each agent did so far
       const { at, ...rest } = v; // `at` moves every 2 s and would make every snapshot look new
       out.push({ ...rest, ...(agents ? { agents } : {}), running, last });
@@ -41,13 +43,15 @@ export function readSwarms({ home = SWARM_HOME, now = Date.now() } = {}) {
   return out.sort((a, b) => b.running - a.running || b.last - a.last).slice(0, MAX_SWARMS);
 }
 
-/** A team that was started before cards existed doesn't hand them on yet: read them where ada-swarm keeps them. */
-function withCards(file, art) {
-  if (!Array.isArray(art) || !art.length || art.some((a) => 'card' in a) || !fs.existsSync(file)) return;
-  try {
-    const db = new DatabaseSync(file, { readOnly: true });
-    try { for (const x of JSON.parse(db.prepare("SELECT v FROM kv WHERE k='art'").get()?.v || '[]')) { const a = art.find((y) => y.id === x.id); if (a && x.card) { const { n, at, role, details, looks, credits, go, choices, choice } = x.card; a.card = { n, at, role, details, looks, credits, go, choices, choice }; } } } finally { db.close(); }
-  } catch { /* busy: the next look has them */ }
+/** The art page's entries as ada-swarm keeps them. */
+function artKept(file) {
+  if (!fs.existsSync(file)) return [];
+  try { const db = new DatabaseSync(file, { readOnly: true }); try { return JSON.parse(db.prepare("SELECT v FROM kv WHERE k='art'").get()?.v || '[]'); } finally { db.close(); } } catch { return []; /* busy: the next look has them */ }
+}
+/** A team that was started before cards existed doesn't hand them on yet. */
+function withCards(kept, art) {
+  if (!Array.isArray(art) || art.some((a) => 'card' in a)) return;
+  for (const x of kept) { const a = art.find((y) => y.id === x.id); if (a && x.card) { const { n, at, role, details, looks, credits, go, choices, choice } = x.card; a.card = { n, at, role, details, looks, credits, go, choices, choice }; } }
 }
 
 /** The installed ada-swarm program, or null. */
@@ -100,6 +104,7 @@ const kept = new Map(); // small copies of pictures already sent
 /** The newest picture of one task, small enough for a phone. Only the pictures a listed swarm keeps itself. */
 export async function swarmPicture(cmd, { swarms = readSwarms(), home = SWARM_HOME, shrink = small } = {}) {
   const s = swarms.find((x) => x.id === cmd.swarm), big = cmd.big === true;
+  if (cmd.model === true) { const root = path.join(home, 'projects', String(s?.id)); return modelPart(cmd, { swarm: s, list: s ? artKept(path.join(root, 'state.db')) : [], root }); }
   let file = null, st;
   if (cmd.art != null) file = artFile(s, cmd, home);
   else { const t = Number.isSafeInteger(cmd.task) && s?.tasks.find((x) => x.id === cmd.task); if (t) file = path.join(home, 'projects', s.id, 'pictures', `t${t.id}.png`); }

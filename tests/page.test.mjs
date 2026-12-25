@@ -245,3 +245,12 @@ test("the project's own page opens the feed with the password, refuses a wrong o
   const b = make(); assert.equal(await b.restore(), true); assert.equal(got.length, 2);
   a.lock(); b.lock(); assert.equal(store.size, 0); assert.equal(await make().restore(), false);
 });
+test('the turntable: only entries with a model lead to it, it says what it shows, and text never becomes markup', async () => {
+  const A = await import('../docs/art.mjs'), e = (id, x = {}) => ({ id, title: BAD, group: '', state: 'made', holds: [], from: [], rounds: [], card: { n: 1, at: 1, role: '', details: [], looks: 0, credits: 0, choices: [] }, ...x });
+  const [s] = M.swarms({ swarms: [swarm({ tasks: [], art: [e(1, { model: { v: 'abc', bytes: 5, game: true } }), e(2), e(3, { model: { v: 7 } })] })] }), l = A.items(s), page = A.pageHtml(s, l, '', null);
+  assert.deepEqual(l.map(A.hasModel), [true, false, false]); assert.equal((page.match(/data-shelf=/g) || []).length, 1); assert.match(A.cardHtml(l[0]), /data-model="1"/); assert.doesNotMatch(A.cardHtml(l[1]), /data-model/); assert.doesNotMatch(A.pageHtml(s, l.slice(1), '', null), /In 3D/); assert.ok(!page.includes(BAD));
+  const on = { light: 'day', look: 'mesh', turning: true, person: false, move: BAD }, real = A.tableHtml({ tris: 60033, size: [1.79, 1.6, 4.2], moves: [BAD] }, on), copy = A.tableHtml({ tris: 5, size: null, moves: [] }, on);
+  assert.match(real, /4\.2 m long, 1\.8 m wide, 1\.6 m high\. 60,033 triangles/); assert.match(real, /data-look="mesh" aria-pressed="true"/); assert.match(real, /data-flip="person"/); assert.ok(!real.includes(BAD)); assert.doesNotMatch(copy, /person|Movement| long/); assert.equal(A.tableHtml(null, on), '');
+  const js = read('game/game.js'), html = read('game/index.html'); for (const id of ['table', 't-room', 't-say', 't-tools', 'table-title']) { assert.ok(html.includes(`id="${id}"`), id); assert.ok(js.includes(`#${id}`), id); }
+  for (const f of ['three.module.min.js', 'GLTFLoader.js', 'OrbitControls.js', 'RoomEnvironment.js']) { assert.ok(read('game/turntable.mjs').includes(`../vendor/three/${f}`)); assert.doesNotMatch(read(`vendor/three/${f}`), /from ['"]three['"]/); }
+});

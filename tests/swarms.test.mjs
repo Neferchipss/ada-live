@@ -137,3 +137,18 @@ test('art pictures: only numbers from a listed version reach a file, large and s
   const r = await get({ art: 2, round: 1, pic: 2 }); assert.equal(Buffer.from(r.jpg, 'base64').toString(), '2-1-2.png');
   await get({ art: 2, round: 1, pic: 2, big: true }); await get({ art: 2, round: 1, pic: 2 }); assert.deepEqual(widths, [720, 1600]);
 });
+test('3D models: one of the game comes from its main branch, any other is a copy, and it goes out in small parts', async () => {
+  const { withModels, modelPart, lighter } = await import('../collector/lib/models3d.mjs'), zlib = await import('node:zlib'), root = fs.mkdtempSync(path.join(os.tmpdir(), 'm3d-')), hash = 'a'.repeat(40), asked = [];
+  const chunk = (type, b) => { const h = Buffer.alloc(8); h.writeUInt32LE(b.length, 0); h.write(type, 4, 'latin1'); return Buffer.concat([h, b]); };
+  const glb = (json, bin) => { let j = Buffer.from(JSON.stringify(json)); j = Buffer.concat([j, Buffer.alloc((4 - (j.length % 4)) % 4, 32)]); const body = Buffer.concat([chunk('JSON', j), chunk('BIN\0', bin)]), h = Buffer.alloc(12); h.writeUInt32LE(0x46546c67, 0); h.writeUInt32LE(2, 4); h.writeUInt32LE(12 + body.length, 8); return Buffer.concat([h, body]); };
+  const one = glb({ asset: { version: '2.0' }, bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: 4 }, { buffer: 0, byteOffset: 4, byteLength: 64 }], images: [{ bufferView: 1, mimeType: 'image/png' }], buffers: [{ byteLength: 68 }] }, Buffer.concat([Buffer.from('MESH'), Buffer.alloc(64, 7)]));
+  const git = async (args) => { asked.push(args[0]); return args[0] === 'ls-tree' ? Buffer.from(`100644 blob ${hash}  ${one.length}\tcars/red car.glb\n`) : args[2] === hash ? one : null; };
+  const list = [{ id: 1, model: { file: 'cars/red car.glb' } }, { id: 2, model: { file: null } }, { id: 3, model: { file: '../../secret.glb' } }, { id: 4, model: { file: 'cars/later.glb' } }, { id: 5 }], art = () => [1, 2, 3, 4, 5].map((id) => ({ id }));
+  fs.mkdirSync(path.join(root, 'art')); fs.writeFileSync(path.join(root, 'art', '2-model.glb'), one);
+  withModels(art(), list, { dir: root, root, git }); await new Promise((r) => setTimeout(r, 20));
+  const a = art(); withModels(a, list, { dir: root, root, git }); assert.deepEqual(a.map((x) => x.model?.game), [true, false, undefined, undefined, undefined]); assert.equal(asked.filter((x) => x === 'ls-tree').length, 1, 'the branch is only looked at once a minute');
+  const swarm = { id: 'a', dir: root, art: a }, pics = async () => Buffer.from('tiny!'), get = (cmd) => modelPart(cmd, { swarm, list, root, git, pics });
+  for (const x of [{ art: 3, part: 0 }, { art: 4, part: 0 }, { art: 9, part: 0 }, { art: '1', part: 0 }]) assert.equal((await get(x)).err, 'no such model'); for (const part of [1, -1, undefined, '0']) assert.equal((await get({ art: 1, part })).err, 'no such part');
+  for (const id of [1, 2]) { const r = await get({ art: id, part: 0 }), b = zlib.gunzipSync(Buffer.from(r.d, 'base64')), n = b.readUInt32LE(12), j = JSON.parse(b.subarray(20, 20 + n)); assert.equal(r.n, 1); assert.equal(b.readUInt32LE(8), b.length); assert.equal(j.images[0].mimeType, 'image/webp'); assert.equal(b.subarray(28 + n, 32 + n).toString(), 'MESH'); const v = j.bufferViews[1]; assert.equal(b.subarray(28 + n + v.byteOffset, 28 + n + v.byteOffset + v.byteLength).toString(), 'tiny!'); }
+  await assert.rejects(lighter(Buffer.from('not a model at all, sorry')), /not a model/); fs.rmSync(root, { recursive: true, force: true });
+});

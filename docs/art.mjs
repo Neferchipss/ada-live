@@ -1,8 +1,8 @@
 // The art page of a project: a card for every concept (its words first, then its pictures), what waits for a yes, and what happened.
 // Pictures are asked for one at a time, by numbers only. Every value that comes from a snapshot goes through esc().
-import { esc, icon, mins } from './draw.mjs?v=sm-16';
-import { plural } from './model.mjs?v=sm-16';
-import { pieceRow, dayName, clock } from './project.mjs?v=sm-16';
+import { esc, icon, mins } from './draw.mjs?v=sm-17';
+import { plural } from './model.mjs?v=sm-17';
+import { pieceRow, dayName, clock } from './project.mjs?v=sm-17';
 
 const list = (x) => (Array.isArray(x) ? x : []), num = (x) => (Number.isFinite(x) ? x : 0), last = (l) => l[l.length - 1];
 export const askedRound = (a) => last(list(a.rounds).filter((r) => r.ask)) || null;
@@ -23,6 +23,17 @@ export function wordsState(a) {
 }
 export const toRead = (l) => l.filter((a) => ['read', 'choose'].includes(wordsState(a)));
 export const waiting = (l) => l.filter((a) => a.state === 'asks' && a.q).sort((a, b) => b.holds.length - a.holds.length || a.q.at - b.q.at);
+
+/** The way to the turntable, for an entry that has a 3D model. */
+export const hasModel = (a) => typeof a.model?.v === 'string';
+const turn = (a) => (hasModel(a) ? `<button type="button" class="b turn" data-model="${a.id}">${icon('cube')}Turn it in 3D</button>` : '');
+/** What the turntable says about a model, and what he can change there. facts: null while it is on its way. on: { light, look, turning, person, move } */
+export function tableHtml(facts, on) {
+  if (!facts) return '';
+  const m = (x) => `${(x < .1 ? x.toFixed(2) : x.toFixed(1)).replace(/\.0$/, '')} m`, [x, y, z] = facts.size || [], pick = (key, name, l) => `<div class="seg" role="group" aria-label="${name}">${Object.entries(l).map(([v, t]) => `<button type="button" data-${key}="${v}" aria-pressed="${on[key] === v}">${t}</button>`).join('')}</div>`;
+  const flip = (key, t) => `<button type="button" class="flip" data-flip="${key}" aria-pressed="${!!on[key]}">${t}</button>`;
+  return `<p class="t-facts">${facts.size ? `${m(Math.max(x, z))} long, ${m(Math.min(x, z))} wide, ${m(y)} high. ` : ''}${num(facts.tris).toLocaleString('en-IN')} triangles.</p><div class="t-tools">${pick('light', 'Light', { day: 'Day', evening: 'Evening', night: 'Night' })}${pick('look', 'What it shows', { colour: 'Colours', clay: 'Only the shape', mesh: 'Mesh' })}${facts.moves.length ? `<label class="t-move">Movement<select data-move><option value="">Stands still</option>${facts.moves.map((x) => `<option value="${esc(x)}"${on.move === x ? ' selected' : ''}>${esc(x.replace(/_/g, ' '))}</option>`).join('')}</select></label>` : ''}<div class="seg">${flip('turning', 'Turns by itself')}${facts.size ? flip('person', 'Person next to it') : ''}<button type="button" class="flip" data-home>Start view</button></div></div>`;
+}
 
 /** Which picture stands for an entry: the newest one, his own choice, or what a worker has just made. */
 export function face(a) {
@@ -47,12 +58,13 @@ const rank = (a) => (a.state === 'asks' ? 0 : ['read', 'choose'].includes(wordsS
 const quarter = (a) => Math.floor(num(face(a)?.at) / 9e5);
 export const wall = (l, group = '') => l.filter((a) => !group || a.group === group).sort((a, b) => rank(a) - rank(b) || quarter(b) - quarter(a) || a.id - b.id);
 
-export const shape = (l, group, on) => ['art', waiting(l).length > 0, on?.id, on?.q.n, on?.q.pics.length, wall(l, group).map((a) => [a.id, !!face(a), !!a.card?.looks]), groups(l)];
+export const shape = (l, group, on) => ['art', waiting(l).length > 0, on?.id, on?.q.n, on?.q.pics.length, wall(l, group).map((a) => [a.id, !!face(a), !!a.card?.looks]), groups(l), l.filter(hasModel).map((a) => [a.id, !!a.model.game])];
 export function pageHtml(s, l, group, on) {
   const n = waiting(l).length, r = toRead(l).length;
   return `<header class="s-head"><h1>Art</h1><p>${n ? `<b>${plural(n, 'picture')} ${n === 1 ? 'waits' : 'wait'} for your yes.</b> ` : ''}${r ? `<b>${plural(r, 'card')} ${r === 1 ? 'waits' : 'wait'} for you.</b> ` : ''}Nothing goes into the game before you say yes.</p></header>`
-    + (on ? `<section class="screen" aria-label="Waiting for your yes"><div class="s-film"><button type="button" class="s-big" data-art="${on.id}" data-part="big" aria-label="Open ${esc(on.title)}"></button>${on.q.pics.length > 1 ? `<div class="s-pick${on.card?.looks ? ' tall' : ''}" role="group" aria-label="Choose one" data-part="pick"></div>` : ''}</div><div class="s-say"><h2>${esc(on.title)}</h2><p class="s-words">${esc(on.q.says)}</p><div data-part="facts"></div><div data-part="answer"></div></div></section>` : '')
+    + (on ? `<section class="screen" aria-label="Waiting for your yes"><div class="s-film"><button type="button" class="s-big" data-art="${on.id}" data-part="big" aria-label="Open ${esc(on.title)}"></button>${on.q.pics.length > 1 ? `<div class="s-pick${on.card?.looks ? ' tall' : ''}" role="group" aria-label="Choose one" data-part="pick"></div>` : ''}</div><div class="s-say"><h2>${esc(on.title)}</h2><p class="s-words">${esc(on.q.says)}</p>${turn(on)}<div data-part="facts"></div><div data-part="answer"></div></div></section>` : '')
     + (n > 1 ? '<div class="s-more" data-part="more"></div>' : '')
+    + (l.some(hasModel) ? `<section class="stitch"><h2>In 3D</h2><p class="lede">Finished models. Open one, turn it, come close, and put a person next to it.</p><ul class="shelf">${l.filter(hasModel).sort((a, b) => a.id - b.id).map((a) => `<li><button type="button" data-model="${a.id}"><span class="shot" data-shelf="${a.id}">${icon('cube')}</span><b>${esc(a.title)}</b><span>${a.model.game ? 'In the game' : 'Not in the game yet'}</span></button></li>`).join('')}</ul></section>` : '')
     + `<section class="stitch"><h2>The cards</h2><p class="lede">Read the words and change what you like. Pictures that cost credits are only made when you press the yellow button.</p><div class="chips" role="group" aria-label="Show one kind" data-part="kinds"></div>${l.length ? `<ul class="cards">${wall(l, group).map((a) => `<li class="card${a.card?.looks ? ' tall' : ''}"><div class="c-in">${face(a) ? `<button type="button" class="c-pic" data-art="${a.id}" data-see="${a.id}" aria-label="Every picture of ${esc(a.title)}"></button>` : '<p class="c-pic none"><span>No picture yet</span></p>'}<div class="c-say" data-tile="${a.id}"></div></div></li>`).join('')}</ul>` : '<p class="muted">No cards yet.</p>'}</section>`
     + '<section class="stitch"><h2>What happened</h2><div data-part="happened"></div></section>';
 }
@@ -63,7 +75,7 @@ const toScreen = (a) => `<div class="acts"><button type="button" class="b yes" d
 export function cardHtml(a, editing = false, line = '', live = true) {
   const c = a.card, [i, words, cls] = stateOf(a), w = wordsState(a), key = `c${a.id}`, box = (n, name, text) => `<label><span>${esc(name)}</span><textarea data-draft="${key}:${n}" rows="1" maxlength="600">${esc(text)}</textarea></label>`;
   const make = c?.looks ? `the ${c.looks === 1 ? 'picture' : `${c.looks} pictures`}${c.credits ? `, ${plural(c.credits, 'credit')}` : ''}` : '', said = line || (c?.sent ? 'Saved.' : live ? '' : 'The laptop isn’t connected right now, so nothing can be sent.');
-  const head = `<h3>${esc(a.title)}</h3>${c?.role ? `<p class="c-role">${esc(c.role)}</p>` : ''}<p class="a-state ${cls}">${icon(i)}${esc(words)}</p>`, foot = said ? `<p class="ans" role="status">${esc(said)}</p>` : '';
+  const head = `<h3>${esc(a.title)}</h3>${c?.role ? `<p class="c-role">${esc(c.role)}</p>` : ''}<p class="a-state ${cls}">${icon(i)}${esc(words)}</p>${turn(a)}`, foot = said ? `<p class="ans" role="status">${esc(said)}</p>` : '';
   if (!c) return head + foot;
   if (editing) return `${head}<div class="c-edit">${c.details.map((d, n) => box(n, d.name, d.text)).join('')}${c.details.some((d) => d.name === 'Anything else') ? '' : box(c.details.length, 'Anything else', '')}</div><div class="acts"><button type="button" class="b go" data-card-save="${a.id}">Save</button>${w === 'read' || w === 'go' ? `<button type="button" class="b yes" data-card-make="${a.id}">Save and make ${esc(make)}</button>` : ''}<button type="button" class="b quiet" data-card-cancel="${a.id}">Cancel</button></div>${foot}`;
   return `${head}<dl>${c.details.map((d) => `<div><dt>${esc(d.name)}</dt><dd>${esc(d.text)}</dd></div>`).join('')}</dl>${a.state === 'asks' && a.q ? toScreen(a) : c.sent ? '' : `${w === 'choose' ? `<div class="c-ways">${c.choices.map((x, n) => `<button type="button" class="b" data-card-way="${a.id}" data-way="${n}">${esc(x)}</button>`).join('')}</div>` : ''}<div class="acts">${w === 'read' ? `<button type="button" class="b yes" data-card-go="${a.id}">${icon('check')}Make ${esc(make)}</button>` : ''}<button type="button" class="b" data-card-edit="${a.id}">${icon('edit')}Change the details</button></div>`}${foot}`;
@@ -108,7 +120,7 @@ export function entryHtml(s, a, look, src, now) {
   const [i, words, cls] = stateOf(a), shown = a.rounds.flatMap((r) => r.pics.map((p, k) => ({ key: `${r.n}.${k + 1}`, r, k: k + 1, p }))), tasks = [...new Set([...a.from, ...a.holds])], made = tasks.filter((t) => t.picture).map((t) => ({ key: `t${t.id}`, t }));
   const all = [...shown, ...made], on = all.find((x) => x.key === look) || null;
   const label = (x) => (x.t ? 'In the making' : `Version ${x.r.n}${x.r.pics.length > 1 ? `, picture ${x.k}` : ''}`), big = on && src(on, true);
-  return `<h2 id="piece-title">${esc(a.title)}</h2><p class="a-state ${cls}">${icon(i)}${esc(words)}</p>${on ? `<span class="shot large">${big ? `<img src="${esc(big)}" alt="${esc(on.t ? on.t.title : on.r.says)}">` : 'The picture is on its way.'}</span><p>${esc(on.t ? on.t.title : [on.r.says, on.p.says].filter(Boolean).join(' '))}</p>${on.r?.answer ? `<p class="said">${on.r.answer.yes ? 'You said yes' : `You: “${esc(on.r.answer.text)}”`}, ${esc(mins(now - on.r.answer.at) === 'now' ? 'just now' : `${mins(now - on.r.answer.at)} ago`)}</p>` : ''}` : '<p>No picture yet.</p>'}`
+  return `<h2 id="piece-title">${esc(a.title)}</h2><p class="a-state ${cls}">${icon(i)}${esc(words)}</p>${turn(a)}${on ? `<span class="shot large">${big ? `<img src="${esc(big)}" alt="${esc(on.t ? on.t.title : on.r.says)}">` : 'The picture is on its way.'}</span><p>${esc(on.t ? on.t.title : [on.r.says, on.p.says].filter(Boolean).join(' '))}</p>${on.r?.answer ? `<p class="said">${on.r.answer.yes ? 'You said yes' : `You: “${esc(on.r.answer.text)}”`}, ${esc(mins(now - on.r.answer.at) === 'now' ? 'just now' : `${mins(now - on.r.answer.at)} ago`)}</p>` : ''}` : '<p>No picture yet.</p>'}`
     + (all.length > 1 ? `<div class="s-pick${a.card?.looks ? ' tall' : ''}" role="group" aria-label="Every picture of it">${all.map((x) => `<button type="button" data-look="${esc(x.key)}" aria-pressed="${x === on}"><span class="shot">${src(x) ? `<img src="${esc(src(x))}" alt="">` : ''}</span><span>${esc(label(x))}</span></button>`).join('')}</div>` : '')
     + (tasks.length ? `<h3>Its pieces</h3><ul class="in-room">${tasks.map((t) => pieceRow(t, s)).join('')}</ul>` : '');
 }

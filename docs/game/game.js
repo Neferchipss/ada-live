@@ -1,10 +1,10 @@
 // One project's own page. It opens the same sealed feed as the main dashboard and shows the project that has a page.
-import * as M from '../model.mjs?v=sm-16';
-import * as D from '../draw.mjs?v=sm-16';
-import * as P from '../project.mjs?v=sm-16';
-import * as S from '../stats.mjs?v=sm-16';
-import * as A from '../art.mjs?v=sm-16';
-import { openFeed } from './feed.mjs?v=sm-16';
+import * as M from '../model.mjs?v=sm-17';
+import * as D from '../draw.mjs?v=sm-17';
+import * as P from '../project.mjs?v=sm-17';
+import * as S from '../stats.mjs?v=sm-17';
+import * as A from '../art.mjs?v=sm-17';
+import { openFeed } from './feed.mjs?v=sm-17';
 
 const { esc, icon, mins } = D, $ = (s) => document.querySelector(s);
 let feed = null, data = null, now = 0, newsShown = 8, peek = null, replying = '', busy = '', picBusy = false, dressed = '', area = '', allNotes = false, drawnAt = 0, kind = '', screen = 0, editing = 0;
@@ -161,12 +161,63 @@ function renderArt(s, root, l) {
     put(part('facts'), A.factsHtml(on)); if (part('more')) put(part('more'), A.moreHtml(l, on));
     answerBox(part('answer'), A.answerHtml(on, pick, replying === key, said.get(key), live));
   }
+  for (const a of l.filter(A.hasModel)) { const src = artPicture(s, A.face(a)); if (src) put(root.querySelector(`[data-shelf="${a.id}"]`), `<img src="${src}" alt="">`); }
   put(part('kinds'), A.kindsHtml(l, kind)); put(part('happened'), A.storyHtml(l, now));
   for (const a of A.wall(l, kind)) {
     const el0 = root.querySelector(`[data-tile="${a.id}"]`);
     if (put(el0, A.cardHtml(a, editing === a.id, said.get(`c${a.id}`), live))) for (const t of el0.querySelectorAll('textarea')) if (drafts.has(t.dataset.draft)) t.value = drafts.get(t.dataset.draft);
     const src = onWall.has(a.id) && artPicture(s, A.face(a)), el = src && root.querySelector(`[data-see="${a.id}"]`); if (el) put(el, `<img src="${src}" alt="">`);
   }
+}
+/* the turntable: one model in a window of its own */
+const models = new Map(); // entry and version -> the model's bytes; only while the page is open
+let table = null, turned = null; // table: what turntable.mjs gives back, turned: { id, on, facts }
+const bytesOf = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+/** The model of an entry, in parts from the laptop. A part that gets lost is asked for again. */
+async function modelOf(s, a, say) {
+  const key = `${s.id}:${a.id}:${a.model.v}`;
+  if (models.has(key)) return models.get(key);
+  const parts = []; let n = 1;
+  for (let i = 0; i < n; i++) {
+    let r;
+    for (let go = 1; !r; go++) { try { const x = await feed.ask({ type: 'swarm-picture', swarm: s.id, art: a.id, model: true, part: i }); if (!x.ok) throw new Error(`Not possible: ${x.err}.`); r = x; } catch (e) { if (go === 3 || !turned) throw e; } }
+    if (r.v !== a.model.v) throw new Error('A newer model has just come in. Open it again.');
+    n = r.n; parts.push(bytesOf(r.d)); say(parts.length / n);
+  }
+  const bytes = await new Response(new Blob(parts).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  while (models.size >= 3) models.delete(models.keys().next().value);
+  models.set(key, bytes); return bytes;
+}
+async function openModel(id) {
+  const s = project(), a = A.items(s, answered, changed).find((x) => x.id === id), box = $('#table');
+  if (!a || !A.hasModel(a)) return;
+  closeModel();
+  const me = turned = { id, facts: null, on: { light: 'day', look: 'colour', turning: !matchMedia('(prefers-reduced-motion:reduce)').matches, person: false, move: '' } }, say = (t) => text($('#t-say'), t);
+  text($('#table-title'), a.title); put($('#t-tools'), ''); say('Fetching the model from the laptop.');
+  if ($('#piece').open) $('#piece').close();
+  if (!box.open) box.showModal();
+  try {
+    const code = import('./turntable.mjs?v=sm-17'), bytes = await modelOf(s, a, (x) => { if (turned === me) say(`Fetching the model from the laptop, ${Math.round(x * 100)}%.`); }), { putOnTable } = await code;
+    if (turned !== me) return;
+    say('Putting it on the table.');
+    const c = document.createElement('canvas'); c.setAttribute('aria-label', `${a.title}, a 3D model to turn`); c.tabIndex = 0; $('#t-room').prepend(c);
+    const t = await putOnTable(c, bytes, { real: a.model.game, still: !me.on.turning });
+    if (turned !== me) { t.close(); c.remove(); return; }
+    table = t; me.facts = t.facts; me.on.move = t.facts.moves.find((x) => /^idle/i.test(x)) || ''; if (me.on.move) t.move(me.on.move);
+    say(''); drawTools();
+  } catch (e) { if (turned === me) { $('#t-room canvas')?.remove(); say(/webgl/i.test(e.message) ? 'This device can’t show 3D.' : e.message); } }
+}
+const drawTools = () => put($('#t-tools'), A.tableHtml(turned?.facts, turned?.on));
+function closeModel() { turned = null; table?.close(); table = null; $('#t-room canvas')?.remove(); put($('#t-tools'), ''); }
+function tapTable(e) {
+  if (e.target.closest('[data-shut]')) { $('#table').close(); return; }
+  const b = e.target.closest('button'), on = turned?.on;
+  if (!b || !table) return;
+  if (b.dataset.light) table.light(on.light = b.dataset.light);
+  else if (b.dataset.look) table.look(on.look = b.dataset.look);
+  else if (b.dataset.flip) { const k = b.dataset.flip; on[k] = !on[k]; table[k](on[k]); }
+  else if ('home' in b.dataset) table.home();
+  drawTools();
 }
 /** Draws yes and no, and keeps what he has typed. */
 function answerBox(el, html) { if (put(el, html)) for (const t of el.querySelectorAll('textarea')) t.value = drafts.get(t.dataset.draft) || ''; }
@@ -231,6 +282,7 @@ function tap(e) {
   else if ((b = hit('card-save'))) sendCard(s, Number(b.dataset.cardSave), false);
   else if ((b = hit('card-cancel'))) closeCard(Number(b.dataset.cardCancel));
   else if ((b = hit('card-edit'))) { editing = Number(b.dataset.cardEdit); said.delete(`c${editing}`); render(); document.querySelector(`textarea[data-draft="c${editing}:0"]`)?.focus(); }
+  else if ((b = hit('model'))) openModel(Number(b.dataset.model));
   else if ((b = hit('look'))) { peek.look = b.dataset.look; render(); }
   else if ((b = hit('pick'))) { const on = A.items(s, answered, changed).find((x) => x.id === Number($('#own [data-part="big"]').dataset.art)); if (on) picks.set(`${on.id}:${on.q.n}`, Number(b.dataset.pick)); render(); }
   else if ((b = hit('screen'))) { const up = 'up' in b.dataset; screen = Number(b.dataset.screen); render(); if (up) document.querySelector('.screen')?.scrollIntoView({ block: 'start' }); }
@@ -258,8 +310,10 @@ function lock(msg = '') {
   feed?.lock();
   data = null; peek = null; replying = ''; newsShown = 8; area = ''; allNotes = false; watcher?.disconnect(); inView.clear(); $('#tip').hidden = true;
   kind = ''; screen = 0; editing = 0; wallWatch?.disconnect(); onWall.clear();
-  for (const m of [gone, drafts, said, pics, picks, answered, changed]) m.clear();
+  for (const m of [gone, drafts, said, pics, picks, answered, changed, models]) m.clear();
   if ($('#piece').open) $('#piece').close();
+  if ($('#table').open) $('#table').close();
+  closeModel(); text($('#table-title'), ''); text($('#t-say'), '');
   $('#own').key = ''; text($('#tip'), '');
   for (const id of ['#own', '#piece-body', '#live', '#pages']) { const el = $(id); el.drawn = null; el.innerHTML = ''; }
   dress(null); text($('title'), 'Project');
@@ -275,7 +329,8 @@ async function boot() {
   });
   $('#lock').addEventListener('click', () => lock());
   $('#own').addEventListener('click', tap); $('#own').addEventListener('input', (e) => { if (e.target.dataset?.draft) drafts.set(e.target.dataset.draft, e.target.value); });
-  $('#piece').addEventListener('click', (e) => { if (e.target === $('#piece') || e.target.closest('[data-close]')) $('#piece').close(); else if (e.target.closest('[data-piece],[data-look],[data-change],[data-cancel],[data-art-no]')) tap(e); }); $('#piece').addEventListener('input', (e) => { if (e.target.dataset?.draft) drafts.set(e.target.dataset.draft, e.target.value); });
+  $('#piece').addEventListener('click', (e) => { if (e.target === $('#piece') || e.target.closest('[data-close]')) $('#piece').close(); else if (e.target.closest('[data-piece],[data-model],[data-look],[data-change],[data-cancel],[data-art-no]')) tap(e); }); $('#piece').addEventListener('input', (e) => { if (e.target.dataset?.draft) drafts.set(e.target.dataset.draft, e.target.value); });
+  $('#table').addEventListener('click', tapTable); $('#table').addEventListener('close', closeModel); $('#table').addEventListener('change', (e) => { if ('move' in e.target.dataset && table) table.move(turned.on.move = e.target.value); });
   let hide = null;
   // A hidden page lets go of the laptop after a minute, so that it stops sending.
   document.addEventListener('visibilitychange', () => { clearTimeout(hide); if (document.hidden) hide = setTimeout(() => feed?.sleep(true), 60e3); else if (feed?.isOpen()) feed.sleep(false); });
