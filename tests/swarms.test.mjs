@@ -116,6 +116,19 @@ test('art cards: only the version he saw, only his words, and a team from before
   for (const x of [{}, { go: 'yes' }, { go: true, round: 2 }, { go: true, art: 9 }, { texts: ['a'] }, { texts: ['a', 'b', 'c', 'd'] }, { texts: ['a', 1] }, { texts: ['a', 'x'.repeat(601)] }, { texts: 'ab' }, { choice: 2 }, { choice: '1' }]) assert.ok(go(x).err, JSON.stringify(x));
   assert.ok(checkAct({ swarm: 'a', action: 'art-card', art: 2, round: 1, go: true }, readSwarms({ home: home(view('a', { art: ART })) })).err);
 });
+test('agents: sessions, checks, advice and changes are read from the records, and a team without them still shows up', () => {
+  const h = home(view('a'), view('b')), db = new DatabaseSync(path.join(h, 'projects', 'a', 'state.db')), t = Date.now() - 36e5, m = 6e4;
+  db.exec('CREATE TABLE attempts (id INTEGER PRIMARY KEY, task INTEGER, role TEXT, model TEXT, started INTEGER, ended INTEGER, outcome TEXT, agent TEXT); CREATE TABLE events (id INTEGER PRIMARY KEY, at INTEGER, kind TEXT, task INTEGER, text TEXT); CREATE TABLE kv (k TEXT, v TEXT)');
+  const a = db.prepare('INSERT INTO attempts (task, role, model, started, ended, outcome, agent) VALUES (?, ?, ?, ?, ?, ?, ?)'), e = db.prepare('INSERT INTO events (at, kind, task, text) VALUES (?, ?, ?, ?)');
+  a.run(1, 'build', 'haiku', t, t + 10 * m, 'done', 'designer'); a.run(1, 'build', 'opus', t, null, null, 'designer'); a.run(1, 'review', 'sonnet', t + 10 * m, t + 14 * m, 'done', null); a.run(2, 'review', 'sonnet', t + 20 * m, t + 21 * m, 'done', 'reviewer'); a.run(null, 'coach', 'opus', t, t + m, 'done', 'coach'); a.run(null, 'plan', 'opus', t, t + 2 * m, 'done', null);
+  e.run(t + 14 * m + 500, 'sent back', 1, 'A reviewer found problems: x'); e.run(t + 21 * m, 'sent back', 2, 'The tests failed.'); e.run(t, 'planner', 1, 'Planner decided: y'); e.run(t, 'coach', null, 'The Coach looked and changed nothing. Fine'); e.run(t + m, 'coach', null, `The Coach tells the orchestrator: #12 and #7 and #12. ${'word '.repeat(200)}`);
+  db.prepare('INSERT INTO kv VALUES (?, ?)').run('coach_did', JSON.stringify([{ at: t + 2 * m, do: 'first', task: 7 }]));
+  const w = readSwarms({ home: h }).find((s) => s.id === 'a').agents;
+  assert.deepEqual([w.designer.sessions, w.designer.minutes, w.designer.models], [2, 10, { sonnet: 1, opus: 1 }]); assert.deepEqual([w.reviewer.sessions, w.reviewer.found, w.reviewer.lately.map((r) => [r.task, r.found])], [2, 1, [[2, false], [1, true]]]);
+  assert.deepEqual([w.planner.sessions, w.planner.helped, w.planner.lately[0].task], [1, 1, 1]); assert.deepEqual([w.coach.advice, w.coach.changed, w.coach.lately[0], w.coach.lately[1].tasks], [1, 1, { at: t + 2 * m, did: 'first', tasks: [7] }, [12, 7]]); assert.ok(w.coach.lately[1].text.length <= 601);
+  a.run(3, 'build', 'opus', t, t + m, 'done', 'designer'); assert.equal(readSwarms({ home: h }).find((s) => s.id === 'a').agents.designer.sessions, 3); db.close();
+  assert.equal('agents' in readSwarms({ home: h }).find((s) => s.id === 'b'), false);
+});
 test('art pictures: only numbers from a listed version reach a file, large and small are kept apart', async () => {
   const h = home(view('a', { art: ART })), l = readSwarms({ home: h }), dir = path.join(h, 'projects', 'a', 'art'), widths = [];
   const get = (cmd) => swarmPicture({ swarm: 'a', ...cmd }, { swarms: l, home: h, shrink: async (f, w) => { widths.push(w); return Buffer.from(path.basename(f)); } });

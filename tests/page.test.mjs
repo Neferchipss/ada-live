@@ -186,6 +186,17 @@ test('the stats page: right numbers, drawn with much, little or no data, and tex
   assert.deepEqual(Object.values(S.lanes(stats.sessions.slice(0, 3), 0)).map((l) => l.map((x) => x.map((y) => y[3]))), [[[1, 3], [2]]]);
   assert.equal(S.median([3, 1, 2, NaN]), 2); assert.equal(S.growth(full).length, 2); assert.equal(S.growth(full)[0].all, '1 to 10');
 });
+test('the agents: whose piece it is now, their own numbers, simple words from the Coach, and text never becomes markup', async () => {
+  const A = await import('../docs/agents.mjs'), page = { areas: [] }, done = (id, agent, sent = 0) => task(id, 'done', { title: BAD, agent, sent, started: now - 9e6, finished: now - id * 6e4 });
+  const agents = { coach: { sessions: 5, minutes: 3, last: now - 6e5, models: { opus: 5 }, advice: 2, changed: 1, lately: [{ at: now - 6e5, tasks: [1], text: `#1 holds up #99. See tests/test_a.gd first. ${BAD}. It should go first! And one more.` }, { at: now - 7e5, tasks: [2], did: 'first' }] }, reviewer: { sessions: 3, minutes: 200, last: now, models: { sonnet: 2, opus: 1 }, found: 1, lately: [{ task: 1, at: now, found: true }, { task: 77, at: now, found: false }] }, planner: { sessions: 1, minutes: 0, last: now, models: {}, helped: 1, lately: [{ task: 2, at: now }] } };
+  const [s] = M.swarms({ swarms: [swarm({ page, agents, tasks: [done(1, 'builder'), done(2, 'builder', 2), done(3, BAD), task(4, 'working', { agent: 'designer', phase: 'building', model: 'opus', login: 'claude', since: now - 12e4 }), task(5, 'working', { agent: 'designer', phase: 'reviewing', model: 'sonnet', login: 'claude', since: now }), task(6, 'working', { agent: 'game-feel', phase: 'testing', since: now })] })] });
+  const by = Object.fromEntries(A.agents(s).map((a) => [a.id, a]));
+  assert.deepEqual([by.designer.onIt.map((w) => w.id), by.reviewer.onIt.map((w) => w.id), by['game-feel'].onIt, by.player.started], [[4], [5], [], false]);
+  assert.deepEqual(by.builder.facts.slice(0, 2).map(([n]) => n), [2, '50%']); assert.deepEqual(by.reviewer.facts.map(([n]) => n), [3, 1, '3.3 hours']); assert.deepEqual(by.coach.facts.map(([n]) => n), [5, 2, 1]);
+  assert.equal(A.advice('#1 waits. See a/b.gd now. It should go first! And one more.', { tasks: [{ id: 1, title: 'Doors: open' }] }), '“Doors” waits. It should go first!'); assert.equal(A.advice('Only src/x.mjs', s), '');
+  const html = A.agentsHtml(s, now); assert.match(html, /2 of the 9 are at work/); assert.match(html, /Opus on Claude 1, for 2 min/); assert.match(html, /Mostly Sonnet, also Opus/); assert.match(html, /Has not started/);
+  for (const x of [s, M.swarms({ swarms: [swarm({ page, tasks: [] })] })[0], M.swarms({ swarms: [swarm({ page, agents: { coach: {} }, tasks: [done(1)] })] })[0]]) assert.doesNotMatch(A.agentsHtml(x, now), /<img|undefined|NaN|Infinity/);
+});
 test('the art page: what waits, which picture stands for it, what happened, and text never becomes markup', async () => {
   const A = await import('../docs/art.mjs'), P = await import('../docs/project.mjs'), r = (n, ask, answer = null, pics = 1, at = now - 100 * min + n) => ({ n, at, ask, says: BAD, pics: Array.from({ length: pics }, () => ({ says: BAD })), answer });
   const yes = (pick = 1) => ({ yes: true, pick, text: '', at: now - 50 * min }), no = { yes: false, pick: null, text: BAD, at: now - 60 * min };

@@ -1,8 +1,9 @@
 // The stats page of one project, drawn as the pages of an account book. All numbers come from the swarm's own records:
 // the tasks with their times, and `stats` with the counts. Colours were checked on the paper colour for colour-blind eyes.
-import { esc, mins } from './draw.mjs?v=sm-15';
-import { plural, loginWord, modelWord } from './model.mjs?v=sm-15';
-import { areas, clock } from './project.mjs?v=sm-15';
+import { esc, mins } from './draw.mjs?v=sm-16';
+import { plural, loginWord, modelWord } from './model.mjs?v=sm-16';
+import { areas, clock } from './project.mjs?v=sm-16';
+import { agentsHtml } from './agents.mjs?v=sm-16';
 
 const HOUR = 36e5, list = (x) => (Array.isArray(x) ? x : []), num = (x) => (Number.isFinite(x) ? x : 0);
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
@@ -87,10 +88,9 @@ function better(s) {
   if (g.length < 2) return sheet('Is the team getting better?', 'Shown after 15 finished pieces.', '');
   return sheet('Is the team getting better?', 'Ten pieces per bar, in the order they were finished. The number under a bar is the last piece in it. Later pieces build on more, so they are often harder.', `<h3>Right the first time</h3>${columns(g.map((x) => ({ name: x.name, n: x.first, say: `${x.first}%`, tip: `Pieces ${x.all}: ${x.first}% right the first time` })), 'c3')}<h3>Minutes per piece</h3>${columns(g.map((x) => ({ name: x.name, n: Math.round(num(x.time)), tip: `Pieces ${x.all}: typically ${dur(x.time)}` })), 'c1')}`);
 }
-const AGENT = { builder: 'Builders', designer: 'Designers', 'game-feel': 'Game feel', detective: 'Detectives', researcher: 'Researchers' };
 function best(s) {
   const part = (title, o, name) => { const rows = Object.entries(o || {}).sort((a, b) => b[1].done - a[1].done); return rows.length ? `<table class="ledger"><thead><tr><th>${title}</th><th>Pieces</th><th>First time</th><th>Building</th></tr></thead><tbody>${rows.map(([k, x]) => `<tr><td>${esc(name(k))}</td><td>${num(x.done)}</td><td>${pct(num(x.first), num(x.done))}%</td><td>${x.minutes == null ? '' : `${num(x.minutes)} min`}</td></tr>`).join('')}</tbody></table>` : ''; };
-  const st = s.stats || {}, body = part('Model', st.models, (k) => k[0].toUpperCase() + k.slice(1)) + part('Kind of worker', st.agents, (k) => AGENT[k] || k[0].toUpperCase() + k.slice(1)) + part('Account', st.accounts, loginWord);
+  const st = s.stats || {}, body = part('Model', st.models, (k) => k[0].toUpperCase() + k.slice(1)) + part('Account', st.accounts, loginWord);
   return sheet('Who is good at what', 'How many pieces they finished, how many were right the first time, and the typical minutes of building. Opus gets the hard ones, so compare with care.', body || none('Shown after the first finished piece.'));
 }
 const byArea = (s) => sheet('Every part of it', 'Finished pieces out of all planned ones.', rowsOf(areas(s).filter((a) => a.tasks.length).map((a) => ({ name: a.name, n: pct(a.done, a.tasks.length), say: `${a.done} of ${a.tasks.length}`, cls: a.share === 1 ? 'c3' : 'c1', tip: `${a.name}: ${a.done} of ${a.tasks.length} pieces` })), 100));
@@ -114,5 +114,5 @@ export function statsHtml(s, now, width) {
   const spread = (a, b) => `<div class="spread">${a}${b}</div>`;
   return `<dl class="counts">${tiles(s, now).map(([n, v, t]) => `<div><dt>${esc(n)}</dt><dd>${esc(v)}</dd><p>${esc(t)}</p></div>`).join('')}</dl>`
     + spread(sheet('Is it getting done?', 'Pieces in the game against everything planned. When the lines meet, the plan is finished.', burnUp(s, now, width) ), pace(s, now))
-    + who(s, now) + spread(stages(s), reasons(s)) + spread(best(s), better(s)) + spread(byArea(s), long(s)) + spread(trainRuns(s), limits(s, now));
+    + agentsHtml(s, now) + who(s, now) + spread(stages(s), reasons(s)) + spread(best(s), better(s)) + spread(byArea(s), long(s)) + spread(trainRuns(s), limits(s, now));
 }

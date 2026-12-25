@@ -6,6 +6,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { normPath } from './util.mjs';
+import { agentWork } from './agents.mjs';
 
 export const SWARM_HOME = process.env.ADA_SWARM_HOME || path.join(os.homedir(), '.ada-swarm');
 const FRESH_MS = 30e3;         // a running swarm writes every 2 s; older than this and it is not running any more
@@ -32,8 +33,9 @@ export function readSwarms({ home = SWARM_HOME, now = Date.now() } = {}) {
       const running = v.running === true && now - v.at < FRESH_MS;
       if (!running && now - last > KEEP_MS) continue;
       withCards(path.join(root, d.name, 'state.db'), v.art);
+      const agents = agentWork(path.join(root, d.name, 'state.db')); // what each agent did so far
       const { at, ...rest } = v; // `at` moves every 2 s and would make every snapshot look new
-      out.push({ ...rest, running, last });
+      out.push({ ...rest, ...(agents ? { agents } : {}), running, last });
     } catch { /* being written, or not ours */ }
   }
   return out.sort((a, b) => b.running - a.running || b.last - a.last).slice(0, MAX_SWARMS);

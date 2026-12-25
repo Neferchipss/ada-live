@@ -1,8 +1,8 @@
 // The art page of a project: a card for every concept (its words first, then its pictures), what waits for a yes, and what happened.
 // Pictures are asked for one at a time, by numbers only. Every value that comes from a snapshot goes through esc().
-import { esc, icon, mins } from './draw.mjs?v=sm-15';
-import { plural } from './model.mjs?v=sm-15';
-import { pieceRow, dayName, clock } from './project.mjs?v=sm-15';
+import { esc, icon, mins } from './draw.mjs?v=sm-16';
+import { plural } from './model.mjs?v=sm-16';
+import { pieceRow, dayName, clock } from './project.mjs?v=sm-16';
 
 const list = (x) => (Array.isArray(x) ? x : []), num = (x) => (Number.isFinite(x) ? x : 0), last = (l) => l[l.length - 1];
 export const askedRound = (a) => last(list(a.rounds).filter((r) => r.ask)) || null;
