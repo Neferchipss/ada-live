@@ -1,19 +1,26 @@
-// The art page of a project: concepts that wait for a yes, how the others are coming along, and what happened.
+// The art page of a project: a card for every concept (its words first, then its pictures), what waits for a yes, and what happened.
 // Pictures are asked for one at a time, by numbers only. Every value that comes from a snapshot goes through esc().
-import { esc, icon, mins } from './draw.mjs?v=sm-12';
-import { plural } from './model.mjs?v=sm-12';
-import { pieceRow, dayName, clock } from './project.mjs?v=sm-12';
+import { esc, icon, mins } from './draw.mjs?v=sm-13';
+import { plural } from './model.mjs?v=sm-13';
+import { pieceRow, dayName, clock } from './project.mjs?v=sm-13';
 
 const list = (x) => (Array.isArray(x) ? x : []), num = (x) => (Number.isFinite(x) ? x : 0), last = (l) => l[l.length - 1];
 export const askedRound = (a) => last(list(a.rounds).filter((r) => r.ask)) || null;
 
-/** Every entry, with its pieces and what he has just answered here (the laptop needs a moment to say it back). */
-export function items(s, answered = new Map()) {
+/** Every entry, with its pieces and what he has just answered or changed here (the laptop needs a moment to say it back). */
+export function items(s, answered = new Map(), changed = new Map()) {
   return list(s?.art).map((a) => {
     const q = askedRound(a), mine = q && answered.get(`${a.id}:${q.n}`), at = (ids) => list(ids).map((id) => s.tasks.find((t) => t.id === id)).filter(Boolean);
-    return { ...a, rounds: list(a.rounds), q, state: mine || a.state, holds: at(a.holds), from: at(a.from) };
+    const c = a.card && { ...a.card, details: list(a.card.details) }, own = c && changed.get(a.id), card = own?.n === c?.n ? c && { ...c, ...own, sent: true } : c;
+    return { ...a, rounds: list(a.rounds), card: card || null, q, state: mine || a.state, holds: at(a.holds), from: at(a.from) };
   });
 }
+/** read: he can change the words and let the pictures be made, go: he has, '': the words don't need him now */
+export function wordsState(a) {
+  if (!a.card?.looks || a.state === 'asks' || a.state === 'yes' || (a.state === 'no' && !(num(a.q?.answer?.at) && a.card.at > a.q.answer.at))) return '';
+  return a.card.go ? 'go' : 'read';
+}
+export const toRead = (l) => l.filter((a) => wordsState(a) === 'read');
 export const waiting = (l) => l.filter((a) => a.state === 'asks' && a.q).sort((a, b) => b.holds.length - a.holds.length || a.q.at - b.q.at);
 
 /** Which picture stands for an entry: the newest one, his own choice, or what a worker has just made. */
@@ -24,26 +31,41 @@ export function face(a) {
 }
 export function stateOf(a) {
   if (a.state === 'asks') return ['eye', 'Waits for your yes', 'you'];
+  const w = wordsState(a);
+  if (w) return w === 'read' ? ['edit', 'Read it, change what you like', 'you'] : ['check', 'You approved it, the pictures come next', ''];
   if (a.state === 'no') return ['edit', 'You asked for a change', ''];
   const all = [...a.from, ...a.holds], on = (l) => l.some((t) => ['working', 'queued', 'merging', 'owner'].includes(t.status));
   if (a.state === 'yes') return a.holds.length && a.holds.every((t) => t.status === 'done') ? ['check', 'In the game', 'in'] : on(a.holds) ? ['build', 'You said yes, being built', ''] : ['check', a.holds.length ? 'You said yes, waits its turn' : 'You said yes', ''];
   return on(all) ? ['build', 'Being made', ''] : ['dots', a.rounds.length ? 'More to come' : 'Not started yet', ''];
 }
 export const groups = (l) => [...new Set(l.map((a) => a.group).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-const RANK = { asks: 0, no: 1, made: 2, yes: 3 };
-export const wall = (l, group = '') => l.filter((a) => !group || a.group === group).sort((a, b) => RANK[a.state] - RANK[b.state] || num(face(b)?.at) - num(face(a)?.at) || a.id - b.id);
+const rank = (a) => (a.state === 'asks' ? 0 : wordsState(a) === 'read' ? 1 : { no: 2, made: 3, yes: 4 }[a.state]);
+export const wall = (l, group = '') => l.filter((a) => !group || a.group === group).sort((a, b) => rank(a) - rank(b) || num(face(b)?.at) - num(face(a)?.at) || a.id - b.id);
 
-export const shape = (l, group, on) => ['art', waiting(l).length > 0, on?.id, on?.q.n, on?.q.pics.length, wall(l, group).map((a) => a.id), groups(l)];
+export const shape = (l, group, on) => ['art', waiting(l).length > 0, on?.id, on?.q.n, on?.q.pics.length, wall(l, group).map((a) => [a.id, !!face(a), !!a.card?.looks]), groups(l)];
 export function pageHtml(s, l, group, on) {
-  const n = waiting(l).length;
-  return `<header class="s-head"><h1>Art</h1><p>${n ? `<b>${plural(n, 'picture')} ${n === 1 ? 'waits' : 'wait'} for your yes.</b> ` : ''}Nothing is built from a picture before you say yes.</p></header>`
-    + `<section class="screen${on ? '' : ' dark'}" aria-label="Waiting for your yes">${on ? `<div class="s-film"><button type="button" class="s-big" data-art="${on.id}" data-part="big" aria-label="Open ${esc(on.title)}"></button>${on.q.pics.length > 1 ? '<div class="s-pick" role="group" aria-label="Choose one" data-part="pick"></div>' : ''}</div><div class="s-say"><h2>${esc(on.title)}</h2><p class="s-words">${esc(on.q.says)}</p><div data-part="facts"></div><div data-part="answer"></div></div>` : '<p>Nothing waits for you. New concepts show up here first.</p>'}</section>`
+  const n = waiting(l).length, r = toRead(l).length;
+  return `<header class="s-head"><h1>Art</h1><p>${n ? `<b>${plural(n, 'picture')} ${n === 1 ? 'waits' : 'wait'} for your yes.</b> ` : ''}${r ? `<b>${plural(r, 'description')} ${r === 1 ? 'waits' : 'wait'} for you.</b> ` : ''}Nothing goes into the game before you say yes.</p></header>`
+    + (on ? `<section class="screen" aria-label="Waiting for your yes"><div class="s-film"><button type="button" class="s-big" data-art="${on.id}" data-part="big" aria-label="Open ${esc(on.title)}"></button>${on.q.pics.length > 1 ? '<div class="s-pick" role="group" aria-label="Choose one" data-part="pick"></div>' : ''}</div><div class="s-say"><h2>${esc(on.title)}</h2><p class="s-words">${esc(on.q.says)}</p><div data-part="facts"></div><div data-part="answer"></div></div></section>` : '')
     + (n > 1 ? '<div class="s-more" data-part="more"></div>' : '')
-    + `<section class="stitch"><h2>The wall</h2><p class="lede">Every concept, and how it is turning into the real thing. The picture is always the newest one.</p><div class="chips" role="group" aria-label="Show one kind" data-part="kinds"></div>${l.length ? `<ul class="wall">${wall(l, group).map((a) => `<li><button type="button" data-art="${a.id}"><span class="shot" data-see="${a.id}"></span><span data-tile="${a.id}"></span></button></li>`).join('')}</ul>` : '<p class="muted">Nothing hangs here yet.</p>'}</section>`
+    + `<section class="stitch"><h2>The cards</h2><p class="lede">Read the words and change what you like. Pictures that cost credits are only made when you press the yellow button.</p><div class="chips" role="group" aria-label="Show one kind" data-part="kinds"></div>${l.length ? `<ul class="cards">${wall(l, group).map((a) => `<li class="card${a.card?.looks ? ' tall' : ''}"><div class="c-in">${face(a) ? `<button type="button" class="c-pic" data-art="${a.id}" data-see="${a.id}" aria-label="Every picture of ${esc(a.title)}"></button>` : '<p class="c-pic none"><span>No picture yet</span></p>'}<div class="c-say" data-tile="${a.id}"></div></div></li>`).join('')}</ul>` : '<p class="muted">No cards yet.</p>'}</section>`
     + '<section class="stitch"><h2>What happened</h2><div data-part="happened"></div></section>';
 }
 export const kindsHtml = (l, group) => { const g = groups(l); return g.length < 2 ? '' : [['', 'Everything', l.length], ...g.map((x) => [x, x, l.filter((a) => a.group === x).length])].map(([id, name, n]) => `<button type="button" data-kind="${esc(id)}" aria-pressed="${id === group}">${esc(name)}<span>${n}</span></button>`).join(''); };
-export const tileHtml = (a) => { const [i, words, cls] = stateOf(a); return `<b>${esc(a.title)}</b><span class="a-state ${cls}">${icon(i)}${esc(words)}</span>`; };
+/** The words of one card. editing: its details are open, line: what became of the last try. Boxes are named c<entry>:<detail>. */
+export function cardHtml(a, editing = false, line = '', live = true) {
+  const c = a.card, [i, words, cls] = stateOf(a), w = wordsState(a), key = `c${a.id}`, box = (n, name, text) => `<label><span>${esc(name)}</span><textarea data-draft="${key}:${n}" rows="1" maxlength="600">${esc(text)}</textarea></label>`;
+  const make = c?.looks ? `the ${c.looks === 1 ? 'picture' : `${c.looks} pictures`}${c.credits ? `, ${plural(c.credits, 'credit')}` : ''}` : '', said = line || (c?.sent ? 'Saved.' : live ? '' : 'The laptop isn’t connected right now, so nothing can be sent.');
+  const head = `<h3>${esc(a.title)}</h3>${c?.role ? `<p class="c-role">${esc(c.role)}</p>` : ''}<p class="a-state ${cls}">${icon(i)}${esc(words)}</p>`, foot = said ? `<p class="ans" role="status">${esc(said)}</p>` : '';
+  if (!c) return head + foot;
+  if (editing) return `${head}<div class="c-edit">${c.details.map((d, n) => box(n, d.name, d.text)).join('')}${c.details.some((d) => d.name === 'Anything else') ? '' : box(c.details.length, 'Anything else', '')}</div><div class="acts"><button type="button" class="b go" data-card-save="${a.id}">Save</button>${w ? `<button type="button" class="b yes" data-card-make="${a.id}">Save and make ${esc(make)}</button>` : ''}<button type="button" class="b quiet" data-card-cancel="${a.id}">Cancel</button></div>${foot}`;
+  return `${head}<dl>${c.details.map((d) => `<div><dt>${esc(d.name)}</dt><dd>${esc(d.text)}</dd></div>`).join('')}</dl>${c.sent || a.state === 'asks' ? '' : `<div class="acts">${w === 'read' ? `<button type="button" class="b yes" data-card-go="${a.id}">${icon('check')}Make ${esc(make)}</button>` : ''}<button type="button" class="b" data-card-edit="${a.id}">${icon('edit')}Change the details</button></div>`}${foot}`;
+}
+/** What he wrote into the boxes of a card, one text per detail and one for anything else. null: he changed nothing. */
+export function cardTexts(a, drafts) {
+  const d = a.card.details, at = (n) => drafts.get(`c${a.id}:${n}`), texts = d.map((x, n) => at(n) ?? x.text), more = (at(d.length) || '').trim();
+  return more || d.some((x, n) => texts[n].trim() !== x.text) ? (more ? [...texts, more] : texts) : null;
+}
 export const moreHtml = (l, on) => waiting(l).map((a) => `<button type="button" data-screen="${a.id}" aria-pressed="${a.id === on.id}">${esc(a.title)}</button>`).join('');
 export function factsHtml(a) {
   const before = a.rounds.filter((r) => r.ask && r.n < a.q.n && r.answer && !r.answer.yes).at(-1), n = a.holds.length;
@@ -64,6 +86,7 @@ export function story(l, most = 14) {
       out.push({ at: r.at, icon: r.ask ? 'eye' : 'spark', art: a.id, text: r.ask ? `${a.title}: ${r === a.rounds.find((x) => x.ask) ? 'a first concept' : 'a new version'} for your yes.` : `${a.title}: ${r.says}` });
       if (r.answer) out.push({ at: r.answer.at, icon: r.answer.yes ? 'check' : 'edit', art: a.id, text: r.answer.yes ? `You said yes to ${a.title}.` : `You asked for a change in ${a.title}: “${r.answer.text}”` });
     }
+    if (a.card?.go) out.push({ at: a.card.at, icon: 'check', art: a.id, text: `You approved the words for ${a.title}.` });
     for (const t of [...a.from, ...a.holds]) if (t.status === 'done' && t.finished) out.push({ at: t.finished, icon: 'merge', art: a.id, text: `“${t.title}” went into the game.` });
   }
   return out.sort((a, b) => b.at - a.at).filter((x, i, all) => all.findIndex((y) => y.text === x.text && y.at === x.at) === i).slice(0, most);

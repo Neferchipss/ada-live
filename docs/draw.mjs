@@ -1,6 +1,6 @@
 // Drawings as SVG text: the swarm map, one project's workers, the chats map, rings, bars and the temperature line.
 // Every value that comes from a snapshot goes through esc().
-import { STAGES } from './model.mjs?v=sm-12';
+import { STAGES } from './model.mjs?v=sm-13';
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const icon = (n) => `<svg class="i" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 const at = (n, x, y, s, color = '') => `<svg class="i" x="${x - s / 2}" y="${y - s / 2}" width="${s}" height="${s}" style="width:${s}px;height:${s}px${color ? `;color:${color}` : ''}"><use href="#i-${n}"/></svg>`;

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
 import { normPath } from './util.mjs';
 
 export const SWARM_HOME = process.env.ADA_SWARM_HOME || path.join(os.homedir(), '.ada-swarm');
@@ -11,7 +12,7 @@ const FRESH_MS = 30e3;         // a running swarm writes every 2 s; older than t
 const KEEP_MS = 30 * 86400e3;  // finished swarms stay listed for a month
 const MAX_SWARMS = 12, MAX_BYTES = 400_000;
 // What the page may do. Everything else (plans, retries, approvals) is the orchestrator's job on the laptop.
-const ACTIONS = new Set(['pause', 'resume', 'seen', 'reply', 'art-yes', 'art-no']);
+const ACTIONS = new Set(['pause', 'resume', 'seen', 'reply', 'art-yes', 'art-no', 'art-card']);
 
 /** Is this a worker's own folder? Those sessions belong to the swarm page, not to the list of chats. */
 export const inSwarmCopy = (cwd, home = SWARM_HOME) => normPath(cwd || '').startsWith(normPath(home) + path.sep);
@@ -30,11 +31,21 @@ export function readSwarms({ home = SWARM_HOME, now = Date.now() } = {}) {
       const last = Math.max(0, ...[v.events, v.posts, v.blocks].flatMap((l) => (l || []).map((e) => e.at || 0))) || v.at; // brand new: when it was written
       const running = v.running === true && now - v.at < FRESH_MS;
       if (!running && now - last > KEEP_MS) continue;
+      withCards(path.join(root, d.name, 'state.db'), v.art);
       const { at, ...rest } = v; // `at` moves every 2 s and would make every snapshot look new
       out.push({ ...rest, running, last });
     } catch { /* being written, or not ours */ }
   }
   return out.sort((a, b) => b.running - a.running || b.last - a.last).slice(0, MAX_SWARMS);
+}
+
+/** A team that was started before cards existed doesn't hand them on yet: read them where ada-swarm keeps them. */
+function withCards(file, art) {
+  if (!Array.isArray(art) || !art.length || art.some((a) => 'card' in a) || !fs.existsSync(file)) return;
+  try {
+    const db = new DatabaseSync(file, { readOnly: true });
+    try { for (const x of JSON.parse(db.prepare("SELECT v FROM kv WHERE k='art'").get()?.v || '[]')) { const a = art.find((y) => y.id === x.id); if (a && x.card) { const { n, at, role, details, looks, credits, go } = x.card; a.card = { n, at, role, details, looks, credits, go }; } } } finally { db.close(); }
+  } catch { /* busy: the next look has them */ }
 }
 
 /** The installed ada-swarm program, or null. */
@@ -69,6 +80,15 @@ export function checkAct(cmd, swarms) {
       if (r.pics.length > 1 && !(Number.isSafeInteger(cmd.pick) && cmd.pick >= 1 && cmd.pick <= r.pics.length)) return { err: 'choose one of the pictures' };
       input.pick = r.pics.length > 1 ? cmd.pick : 1;
     }
+  }
+  if (cmd.action === 'art-card') {
+    // his words for one card, exactly the version that was on the screen, and whether its pictures may be made
+    const a = Number.isSafeInteger(cmd.art) && s.art?.find((x) => x.id === cmd.art), c = a && a.card;
+    if (!c || c.n !== cmd.round) return { err: 'the card has changed, look at it again' };
+    const t = cmd.texts ?? null, n = c.details?.length || 0;
+    if (t !== null && (!Array.isArray(t) || t.length < n || t.length > n + 1 || t.some((x) => typeof x !== 'string' || x.length > 600))) return { err: 'keep every detail under 600 letters' };
+    if (!t && cmd.go !== true) return { err: 'nothing was changed' };
+    Object.assign(input, { id: a.id, round: c.n, texts: t, go: cmd.go === true });
   }
   return { dir: s.dir, input };
 }

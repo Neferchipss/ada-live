@@ -1,14 +1,14 @@
 // One project's own page. It opens the same sealed feed as the main dashboard and shows the project that has a page.
-import * as M from '../model.mjs?v=sm-12';
-import * as D from '../draw.mjs?v=sm-12';
-import * as P from '../project.mjs?v=sm-12';
-import * as S from '../stats.mjs?v=sm-12';
-import * as A from '../art.mjs?v=sm-12';
-import { openFeed } from './feed.mjs?v=sm-12';
+import * as M from '../model.mjs?v=sm-13';
+import * as D from '../draw.mjs?v=sm-13';
+import * as P from '../project.mjs?v=sm-13';
+import * as S from '../stats.mjs?v=sm-13';
+import * as A from '../art.mjs?v=sm-13';
+import { openFeed } from './feed.mjs?v=sm-13';
 
 const { esc, icon, mins } = D, $ = (s) => document.querySelector(s);
-let feed = null, data = null, now = 0, newsShown = 8, peek = null, replying = '', busy = '', picBusy = false, dressed = '', area = '', allNotes = false, drawnAt = 0, kind = '', screen = 0;
-const gone = new Map(), drafts = new Map(), said = new Map(), pics = new Map(), picks = new Map(), answered = new Map(); // pics: picture -> { at, src, asked }, answered: art and version -> yes or no
+let feed = null, data = null, now = 0, newsShown = 8, peek = null, replying = '', busy = '', picBusy = false, dressed = '', area = '', allNotes = false, drawnAt = 0, kind = '', screen = 0, editing = 0;
+const gone = new Map(), drafts = new Map(), said = new Map(), pics = new Map(), picks = new Map(), answered = new Map(), changed = new Map(); // pics: picture -> { at, src, asked }, answered: art and version -> yes or no, changed: art -> its card as he sent it
 const inView = new Set(); // tasks whose picture in the long row can be seen right now
 
 function put(el, html) {
@@ -88,8 +88,8 @@ function render() {
   $('.line')?.classList.toggle('off', old);
   if (!s) { dress(null); text($('title'), 'Project'); put(root, '<p class="muted">No project with its own page is running on the laptop.</p>'); return; }
   dress(s); text($('title'), `${s.name}: ${s.counts.done} of ${s.counts.total}`);
-  const arts = A.items(s, answered), asks = A.waiting(arts).length, on = art ? 'art' : stats ? 'stats' : '';
-  put($('#pages'), [['', 'Overview'], ...(Array.isArray(s.art) ? [['art', 'Art']] : []), ['stats', 'Stats']].map(([v, name]) => `<a href="#${esc(v ? (where().name ? `${where().name}/${v}` : v) : where().name)}"${on === v ? ' aria-current="page"' : ''}>${name}${v === 'art' && asks ? `<b class="n" aria-label="${asks} waiting for you">${asks}</b>` : ''}</a>`).join(''));
+  const arts = A.items(s, answered, changed), asks = A.waiting(arts).length, reads = A.toRead(arts).length, todo = asks + reads, on = art ? 'art' : stats ? 'stats' : '';
+  put($('#pages'), [['', 'Overview'], ...(Array.isArray(s.art) ? [['art', 'Art']] : []), ['stats', 'Stats']].map(([v, name]) => `<a href="#${esc(v ? (where().name ? `${where().name}/${v}` : v) : where().name)}"${on === v ? ' aria-current="page"' : ''}>${name}${v === 'art' && todo ? `<b class="n" aria-label="${todo} waiting for you">${todo}</b>` : ''}</a>`).join(''));
   if (art) { renderArt(s, root, arts); if ($('#piece').open) drawPiece(s); return; }
   if (stats) { renderStats(s, root); if ($('#piece').open) drawPiece(s); return; }
   const rooms = P.areas(s), wide = P.rows(s.page.map?.wide), tall = P.rows(s.page.map?.tall), crew = P.team(s, now), mine = forYou(s);
@@ -107,7 +107,7 @@ function render() {
   const part = (n) => root.querySelector(`[data-part="${n}"]`), plan = root.querySelector('.plan');
   plan.style.setProperty('--wide', wide || 'none'); plan.style.setProperty('--tall', tall || 'none');
   put(part('count'), `<b>${s.counts.done}</b><span>of ${s.counts.total} pieces are in the game</span>`);
-  text(part('now'), P.sentence(s)); put(part('tally'), P.tally(s, mine.filter((x) => x.amber).length + asks));
+  text(part('now'), P.sentence(s)); put(part('tally'), P.tally(s, mine.filter((x) => x.amber).length + todo));
   const line = said.get(`p${s.id}`);
   put(part('acts'), `${s.running ? `<button type="button" class="b" data-pause="${esc(s.id)}" data-to="${s.paused ? 'resume' : 'pause'}">${icon(s.paused ? 'play' : 'pause')}${s.paused ? 'Resume the team' : 'Pause the team'}</button>` : ''}${line ? `<p class="fine" role="status">${esc(line)}</p>` : ''}`);
   for (const a of rooms) {
@@ -126,7 +126,7 @@ function render() {
   if (part('strip')) { if (put(part('strip'), P.stripHtml(strip, now))) watchStrip(part('strip')); drawStrip(s); }
   put(part('coach'), P.coachHtml(s, now)); put(part('feed'), feedHtml(s));
   const open = [...part('notes').querySelectorAll('details[open]')].map((d) => d.dataset.why);
-  const look = asks ? `<article class="note"><div class="kind look">${icon('eye')}Art</div><p>${asks === 1 ? 'One picture waits' : `${asks} pictures wait`} for your yes.</p><div class="acts"><a class="b" href="#${esc(where().name ? `${where().name}/art` : 'art')}">Look at ${asks === 1 ? 'it' : 'them'}</a></div></article>` : '';
+  const look = todo ? `<article class="note"><div class="kind look">${icon('eye')}Art</div><p>${[asks ? `${asks === 1 ? 'One picture waits' : `${asks} pictures wait`} for your yes.` : '', reads ? `${reads === 1 ? 'One description waits' : `${reads} descriptions wait`} for you to read.` : ''].filter(Boolean).join(' ')}</p><div class="acts"><a class="b" href="#${esc(where().name ? `${where().name}/art` : 'art')}">Look at ${todo === 1 ? 'it' : 'them'}</a></div></article>` : '';
   if (put(part('notes'), look + (look && !mine.length ? '' : notesHtml(mine)))) { for (const t of part('notes').querySelectorAll('textarea')) t.value = drafts.get(t.dataset.draft) || ''; for (const d of part('notes').querySelectorAll('details')) d.open = open.includes(d.dataset.why); }
   if (part('blocks')) { put(part('blocks'), s.blocks.map(blockHtml).join('')); for (const el of part('blocks').querySelectorAll('[data-bars]')) put(el, D.bars(s.blocks[el.dataset.bars].bars, el.clientWidth || 220, '', 90, false)); }
   if ($('#piece').open) drawPiece(s);
@@ -163,14 +163,26 @@ function renderArt(s, root, l) {
   }
   put(part('kinds'), A.kindsHtml(l, kind)); put(part('happened'), A.storyHtml(l, now));
   for (const a of A.wall(l, kind)) {
-    put(root.querySelector(`[data-tile="${a.id}"]`), A.tileHtml(a));
+    const el0 = root.querySelector(`[data-tile="${a.id}"]`);
+    if (put(el0, A.cardHtml(a, editing === a.id, said.get(`c${a.id}`), live))) for (const t of el0.querySelectorAll('textarea')) if (drafts.has(t.dataset.draft)) t.value = drafts.get(t.dataset.draft);
     const src = onWall.has(a.id) && artPicture(s, A.face(a)), el = src && root.querySelector(`[data-see="${a.id}"]`); if (el) put(el, `<img src="${src}" alt="">`);
   }
 }
 /** Draws yes and no, and keeps what he has typed. */
 function answerBox(el, html) { if (put(el, html)) for (const t of el.querySelectorAll('textarea')) t.value = drafts.get(t.dataset.draft) || ''; }
+/** Sends his changes to a card, and whether its pictures may be made. */
+function sendCard(s, id, go) {
+  const a = A.items(s, answered, changed).find((x) => x.id === id), key = `c${id}`;
+  if (!a?.card || a.card.sent || busy) return;
+  const texts = editing === id ? A.cardTexts(a, drafts) : null;
+  if (!texts && !go) { closeCard(id); return; }
+  const d = a.card.details, names = [...d.map((x) => x.name), 'Anything else'], details = texts ? texts.map((t, i) => ({ name: names[i], text: t.trim() })).filter((x) => x.text) : d;
+  if (!details.length) { said.set(key, 'Leave at least one detail.'); render(); return; }
+  act(key, { swarm: s.id, action: 'art-card', art: id, round: a.card.n, go, ...(texts ? { texts } : {}) }, () => { changed.set(id, { n: a.card.n, details, go, at: Date.now() }); if (editing === id) closeCard(id); });
+}
+function closeCard(id) { for (const k of [...drafts.keys()]) if (k.startsWith(`c${id}:`)) drafts.delete(k); said.delete(`c${id}`); if (editing === id) editing = 0; render(); }
 function answerArt(s, id, yes) {
-  const a = A.items(s, answered).find((x) => x.id === id), key = `a${id}`, words = (drafts.get(key) || '').trim();
+  const a = A.items(s, answered, changed).find((x) => x.id === id), key = `a${id}`, words = (drafts.get(key) || '').trim();
   if (!a?.q || busy) return;
   if (!yes && !words) { document.querySelector(`textarea[data-draft="${key}"]`)?.focus(); return; }
   const pick = Math.min(picks.get(`${id}:${a.q.n}`) || 1, a.q.pics.length);
@@ -196,7 +208,7 @@ function tip(e) {
 /* the window with one room, or one piece of the game */
 function drawPiece(s) {
   if (!s || !peek) return;
-  if (peek.art) { const a = A.items(s, answered).find((x) => x.id === peek.art), key = `a${peek.art}`; if (!a) return; put($('#piece-body'), `${A.entryHtml(s, a, peek.look ??= A.firstLook(a), (x, big) => artPicture(s, x.t ? { task: x.t.id } : { art: a.id, round: x.r.n, pic: x.k }, big), now)}<div data-part="entry"></div>`); answerBox($('#piece-body').querySelector('[data-part="entry"]'), a.state === 'yes' ? A.answerHtml(a, 1, replying === key, said.get(key), feed.isLive()) : ''); return; }
+  if (peek.art) { const a = A.items(s, answered, changed).find((x) => x.id === peek.art), key = `a${peek.art}`; if (!a) return; put($('#piece-body'), `${A.entryHtml(s, a, peek.look ??= A.firstLook(a), (x, big) => artPicture(s, x.t ? { task: x.t.id } : { art: a.id, round: x.r.n, pic: x.k }, big), now)}<div data-part="entry"></div>`); answerBox($('#piece-body').querySelector('[data-part="entry"]'), a.state === 'yes' ? A.answerHtml(a, 1, replying === key, said.get(key), feed.isLive()) : ''); return; }
   if (peek.area) { const a = P.areas(s).find((x) => x.id === peek.area); if (a) put($('#piece-body'), `<h2 id="piece-title">${esc(a.name)}</h2><p>${esc(a.about || '')}</p><ul class="in-room">${a.tasks.map((t) => P.pieceRow(t, s)).join('') || '<li>Nothing planned here yet.</li>'}</ul>`); return; }
   const t = s.tasks.find((x) => x.id === peek.task), w = s.workersNow.find((x) => x.id === peek.task), src = picture(s, t);
   if (t) put($('#piece-body'), `<h2 id="piece-title">${esc(t.title)}</h2><p>${esc([P.stateWord(t, s), w ? P.saying({ ...w, words: s.page?.words }) : '', t.finished ? ago(t.finished) : '', t.sent ? `sent back ${t.sent === 1 ? 'once' : `${t.sent} times`}` : ''].filter(Boolean).join(', '))}</p>${src ? `<img src="${src}" alt="The newest picture of it">` : ''}${P.newsText(t) ? `<p>${esc(P.newsText(t))}</p>` : ''}${t.waits?.length ? `<p>Waits for:</p><ul class="in-room">${t.waits.map((id) => s.tasks.find((x) => x.id === id)).filter(Boolean).map((x) => P.pieceRow(x, s)).join('')}</ul>` : ''}${t.why ? `<p>${esc(t.why)}</p>` : ''}`);
@@ -214,8 +226,12 @@ function tap(e) {
   let b;
   if ((b = hit('art-yes'))) answerArt(s, Number(b.dataset.artYes), true);
   else if ((b = hit('art-no'))) answerArt(s, Number(b.dataset.artNo), false);
+  else if ((b = hit('card-go') || hit('card-make'))) sendCard(s, Number(b.dataset.cardGo || b.dataset.cardMake), true);
+  else if ((b = hit('card-save'))) sendCard(s, Number(b.dataset.cardSave), false);
+  else if ((b = hit('card-cancel'))) closeCard(Number(b.dataset.cardCancel));
+  else if ((b = hit('card-edit'))) { editing = Number(b.dataset.cardEdit); said.delete(`c${editing}`); render(); document.querySelector(`textarea[data-draft="c${editing}:0"]`)?.focus(); }
   else if ((b = hit('look'))) { peek.look = b.dataset.look; render(); }
-  else if ((b = hit('pick'))) { const on = A.items(s, answered).find((x) => x.id === Number($('#own [data-part="big"]').dataset.art)); if (on) picks.set(`${on.id}:${on.q.n}`, Number(b.dataset.pick)); render(); }
+  else if ((b = hit('pick'))) { const on = A.items(s, answered, changed).find((x) => x.id === Number($('#own [data-part="big"]').dataset.art)); if (on) picks.set(`${on.id}:${on.q.n}`, Number(b.dataset.pick)); render(); }
   else if ((b = hit('screen'))) { screen = Number(b.dataset.screen); render(); }
   else if ((b = hit('kind'))) { kind = b.dataset.kind; render(); }
   else if ((b = hit('art'))) show({ art: Number(b.dataset.art) });
@@ -240,8 +256,8 @@ function tap(e) {
 function lock(msg = '') {
   feed?.lock();
   data = null; peek = null; replying = ''; newsShown = 8; area = ''; allNotes = false; watcher?.disconnect(); inView.clear(); $('#tip').hidden = true;
-  kind = ''; screen = 0; wallWatch?.disconnect(); onWall.clear();
-  for (const m of [gone, drafts, said, pics, picks, answered]) m.clear();
+  kind = ''; screen = 0; editing = 0; wallWatch?.disconnect(); onWall.clear();
+  for (const m of [gone, drafts, said, pics, picks, answered, changed]) m.clear();
   if ($('#piece').open) $('#piece').close();
   $('#own').key = ''; text($('#tip'), '');
   for (const id of ['#own', '#piece-body', '#live', '#pages']) { const el = $(id); el.drawn = null; el.innerHTML = ''; }

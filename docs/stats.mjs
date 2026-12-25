@@ -1,8 +1,8 @@
 // The stats page of one project, drawn as the pages of an account book. All numbers come from the swarm's own records:
 // the tasks with their times, and `stats` with the counts. Colours were checked on the paper colour for colour-blind eyes.
-import { esc, mins } from './draw.mjs?v=sm-12';
-import { plural, loginWord, modelWord } from './model.mjs?v=sm-12';
-import { areas, clock } from './project.mjs?v=sm-12';
+import { esc, mins } from './draw.mjs?v=sm-13';
+import { plural, loginWord, modelWord } from './model.mjs?v=sm-13';
+import { areas, clock } from './project.mjs?v=sm-13';
 
 const HOUR = 36e5, list = (x) => (Array.isArray(x) ? x : []), num = (x) => (Number.isFinite(x) ? x : 0);
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
