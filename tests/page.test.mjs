@@ -204,7 +204,7 @@ test('the art page: what waits, which picture stands for it, what happened, and 
   const art = [{ id: 1, title: BAD, group: BAD, state: 'yes', holds: [1], from: [], rounds: [r(1, true, yes(2), 3)] }, { id: 2, title: 'Mill', group: 'Places', state: 'asks', holds: [2], from: [3], rounds: [r(1, true, no), r(2, true, null, 2)] }, { id: 3, title: 'Road', group: 'Places', state: 'made', holds: [], from: [3, 99], rounds: [] }, { id: 4, title: 'Tree', group: '', state: 'made', holds: [], from: [], rounds: [] }];
   const [s] = M.swarms({ swarms: [swarm({ tasks, art })] }), l = A.items(s), by = (id, x = l) => x.find((a) => a.id === id);
   assert.deepEqual(A.waiting(l).map((a) => a.id), [2]); assert.deepEqual(A.wall(l).map((a) => a.id), [2, 3, 4, 1]); assert.deepEqual(A.wall(l, 'Places').map((a) => a.id), [2, 3]);
-  assert.deepEqual([A.face(by(1)).task, A.face(by(2)).round, A.face(by(3)).task, A.face(by(4))], [1, 2, 3, null]); assert.equal(A.stateOf(by(1))[1], 'In the game'); assert.equal(A.stateOf(by(3))[1], 'Being made'); assert.equal(A.stateOf(by(4))[1], 'Not started yet');
+  assert.deepEqual([A.face(by(1)).task, A.face(by(2)).round, A.face(by(3)).task, A.face(by(4))], [1, 2, 3, null]); assert.equal(A.stateOf(by(1))[1], 'In the game'); assert.equal(A.stateOf(by(3))[1], 'Pictures: being worked on'); assert.equal(A.stateOf(by(4))[1], 'Not started yet');
   assert.equal(A.items(s, new Map([['2:2', 'yes']]))[1].state, 'yes', 'his own answer shows at once'); assert.equal(A.items(s, new Map([['2:1', 'yes']]))[1].state, 'asks', 'an answer to an older version does not count');
   assert.match(A.answerHtml(by(2), 2, false, '', true), /data-art-yes="2"[\s\S]*Yes, build number 2/); assert.doesNotMatch(A.answerHtml(by(1), 1, false, '', true), /data-art-yes/); assert.match(A.answerHtml(by(2), 1, false, '', false), /isn’t connected/);
   assert.equal(A.story(l).length, 6); assert.match(A.storyHtml(l, now), /You said yes to/); assert.match(P.boardHtml(s, '', now), /Waits for your yes on its picture/);
@@ -226,6 +226,30 @@ test('the cards of the art page: his words first, then the pictures, and what he
   for (const h of l.flatMap((a) => [A.cardHtml(a), A.cardHtml(a, true, BAD, false)])) assert.ok(!h.includes(BAD)); assert.match(A.storyHtml(l, now), /You approved the words for B/);
   const ways = (choice, state = 'made') => A.items({ ...s, art: [{ ...art[5], state, card: card({ looks: 0, choices: ['Draw it', BAD], choice }) }] })[0];
   assert.deepEqual([ways(null), ways(0), ways(null, 'yes')].map(A.wordsState), ['choose', 'chosen', '']); assert.match(A.cardHtml(ways(null)), /data-card-way="6" data-way="1"/); assert.doesNotMatch(A.cardHtml(ways(0)), /data-way/); assert.match(A.stateOf(ways(0))[1], /You chose: Draw it/); assert.ok(!A.cardHtml(ways(1)).includes(BAD)); assert.equal(A.toRead([ways(null), ways(0)]).length, 1);
+});
+test('the art page: the steps of an entry, concepts and assets apart, and a board that says what is happening', async () => {
+  const A = await import('../docs/art.mjs'), e = (id, x = {}) => ({ id, title: `T${id}`, group: 'Places', state: 'made', holds: [], from: [], rounds: [], steps: [], ...x });
+  const tasks = [task(1, 'done'), task(2, 'working', { phase: 'fixing' }), task(3, 'ready'), task(4, 'queued')];
+  const st = (name, side, x) => ({ name, side, ...x }), sketch = st('Sketch', 'concept', { done: true }), r = (n, kind, answer) => ({ n, at: n, ask: true, kind, says: 's', pics: [{ says: '' }], answer });
+  const art = [
+    e(1, { state: 'yes', steps: [sketch, st('Your yes', 'concept', { yes: true }), st('Shape', 'asset', { tasks: [2, 3] }), st('Sound', 'asset', { done: false })] }),
+    e(2, { steps: [sketch, st('Shape', 'asset', { tasks: [1, 999] })] }),
+    e(3, { steps: [st('Shape', 'asset', { tasks: [1, 3] })] }),
+    e(4, { steps: [st('Shape', 'asset', { tasks: [3], wait: 'Say which roof you want.' })] }),
+    e(5, { steps: [st('Shape', 'asset', { tasks: [3] })] }),
+    e(6, { steps: [st('Words', 'concept', { words: true }), st('Shape', 'asset', { tasks: [3] })], card: { n: 1, at: 1, role: '', details: [{ name: 'A', text: 'b' }], looks: 2, credits: 1, go: false, choices: [] } }),
+    e(7, { state: 'asks', rounds: [r(1, 'concept', { yes: true, pick: 1, text: '', at: 1 }), r(2, 'asset', null)], steps: [st('Your yes', 'concept', { yes: true }), st('Paint', 'asset', { tasks: [4] })] }),
+    e(8, {}),
+  ];
+  const [s] = M.swarms({ swarms: [swarm({ tasks, art })] }), l = A.items(s), of = (id) => l[id - 1], marks = (id) => of(id).track.map((k) => k.st).join(' ');
+  assert.deepEqual([marks(1), marks(2), marks(3), marks(4), marks(6), marks(7)], ['done done now next next', 'done done done', 'now next', 'you next', 'you next next', 'done you next']);
+  assert.deepEqual(l.map((a) => a.phase), ['asset', 'asset', 'asset', 'asset', 'asset', 'concept', 'asset', 'concept']);
+  assert.deepEqual(l.map((a) => A.stateOf(a)[1]), ['Shape: being fixed', 'In the game', 'Shape: 1 of 2 done', 'Say which roof you want.', 'Not started yet', 'Read it, change what you like', 'Waits for your yes', 'Not started yet']);
+  assert.equal(A.sumLine(l), '2 concepts, 6 assets, 1 of them in the game'); assert.equal(A.sumLine([of(8)]), '1 concept, no assets');
+  const board = A.boardHtml(l, ''); assert.deepEqual([...board.matchAll(/data-row="(\d+)"/g)].map((m) => Number(m[1])), [4, 7, 1, 3, 5, 2], 'what needs him, what is worked on, the rest, finished');
+  assert.match(A.rowHtml(of(1)), /is-now[^>]*>[\s\S]*>Shape<[\s\S]*being worked on[\s\S]*>In the game</);
+  const page = A.pageHtml(s, l, '', null); assert.match(page, /Concepts<\/h2>[\s\S]*card concept[\s\S]*Assets<\/h2>[\s\S]*card asset/);
+  const win = A.entryHtml(s, of(7), '', () => '', now); assert.match(win, /strip-of concept[\s\S]*data-look="1\.1"[\s\S]*strip-of asset[\s\S]*data-look="2\.1"/); assert.match(win, /class="steps"[\s\S]*Paint[\s\S]*data-piece="4"/);
 });
 test("the project's own page: same version everywhere, only icons and ids that exist, nothing about any project in it", () => {
   const html = read('game/index.html'), js = read('game/game.js'), all = html + js + read('game/feed.mjs') + read('game/style.css') + read('stats.mjs') + read('project.mjs') + read('art.mjs');
