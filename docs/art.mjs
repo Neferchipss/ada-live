@@ -1,10 +1,10 @@
 // The art page of a project: what waits for a yes, a gallery with one large picture for every entry (concepts and assets apart), and what happened.
 // An entry is a concept until its concept steps are done, then an asset.
 // Pictures are asked for one at a time, by numbers only. Every value that comes from a snapshot goes through esc().
-import { esc, icon, mins } from './draw.mjs?v=sm-25';
-import { plural } from './model.mjs?v=sm-25';
-import { pieceRow, dayName, clock } from './project.mjs?v=sm-25';
-import { moveList, standing, movesInShort } from './moves.mjs?v=sm-25';
+import { esc, icon, mins } from './draw.mjs?v=sm-26';
+import { plural } from './model.mjs?v=sm-26';
+import { pieceRow, dayName, clock } from './project.mjs?v=sm-26';
+import { moveList, standing, movesInShort } from './moves.mjs?v=sm-26';
 
 const list = (x) => (Array.isArray(x) ? x : []), num = (x) => (Number.isFinite(x) ? x : 0), last = (l) => l[l.length - 1];
 export const askedRound = (a) => last(list(a.rounds).filter((r) => r.ask)) || null;
@@ -186,7 +186,7 @@ export function shortState(a) {
 }
 export const PHASE_FILTERS = { '': 'Everything', concept: 'Concepts', asset: 'Assets', in: 'In the game' };
 const inGame = (a) => a.track.every((k) => k.st === 'done');
-const KINDS = ['people', 'vehicles', 'animals', 'weapons', 'props'];
+const KINDS = ['people', 'environment', 'vehicles', 'animals', 'weapons', 'props'];
 const place = (g) => { const i = KINDS.indexOf(g.toLowerCase()); return g ? (i < 0 ? KINDS.length : i) : KINDS.length + 1; };
 /** Should the card show the model itself? It does, unless a picture that is newer than the model waits for his yes. */
 export function fromModel(a) {
