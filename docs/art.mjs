@@ -1,10 +1,10 @@
 // The art page of a project: what waits for a yes, a gallery with one large picture for every entry (concepts and assets apart), and what happened.
 // An entry is a concept until its concept steps are done, then an asset.
 // Pictures are asked for one at a time, by numbers only. Every value that comes from a snapshot goes through esc().
-import { esc, icon, mins } from './draw.mjs?v=sm-26';
-import { plural } from './model.mjs?v=sm-26';
-import { pieceRow, dayName, clock } from './project.mjs?v=sm-26';
-import { moveList, standing, movesInShort } from './moves.mjs?v=sm-26';
+import { esc, icon, mins } from './draw.mjs?v=sm-27';
+import { plural } from './model.mjs?v=sm-27';
+import { pieceRow, dayName, clock } from './project.mjs?v=sm-27';
+import { moveList, standing, movesInShort } from './moves.mjs?v=sm-27';
 
 const list = (x) => (Array.isArray(x) ? x : []), num = (x) => (Number.isFinite(x) ? x : 0), last = (l) => l[l.length - 1];
 export const askedRound = (a) => last(list(a.rounds).filter((r) => r.ask)) || null;
@@ -104,7 +104,9 @@ export function picturesOf(a) {
   const tasks = [...new Set([...a.from, ...a.holds, ...a.track.flatMap((k) => k.ts)])], made = tasks.filter((t) => t.picture).map((t) => ({ key: `t${t.id}`, side: a.track.find((k) => k.ts.includes(t))?.side || 'asset', t }));
   return [...shown, ...made];
 }
-const label = (x) => (x.t ? x.t.title : `Version ${x.r.n}${x.r.pics.length > 1 ? `, picture ${x.k}` : ''}`);
+/** A picture that came alone with a short name of its own ("Moodboard") is called that, else it is a version. */
+const named = (x) => (x.r?.pics.length === 1 && x.p?.says && x.p.says.length <= 20 ? x.p.says : '');
+const label = (x) => (x.t ? x.t.title : named(x) || `Version ${x.r.n}${x.r.pics.length > 1 ? `, picture ${x.k}` : ''}`);
 /** Beside the model: the way back to 3D first, then the pictures, small. look: the picture that is shown, '' for the model. */
 export function thumbsHtml(a, look, src) {
   const all = picturesOf(a).filter((x) => !x.t);
@@ -296,7 +298,7 @@ export function entryHtml(s, a, look, src, now) {
   const state = `${isA(a)}<p class="a-state ${cls}">${icon(i)}${esc(words)}</p>`;
   const made = all.filter((x) => x.t), coming = made.length ? `<div class="strip-of coming"><h3>How it is coming along</h3><div class="s-pick" role="group" aria-label="How it is coming along">${made.map((x) => `<button type="button" data-look="${esc(x.key)}" aria-pressed="${x.key === look}"><span class="shot">${src(x) ? `<img src="${esc(src(x))}" alt="">` : ''}</span><span>${esc(label(x))}</span></button>`).join('')}</div></div>` : '';
   if (model) return `${state}${steps}${coming}`;
-  return `<h2 id="piece-title">${esc(a.title)}</h2>${state}<div class="e-cols"><div class="e-pics">${on ? `<span class="shot large ${on.side}">${big ? `<img src="${esc(big)}" alt="${esc(on.t ? on.t.title : on.r.says)}">` : 'The picture is on its way.'}</span><p>${esc(on.t ? on.t.title : [on.r.says, on.p.says].filter(Boolean).join(' '))}</p>${on.r?.answer ? `<p class="said">${on.r.answer.yes ? 'You said yes' : `You: “${esc(on.r.answer.text)}”`}, ${esc(mins(now - on.r.answer.at) === 'now' ? 'just now' : `${mins(now - on.r.answer.at)} ago`)}</p>` : ''}` : ''}</div>`
+  return `<h2 id="piece-title">${esc(a.title)}</h2>${state}<div class="e-cols"><div class="e-pics">${on ? `<span class="shot large ${on.side}">${big ? `<img src="${esc(big)}" alt="${esc(on.t ? on.t.title : on.r.says)}">` : 'The picture is on its way.'}</span><p>${esc(on.t ? on.t.title : [on.r.says, named(on) ? '' : on.p.says].filter(Boolean).join(' '))}</p>${on.r?.answer ? `<p class="said">${on.r.answer.yes ? 'You said yes' : `You: “${esc(on.r.answer.text)}”`}, ${esc(mins(now - on.r.answer.at) === 'now' ? 'just now' : `${mins(now - on.r.answer.at)} ago`)}</p>` : ''}` : ''}</div>`
     + `${steps}<div class="e-all">${strip('concept', 'Concept', 'No concept picture yet.')}${strip('asset', 'Asset', 'Nothing built to show yet.')}${coming}</div></div>`;
 }
 /** The picture the window opens with. */
