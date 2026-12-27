@@ -1,20 +1,22 @@
 // The art page of a project: what waits for a yes, a gallery with one large picture for every entry (concepts and assets apart), and what happened.
 // An entry is a concept until its concept steps are done, then an asset.
 // Pictures are asked for one at a time, by numbers only. Every value that comes from a snapshot goes through esc().
-import { esc, icon, mins } from './draw.mjs?v=sm-27';
-import { plural } from './model.mjs?v=sm-27';
-import { pieceRow, dayName, clock } from './project.mjs?v=sm-27';
-import { moveList, standing, movesInShort } from './moves.mjs?v=sm-27';
+import { esc, icon, mins } from './draw.mjs?v=sm-28';
+import { plural } from './model.mjs?v=sm-28';
+import { pieceRow, dayName, clock } from './project.mjs?v=sm-28';
+import { moveList, standing, movesInShort } from './moves.mjs?v=sm-28';
 
 const list = (x) => (Array.isArray(x) ? x : []), num = (x) => (Number.isFinite(x) ? x : 0), last = (l) => l[l.length - 1];
 export const askedRound = (a) => last(list(a.rounds).filter((r) => r.ask)) || null;
 
 /** Every entry, with its pieces and what he has just answered or changed here (the laptop needs a moment to say it back). */
-export function items(s, answered = new Map(), changed = new Map()) {
+export function items(s, answered = new Map(), changed = new Map(), voiced = new Map()) {
   return list(s?.art).map((a) => {
     const q = askedRound(a), mine = q && answered.get(`${a.id}:${q.n}`), at = (ids) => list(ids).map((id) => s.tasks.find((t) => t.id === id)).filter(Boolean);
     const c = a.card && { ...a.card, details: list(a.card.details) }, own = c && changed.get(a.id), card = own?.n === c?.n ? c && { ...c, ...own, sent: true } : c;
     const x = { ...a, rounds: list(a.rounds), card: card || null, q, state: mine || a.state, holds: at(a.holds), from: at(a.from) };
+    const v = voicesOf(a), fits = (y) => (y && (!y.pick || v.some((z) => z.id === y.pick)) ? y : null);
+    x.voices = v.length ? { ...a.voices, list: v, answer: fits(voiced.get(`${s.id}:${a.id}`)) || fits(a.voices.answer) } : null;
     x.track = track(x, s);
     x.phase = x.track.some((k) => k.side === 'concept' && k.st !== 'done') ? 'concept' : 'asset';
     return x;
@@ -60,6 +62,41 @@ export function wordsState(a) {
 export const toRead = (l) => l.filter((a) => ['read', 'choose'].includes(wordsState(a)));
 export const waiting = (l) => l.filter((a) => a.state === 'asks' && a.q).sort((a, b) => b.holds.length - a.holds.length || a.q.at - b.q.at);
 
+/* the voices of a character: a question of its own, beside the one about the pictures */
+export const voicesOf = (a) => list(a.voices?.list).filter((x) => /^[A-Z]$/.test(x?.id));
+/** '': it has none, asks: he hasn't chosen yet, chosen, other: he wants other ones */
+export const voiceState = (a) => (!voicesOf(a).length ? '' : !a.voices.answer ? 'asks' : a.voices.answer.pick ? 'chosen' : 'other');
+export const toHear = (l) => l.filter((a) => voiceState(a) === 'asks');
+const chosenVoice = (a) => voicesOf(a).find((x) => x.id === a.voices.answer?.pick);
+const PLAYS = { coming: ['dots', 'Getting'], playing: ['pause', 'Pause'], paused: ['play', 'Play'] };
+const voiceBar = (a, x) => `<span class="vo-bar" data-voice-at="${a.id}:${x.id}" aria-hidden="true"><i></i></span>`;
+/** st: what this voice is doing now: '', coming, playing or paused */
+const playHtml = (a, x, st, small) => { const [i, word] = PLAYS[st] || PLAYS.paused; return `<button type="button" class="vo-play${st ? ` is-${st}` : ''}" data-voice="${a.id}:${x.id}" aria-label="${word} voice ${x.id}, ${esc(x.name)}">${icon(i)}${small ? `<b>${x.id}</b>${voiceBar(a, x)}` : ''}</button>`; };
+/** In an entry's window: the line, and a row for every voice. st(x): what a voice is doing. */
+export function voicesHtml(a, st = () => '') {
+  const l = voicesOf(a), now = voiceState(a), v = a.voices;
+  if (!l.length) return '';
+  const row = (x) => {
+    const mine = v.answer?.pick === x.id, does = st(x), what = `voice ${x.id}, ${esc(x.name)}`;
+    return `<li class="vo${mine ? ' mine' : now === 'asks' ? '' : ' quiet'}${does ? ` is-${does}` : ''}">${playHtml(a, x, does)}<p><b><i>${x.id}</i>${esc(x.name)}</b><span>${esc(x.about)}</span></p><button type="button" class="b" data-voice-pick="${a.id}:${x.id}" aria-pressed="${mine}" aria-label="${mine ? 'You chose' : 'Choose'} ${what}">${mine ? `${icon('check')}Chosen` : 'Choose'}</button>${voiceBar(a, x)}</li>`;
+  };
+  return `<h3>${now === 'asks' ? 'Choose a voice' : 'Voice'}</h3>${v.line ? `<p class="vo-line" dir="auto">“${esc(v.line)}”</p>` : ''}${v.means ? `<p class="vo-means">${esc(v.means)}</p>` : ''}<ol>${l.map(row).join('')}</ol>`;
+}
+/** Under the rows: none of these, with a note, and what he has said. writing: the note is open, line: what became of the last try. */
+export function voiceNoteHtml(a, writing = false, line = '') {
+  const now = voiceState(a), an = a.voices?.answer, key = `v${a.id}`;
+  if (!now) return '';
+  const said = now === 'chosen' ? `You chose voice ${an.pick}. You can still change it.` : now === 'other' ? `You want other voices${an.text ? `: “${an.text}”` : '.'}` : '';
+  return (writing ? `<div class="reply"><textarea data-draft="${key}" rows="2" aria-label="What should be different?" placeholder="What should be different?" maxlength="600"></textarea><div class="acts"><button type="button" class="b go" data-voice-none="${a.id}">Send</button><button type="button" class="b quiet" data-cancel="${key}">Cancel</button></div></div>` : `<button type="button" class="b quiet" data-change="${key}">${now === 'other' ? 'Change the note' : 'None of these'}</button>`)
+    + (line || said ? `<p class="ans" role="status">${esc(line || said)}</p>` : '');
+}
+/** On a card of the gallery: whether it still needs a voice, and a small button for each; after his choice only the chosen one. */
+export function voiceRowHtml(a, st = () => '', line = '') {
+  const now = voiceState(a), one = chosenVoice(a), plays = voicesOf(a).find((x) => st(x));
+  if (!now) return '';
+  const words = line || (plays ? `${plays.id}, ${plays.name}` : one ? `Voice ${one.id}, ${one.name}` : now === 'asks' ? 'Needs a voice' : 'You want other voices');
+  return `<p class="g-now${now === 'asks' ? ' you' : ''}">${icon('voice')}<span>${esc(words)}</span></p><div role="group" aria-label="${esc(a.title)}, ${one ? 'the voice you chose' : 'voices'}">${(one ? [one] : voicesOf(a)).map((x) => playHtml(a, x, st(x), true)).join('')}</div>`;
+}
 /** The way to the turntable, for an entry that has a 3D model. */
 export const hasModel = (a) => typeof a.model?.v === 'string';
 /** The colours an entry comes in, the first as its file is. Fewer than two: none to choose from. */
@@ -199,18 +236,18 @@ export function fromModel(a) {
 /** What a picture taken from the model is filed under. The last number goes up when the pictures are taken differently. */
 export const snapOf = (a) => `${a.model.v}.${a.model.front ?? ''}.${looksOf(a)[0]?.paint.slice(1) ?? ''}.2`;
 /** Is there anything to look at? Else it only gets its name at the end of its group. */
-export const seen = (a) => !!face(a) || hasModel(a);
+export const seen = (a) => !!face(a) || hasModel(a) || voicesOf(a).length > 0;
 /** The entries the gallery shows, by group, what needs him first. without: the one that is large at the top already. */
 export function gallery(l, group = '', phase = '', without = 0) {
-  const all = l.filter((a) => a.id !== without && (!group || a.group === group) && (!phase || (phase === 'in' ? inGame(a) : a.phase === phase))).sort((a, b) => urgency(a) - urgency(b) || a.id - b.id);
+  const all = l.filter((a) => a.id !== without && (!group || a.group === group) && (!phase || (phase === 'in' ? inGame(a) : phase === 'voice' ? voiceState(a) === 'asks' : a.phase === phase))).sort((a, b) => urgency(a) - urgency(b) || a.id - b.id);
   return [...new Set(all.map((a) => a.group))].sort((a, b) => place(a) - place(b) || a.localeCompare(b)).map((name) => { const mine = all.filter((a) => a.group === name); return { name, cards: mine.filter(seen), bare: mine.filter((a) => !seen(a)) }; });
 }
 /** The frames only: the pictures and the words under them are put in one by one, so that nothing flickers. */
 export function galleryHtml(l, group = '', phase = '', without = 0) {
   const all = gallery(l, group, phase, without);
-  if (!all.length) return `<p class="muted">${l.length ? 'Nothing of this kind yet.' : 'No art yet.'}</p>`;
+  if (!all.length) return `<p class="muted">${phase === 'voice' ? 'No voice waits for you.' : l.length ? 'Nothing of this kind yet.' : 'No art yet.'}</p>`;
   return all.map((g) => `<section class="g-group">${g.name || all.length > 1 ? `<h2>${esc(g.name || 'Other')}</h2>` : ''}`
-    + (g.cards.length ? `<ul class="g-grid">${g.cards.map((a) => `<li class="g-card ${a.phase}" data-card="${a.id}"><button type="button" data-art="${a.id}"${hasModel(a) ? ' data-alive' : ''}><span class="g-pic" data-see="${a.id}"><span class="g-wait">${esc(a.title)}</span></span><span class="g-under" data-tile="${a.id}"></span></button>${looksOf(a).length ? `<div class="g-dots" role="group" aria-label="${esc(a.title)}, colours">${looksOf(a).map((x, i) => `<button type="button" data-art="${a.id}" data-dot="${i}" aria-label="${esc(a.title)} in ${esc(x.name)}" title="${esc(x.name)}" style="--c:${x.paint}"></button>`).join('')}</div>` : ''}</li>`).join('')}</ul>` : '')
+    + (g.cards.length ? `<ul class="g-grid">${g.cards.map((a) => `<li class="g-card ${a.phase}" data-card="${a.id}"><button type="button" data-art="${a.id}"${hasModel(a) ? ' data-alive' : ''}><span class="g-pic" data-see="${a.id}"><span class="g-wait">${esc(a.title)}</span></span><span class="g-under" data-tile="${a.id}"></span></button>${looksOf(a).length ? `<div class="g-dots" role="group" aria-label="${esc(a.title)}, colours">${looksOf(a).map((x, i) => `<button type="button" data-art="${a.id}" data-dot="${i}" aria-label="${esc(a.title)} in ${esc(x.name)}" title="${esc(x.name)}" style="--c:${x.paint}"></button>`).join('')}</div>` : ''}${voicesOf(a).length ? `<div class="g-voice" data-voices="${a.id}"></div>` : ''}</li>`).join('')}</ul>` : '')
     + (g.bare.length ? `<div class="g-bare"><h3>Still without a picture</h3><ul>${g.bare.map((a) => `<li><button type="button" class="${a.phase}${stateOf(a)[2] === 'you' ? ' you' : ''}" data-art="${a.id}">${stateOf(a)[2] === 'you' ? icon('eye') : ''}${esc(a.title)}<span class="sr">, ${PHASES[a.phase][1]}, ${shortState(a)[0]}</span></button></li>`).join('')}</ul></div>` : '')
     + '</section>').join('');
 }
@@ -229,15 +266,16 @@ export const wall = (l, group = '') => l.filter((a) => !group || a.group === gro
 export const shape = (l, on) => ['art', waiting(l).length > 0, on?.id, on?.q.n, on?.q.pics.length, l.length > 0];
 export function pageHtml(s, l, group, on) {
   const n = waiting(l).length, r = toRead(l).length;
-  return `<header class="s-head g-head"><h1>Art</h1><p>${n ? `<b>${plural(n, 'picture')} ${n === 1 ? 'waits' : 'wait'} for your yes.</b> ` : ''}${r ? `<b>${plural(r, 'card')} ${r === 1 ? 'waits' : 'wait'} for you.</b> ` : ''}<span data-part="sum"></span></p></header>`
-    + (on ? `<section class="screen" aria-label="Waiting for your yes"><div class="s-film"><button type="button" class="s-big" data-art="${on.id}" data-part="big" aria-label="Open ${esc(on.title)}"></button>${on.q.pics.length > 1 ? `<div class="s-pick${on.card?.looks ? ' tall' : ''}" role="group" aria-label="Choose one" data-part="pick"></div>` : ''}</div><div class="s-say"><h2>${esc(on.title)}</h2><p class="s-words">${esc(on.q.says)}</p>${turn(on)}<div data-part="facts"></div><div data-part="answer"></div></div></section>` : '')
+  return `<header class="s-head g-head"><h1>Art</h1><p>${n ? `<b>${plural(n, 'picture')} ${n === 1 ? 'waits' : 'wait'} for your yes.</b> ` : ''}${r ? `<b>${plural(r, 'card')} ${r === 1 ? 'waits' : 'wait'} for you.</b> ` : ''}<span data-part="hear"></span><span data-part="sum"></span></p></header>`
+    + (on ? `<section class="screen" aria-label="Waiting for your yes"><div class="s-film"><button type="button" class="s-big" data-art="${on.id}" data-part="big" aria-label="Open ${esc(on.title)}"></button>${on.q.pics.length > 1 ? `<div class="s-pick${on.card?.looks ? ' tall' : ''}" role="group" aria-label="Choose one" data-part="pick"></div>` : ''}</div><div class="s-say"><h2>${esc(on.title)}</h2><p class="s-words">${esc(on.q.says)}</p>${turn(on)}<div data-part="facts"></div><div data-part="answer"></div><div class="g-voice" data-part="voices"></div></div></section>` : '')
     + (n > 1 ? '<div class="s-more" data-part="more"></div>' : '')
     + (l.length ? '<div class="g-filters"><div class="g-filter" role="group" aria-label="Which kind" data-part="kinds"></div><div class="g-filter" role="group" aria-label="How far" data-part="phases"></div></div>' : '')
     + '<div class="gallery" data-part="gallery"></div>'
     + '<details class="stitch happened"><summary>What happened</summary><div data-part="happened"></div></details>';
 }
 export const kindsHtml = (l, group) => { const g = groups(l); return g.length < 2 ? '' : [['', 'All kinds', l.length], ...[...g].sort((a, b) => place(a) - place(b) || a.localeCompare(b)).map((x) => [x, x, l.filter((a) => a.group === x).length])].map(([id, name, n]) => `<button type="button" data-kind="${esc(id)}" aria-pressed="${id === group}">${esc(name)} <span>${n}</span></button>`).join(''); };
-export const phasesHtml = (phase) => Object.entries(PHASE_FILTERS).map(([id, name]) => `<button type="button" data-phase="${id}" aria-pressed="${id === phase}">${name}</button>`).join('');
+/** voices: is there anything to listen to? Then he can also see only who still needs a voice. */
+export const phasesHtml = (phase, voices = false) => Object.entries({ ...PHASE_FILTERS, ...(voices ? { voice: 'Needs a voice' } : {}) }).map(([id, name]) => `<button type="button" data-phase="${id}" aria-pressed="${id === phase}">${name}</button>`).join('');
 /** From the card up to where he can say yes, or choose one of several. */
 const toScreen = (a) => `<div class="acts"><button type="button" class="b yes" data-screen="${a.id}" data-up>${a.q.pics.length > 1 ? `See all ${a.q.pics.length} and choose` : 'Look and say yes'}</button></div>`;
 /** The words of one card, in the entry's window. editing: its details are open, line: what became of the last try. Boxes are named c<entry>:<detail>. */
@@ -277,6 +315,8 @@ export function story(l, most = 14) {
       if (r.answer) out.push({ at: r.answer.at, icon: r.answer.yes ? 'check' : 'edit', art: a.id, text: r.answer.yes ? `You said yes to ${a.title}.` : `You asked for a change in ${a.title}: “${r.answer.text}”` });
     }
     if (a.card?.choices?.[a.card.choice]) out.push({ at: a.card.at, icon: 'check', art: a.id, text: `You chose for ${a.title}: ${a.card.choices[a.card.choice]}.` });
+    const v = a.voices?.answer;
+    if (v?.at) out.push({ at: v.at, icon: v.pick ? 'check' : 'edit', art: a.id, text: v.pick ? `You chose a voice for ${a.title}: ${chosenVoice(a)?.name}.` : `You want other voices for ${a.title}${v.text ? `: “${v.text}”` : '.'}` });
     if (a.card?.go) out.push({ at: a.card.at, icon: 'check', art: a.id, text: `You approved the words for ${a.title}.` });
     for (const t of [...a.from, ...a.holds]) if (t.status === 'done' && t.finished) out.push({ at: t.finished, icon: 'merge', art: a.id, text: `“${t.title}” went into the game.` });
   }
@@ -294,7 +334,7 @@ export function entryHtml(s, a, look, src, now) {
   const strip = (side, title, none) => { const l = all.filter((x) => !x.t && x.side === side); return `<div class="strip-of ${side}"><h3>${title}</h3>${l.length ? `<div class="s-pick${a.card?.looks && side === 'concept' ? ' tall' : ''}" role="group" aria-label="${title} pictures">${l.map((x) => `<button type="button" data-look="${esc(x.key)}" aria-pressed="${x === on}"><span class="shot">${src(x) ? `<img src="${esc(src(x))}" alt="">` : ''}</span><span>${esc(label(x))}</span></button>`).join('')}</div>` : `<p class="muted">${none}</p>`}</div>`; };
   const pieces = (l) => (l.length ? `<ul class="in-room">${l.map((t) => pieceRow(t, s)).join('')}</ul>` : ''), rest = tasks.filter((t) => !a.track.some((k) => k.ts.includes(t)));
   const cap = (x) => x[0].toUpperCase() + x.slice(1);
-  const steps = `<div class="e-steps"><div class="e-words" data-part="words"></div><h3>Steps</h3><ol class="steps">${a.track.map((k) => `<li class="is-${k.st}"><i aria-hidden="true"></i><p><b>${esc(k.name)}</b><span>${cap(SAID[k.st])}</span></p>${k.wait ? `<p class="wait">${esc(k.wait)}</p>` : ''}${pieces(k.ts)}</li>`).join('')}</ol>${rest.length ? `<h3>Other pieces</h3>${pieces(rest)}` : ''}</div>`;
+  const steps = `<div class="e-steps">${model ? '' : '<div class="voices" data-part="voices"></div>'}<div class="e-words" data-part="words"></div><h3>Steps</h3><ol class="steps">${a.track.map((k) => `<li class="is-${k.st}"><i aria-hidden="true"></i><p><b>${esc(k.name)}</b><span>${cap(SAID[k.st])}</span></p>${k.wait ? `<p class="wait">${esc(k.wait)}</p>` : ''}${pieces(k.ts)}</li>`).join('')}</ol>${rest.length ? `<h3>Other pieces</h3>${pieces(rest)}` : ''}</div>`;
   const state = `${isA(a)}<p class="a-state ${cls}">${icon(i)}${esc(words)}</p>`;
   const made = all.filter((x) => x.t), coming = made.length ? `<div class="strip-of coming"><h3>How it is coming along</h3><div class="s-pick" role="group" aria-label="How it is coming along">${made.map((x) => `<button type="button" data-look="${esc(x.key)}" aria-pressed="${x.key === look}"><span class="shot">${src(x) ? `<img src="${esc(src(x))}" alt="">` : ''}</span><span>${esc(label(x))}</span></button>`).join('')}</div></div>` : '';
   if (model) return `${state}${steps}${coming}`;

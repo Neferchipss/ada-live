@@ -26,10 +26,14 @@ A folder holding four or more linked worktrees (an agent swarm) counts as one pr
 Five pages: Home, Swarm, Activity, Projects, Laptop. Every project with an `ada-swarm` gets its own page at `#/swarm/<project>`,
 linked from its row in Projects. `collector/lib/swarms.mjs` reads the status file each swarm writes, blocks of its own included.
 
+A project with an art page can offer voices for its characters (`ada-swarm art --voice`). They are listened to and chosen on the
+project's own page (`docs/game/`). A sample is fetched when it is played or its character is opened, sealed like the pictures,
+and kept on the device until the page is locked.
+
 The page can send seven commands, each sealed with the password's key and accepted once, within a short time:
 
 - `session-view`, `list-sessions`: read a chat. There is no way to write into one.
-- `swarm`: pause, resume, mark an orchestrator's note as seen, or answer it. Runs `ada-swarm act` in that project's folder.
+- `swarm`: pause, resume, mark an orchestrator's note as seen or answer it, answer about art and voices. Runs `ada-swarm act` in that project's folder.
 - `pin`: star a folder or project so it sits on top of Projects. Kept in `~/.ada-viewer/pins.json`.
 - `propose-launch`, `approve`, `deny`: open an orchestrator on the laptop. Needs the approval PIN.
 

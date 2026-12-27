@@ -9,13 +9,14 @@ import { normPath } from './util.mjs';
 import { agentWork } from './agents.mjs';
 import { withModels, modelPart } from './models3d.mjs';
 import { pictures } from './pictures.mjs';
+import { withVoices, voiceSample } from './voices.mjs';
 
 export const SWARM_HOME = process.env.ADA_SWARM_HOME || path.join(os.homedir(), '.ada-swarm');
 const FRESH_MS = 30e3;         // a running swarm writes every 2 s; older than this and it is not running any more
 const KEEP_MS = 30 * 86400e3;  // finished swarms stay listed for a month
 const MAX_SWARMS = 12, MAX_BYTES = 1_500_000; // an art page of 150 entries makes about 600 KB
 // What the page may do. Everything else (plans, retries, approvals) is the orchestrator's job on the laptop.
-const ACTIONS = new Set(['pause', 'resume', 'seen', 'reply', 'art-yes', 'art-no', 'art-card']);
+const ACTIONS = new Set(['pause', 'resume', 'seen', 'reply', 'art-yes', 'art-no', 'art-card', 'art-voice']);
 
 /** Is this a worker's own folder? Those sessions belong to the swarm page, not to the list of chats. */
 export const inSwarmCopy = (cwd, home = SWARM_HOME) => normPath(cwd || '').startsWith(normPath(home) + path.sep);
@@ -35,7 +36,7 @@ export function readSwarms({ home = SWARM_HOME, now = Date.now() } = {}) {
       const running = v.running === true && now - v.at < FRESH_MS;
       if (!running && now - last > KEEP_MS) continue;
       const kept = v.art?.length ? artKept(path.join(root, d.name, 'state.db')) : [];
-      withCards(kept, v.art); withSteps(kept, v.art, v.tasks); if (v.dir) withModels(v.art || [], kept, { dir: v.dir, root: path.join(root, d.name) });
+      withCards(kept, v.art); withSteps(kept, v.art, v.tasks); if (v.dir) withModels(v.art || [], kept, { dir: v.dir, root: path.join(root, d.name) }); withVoices(v.art || [], kept, path.join(root, d.name));
       const agents = agentWork(path.join(root, d.name, 'state.db')); // what each agent did so far
       const { at, ...rest } = v; // `at` moves every 2 s and would make every snapshot look new
       out.push({ ...rest, ...(agents ? { agents } : {}), running, last });
@@ -111,6 +112,15 @@ export function checkAct(cmd, swarms) {
     if (!t && cmd.go !== true && cmd.choice == null) return { err: 'nothing was changed' };
     Object.assign(input, { id: a.id, round: c.n, texts: t, go: cmd.go === true, ...(cmd.choice != null ? { choice: cmd.choice } : {}) });
   }
+  if (cmd.action === 'art-voice') {
+    // the take he heard, or none of them: then nothing may have come in since
+    const a = Number.isSafeInteger(cmd.art) && s.art?.find((x) => x.id === cmd.art), v = a ? a.voices : null, none = cmd.pick === null, one = !none && v?.list.find((x) => x.id === cmd.pick);
+    if (!v || (!none && !one)) return { err: 'no such voice' };
+    if (cmd.round !== (none ? v.n : one.n)) return { err: none ? 'the voices have changed, listen to them again' : 'this voice has changed, listen to it again' };
+    const text = none && typeof cmd.text === 'string' ? cmd.text.trim() : '';
+    if (text.length > 600) return { err: 'keep the note under 600 letters' };
+    Object.assign(input, { id: a.id, round: cmd.round, pick: none ? null : one.id, text });
+  }
   return { dir: s.dir, input };
 }
 
@@ -120,6 +130,7 @@ export async function swarmPicture(cmd, { swarms = readSwarms(), home = SWARM_HO
   const s = swarms.find((x) => x.id === cmd.swarm), big = cmd.big === true;
   if (cmd.thumbs != null) return pictures(cmd, { swarms, home });
   if (cmd.model === true) { const root = path.join(home, 'projects', String(s?.id)); return modelPart(cmd, { swarm: s, list: s ? artKept(path.join(root, 'state.db')) : [], root }); }
+  if (cmd.voice != null) return voiceSample(cmd, { list: s?.art, root: path.join(home, 'projects', String(s?.id)) });
   let file = null, st;
   if (cmd.art != null) file = artFile(s, cmd, home);
   else { const t = Number.isSafeInteger(cmd.task) && s?.tasks.find((x) => x.id === cmd.task); if (t) file = path.join(home, 'projects', s.id, 'pictures', `t${t.id}.png`); }

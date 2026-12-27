@@ -1,18 +1,19 @@
 // One project's own page. It opens the same sealed feed as the main dashboard and shows the project that has a page.
-import * as M from '../model.mjs?v=sm-27';
-import * as D from '../draw.mjs?v=sm-27';
-import * as P from '../project.mjs?v=sm-27';
-import * as S from '../stats.mjs?v=sm-27';
-import * as A from '../art.mjs?v=sm-27';
-import { openFeed } from './feed.mjs?v=sm-27';
-import { modelStore } from './models.mjs?v=sm-27';
-import { thumbStore } from './thumbs.mjs?v=sm-27';
-import { viewer } from './viewer.mjs?v=sm-27';
-import { standing, travels } from '../moves.mjs?v=sm-27';
+import * as M from '../model.mjs?v=sm-28';
+import * as D from '../draw.mjs?v=sm-28';
+import * as P from '../project.mjs?v=sm-28';
+import * as S from '../stats.mjs?v=sm-28';
+import * as A from '../art.mjs?v=sm-28';
+import { openFeed } from './feed.mjs?v=sm-28';
+import { modelStore } from './models.mjs?v=sm-28';
+import { thumbStore } from './thumbs.mjs?v=sm-28';
+import { viewer } from './viewer.mjs?v=sm-28';
+import { voicePlayer } from './voices.mjs?v=sm-28';
+import { standing, travels } from '../moves.mjs?v=sm-28';
 
 const { esc, icon, mins } = D, $ = (s) => document.querySelector(s);
-let feed = null, models = null, thumbs = null, view3d = null, data = null, now = 0, newsShown = 8, peek = null, replying = '', busy = '', picBusy = false, dressed = '', area = '', allNotes = false, drawnAt = 0, kind = '', phase = '', screen = 0, editing = 0;
-const gone = new Map(), drafts = new Map(), said = new Map(), pics = new Map(), picks = new Map(), answered = new Map(), changed = new Map(); // pics: picture -> { at, src, asked }, answered: art and version -> yes or no, changed: art -> its card as he sent it
+let feed = null, models = null, thumbs = null, view3d = null, voices = null, data = null, now = 0, newsShown = 8, peek = null, replying = '', busy = '', picBusy = false, dressed = '', area = '', allNotes = false, drawnAt = 0, kind = '', phase = '', screen = 0, editing = 0;
+const gone = new Map(), drafts = new Map(), said = new Map(), pics = new Map(), picks = new Map(), answered = new Map(), changed = new Map(), voiced = new Map(); // pics: picture -> { at, src, asked }, answered: art and version -> yes or no, changed: art -> its card as he sent it, voiced: art -> the voice he chose here
 const inView = new Set(); // tasks whose picture in the long row can be seen right now
 
 function put(el, html) {
@@ -27,6 +28,11 @@ function put(el, html) {
 const text = (el, s) => { if (el && el.textContent !== s) el.textContent = s; };
 const ago = (t) => { const m = mins(Date.now() - t); return m === 'now' ? 'just now' : `${m} ago`; };
 
+/** The entries of the art page, with what he has just answered here. A chosen voice is taken from the laptop again a little after it was saved. */
+function itemsOf(s) {
+  for (const [k, x] of voiced) if (x.sure && Date.now() - x.sure > 20e3) voiced.delete(k);
+  return A.items(s, answered, changed, voiced);
+}
 /** #art, #stats, #name and #name/stats: which project, and which of its pages. */
 export function where(hash = location.hash) {
   const [a, b] = decodeURIComponent((hash || '').slice(1)).split('/');
@@ -108,7 +114,7 @@ function render() {
   $('.line')?.classList.toggle('off', old);
   if (!s) { dress(null); text($('title'), 'Project'); put(root, '<p class="muted">No project with its own page is running on the laptop.</p>'); return; }
   dress(s); text($('title'), `${s.name}: ${s.counts.done} of ${s.counts.total}`);
-  const arts = A.items(s, answered, changed), asks = A.waiting(arts).length, reads = A.toRead(arts).length, todo = asks + reads, on = art ? 'art' : stats ? 'stats' : '';
+  const arts = itemsOf(s), asks = A.waiting(arts).length, reads = A.toRead(arts).length, hear = A.toHear(arts).length, todo = asks + reads + hear, on = art ? 'art' : stats ? 'stats' : '';
   put($('#pages'), [['', 'Overview'], ...(Array.isArray(s.art) ? [['art', 'Art']] : []), ['stats', 'Stats']].map(([v, name]) => `<a href="#${esc(v ? (where().name ? `${where().name}/${v}` : v) : where().name)}"${on === v ? ' aria-current="page"' : ''}>${name}${v === 'art' && todo ? `<b class="n" aria-label="${todo} waiting for you">${todo}</b>` : ''}</a>`).join(''));
   if (art) { if ($('#piece').open) drawPiece(s); renderArt(s, root, arts); flushWants(); return; }
   if (stats) { renderStats(s, root); if ($('#piece').open) drawPiece(s); return; }
@@ -146,12 +152,13 @@ function render() {
   if (part('strip')) { if (put(part('strip'), P.stripHtml(strip, now))) watchStrip(part('strip')); drawStrip(s); }
   put(part('coach'), P.coachHtml(s, now)); put(part('feed'), feedHtml(s));
   const open = [...part('notes').querySelectorAll('details[open]')].map((d) => d.dataset.why);
-  const look = todo ? `<article class="note"><div class="kind look">${icon('eye')}Art</div><p>${[asks ? `${asks === 1 ? 'One picture waits' : `${asks} pictures wait`} for your yes.` : '', reads ? `${reads === 1 ? 'One card waits' : `${reads} cards wait`} for you.` : ''].filter(Boolean).join(' ')}</p><div class="acts"><a class="b" href="#${esc(where().name ? `${where().name}/art` : 'art')}">Look at ${todo === 1 ? 'it' : 'them'}</a></div></article>` : '';
+  const look = todo ? `<article class="note"><div class="kind look">${icon('eye')}Art</div><p>${[asks ? `${asks === 1 ? 'One picture waits' : `${asks} pictures wait`} for your yes.` : '', reads ? `${reads === 1 ? 'One card waits' : `${reads} cards wait`} for you.` : '', needVoice(hear)].filter(Boolean).join(' ')}</p><div class="acts"><a class="b" href="#${esc(where().name ? `${where().name}/art` : 'art')}">Look at ${todo === 1 ? 'it' : 'them'}</a></div></article>` : '';
   if (put(part('notes'), look + (look && !mine.length ? '' : notesHtml(mine)))) { for (const t of part('notes').querySelectorAll('textarea')) t.value = drafts.get(t.dataset.draft) || ''; for (const d of part('notes').querySelectorAll('details')) d.open = open.includes(d.dataset.why); }
   if (part('blocks')) { put(part('blocks'), s.blocks.map(blockHtml).join('')); for (const el of part('blocks').querySelectorAll('[data-bars]')) put(el, D.bars(s.blocks[el.dataset.bars].bars, el.clientWidth || 220, '', 90, false)); }
   if ($('#piece').open) drawPiece(s);
 }
 
+const needVoice = (n) => (n ? `${n === 1 ? 'One character needs' : `${n} characters need`} a voice.` : '');
 /* the long row of pictures: each one is asked for when it comes into view */
 let watcher = null;
 function watchStrip(el) {
@@ -167,11 +174,13 @@ let wallWatch = null;
 const onWall = new Set(); // the picture places of the art page that can be seen right now
 function renderArt(s, root, l) {
   if (kind && !A.groups(l).includes(kind)) kind = '';
+  const heard = l.some((a) => A.voiceState(a)), hear = needVoice(A.toHear(l).length);
+  if (phase === 'voice' && !heard) phase = '';
   const w = A.waiting(l), on = w.find((a) => a.id === screen) || w[0] || null, live = feed.isLive(), key = on && `a${on.id}`;
   put(root, `<!--${esc(JSON.stringify([s.id, A.shape(l, on)]))}-->${A.pageHtml(s, l, kind, on)}`);
   const part = (n) => root.querySelector(`[data-part="${n}"]`);
-  text(part('sum'), A.sumLine(l));
-  put(part('kinds'), A.kindsHtml(l, kind)); put(part('phases'), A.phasesHtml(phase));
+  text(part('sum'), A.sumLine(l)); put(part('hear'), hear ? `<b>${hear}</b> ` : '');
+  put(part('kinds'), A.kindsHtml(l, kind)); put(part('phases'), A.phasesHtml(phase, heard));
   if (put(part('gallery'), A.galleryHtml(l, kind, phase, on?.id))) {
     wallWatch?.disconnect(); onWall.clear();
     wallWatch = new IntersectionObserver((es) => { for (const x of es) onWall[x.isIntersecting ? 'add' : 'delete'](x.target); }, { rootMargin: '200px 0px' });
@@ -184,9 +193,11 @@ function renderArt(s, root, l) {
     if (part('pick')) put(part('pick'), A.pickHtml(on, pick, (k) => artPicture(s, { art: on.id, round: on.q.n, pic: k })));
     put(part('facts'), A.factsHtml(on)); if (part('more')) put(part('more'), A.moreHtml(l, on));
     answerBox(part('answer'), A.answerHtml(on, pick, replying === key, said.get(key), live));
+    put(part('voices'), voiceRow(s, on));
   }
   put(part('happened'), A.storyHtml(l, now));
-  for (const a of l) { const el = root.querySelector(`[data-tile="${a.id}"]`); if (el) put(el, A.underHtml(a)); }
+  for (const a of l) { const el = root.querySelector(`[data-tile="${a.id}"]`); if (el) put(el, A.underHtml(a)); const v = root.querySelector(`[data-voices="${a.id}"]`); if (v) put(v, voiceRow(s, a)); }
+  paintVoices();
   // every entry's picture is asked for, those on the screen first
   const places = [...root.querySelectorAll('[data-see]')].sort((x, y) => onWall.has(y) - onWall.has(x)), models3d = [];
   for (const el of places) {
@@ -201,7 +212,7 @@ function renderArt(s, root, l) {
   if (alive && !alive.place.isConnected) stopAlive();
   if (l.some(A.hasModel)) {
     models?.fill(s, l.filter(A.hasModel)); // the missing models come in quietly, so that they open at once
-    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-27').catch(() => { warm = false; }), 1500); }
+    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-28').catch(() => { warm = false; }), 1500); }
   }
   takePictures(s, models3d);
 }
@@ -248,7 +259,7 @@ let alive = null, soon = 0, middle = 0, card3d = null;
 const mouse = () => matchMedia('(hover:hover) and (pointer:fine)').matches, calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 async function cardStudio(room) {
   if (card3d) return card3d;
-  const { makeStudio } = await import('./turntable.mjs?v=sm-27');
+  const { makeStudio } = await import('./turntable.mjs?v=sm-28');
   if (card3d) return card3d;
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden', 'true'); room.append(canvas);
@@ -269,7 +280,7 @@ function aliveSoon(id, wait) {
   soon = setTimeout(() => startAlive(id), wait);
 }
 async function startAlive(id) {
-  const s = project(), a = s && A.items(s, answered, changed).find((x) => x.id === id), place = $('#own').querySelector(`[data-see="${id}"]`);
+  const s = project(), a = s && itemsOf(s).find((x) => x.id === id), place = $('#own').querySelector(`[data-see="${id}"]`);
   if (!a || !A.hasModel(a) || !place || $('#piece').open || document.hidden) return;
   const me = alive = { id, place };
   try {
@@ -303,7 +314,7 @@ const hadPicture = (s, a) => { const f = A.face(a); return (A.fromModel(a) && th
 function answerBox(el, html) { if (put(el, html)) for (const t of el.querySelectorAll('textarea')) t.value = drafts.get(t.dataset.draft) || ''; }
 /** Sends his changes to a card, and whether its pictures may be made. */
 function sendCard(s, id, go, choice = null) {
-  const a = A.items(s, answered, changed).find((x) => x.id === id), key = `c${id}`;
+  const a = itemsOf(s).find((x) => x.id === id), key = `c${id}`;
   if (!a?.card || a.card.sent || busy) return;
   const texts = editing === id ? A.cardTexts(a, drafts) : null;
   if (!texts && !go && choice === null) { closeCard(id); return; }
@@ -313,7 +324,7 @@ function sendCard(s, id, go, choice = null) {
 }
 function closeCard(id) { for (const k of [...drafts.keys()]) if (k.startsWith(`c${id}:`)) drafts.delete(k); said.delete(`c${id}`); if (editing === id) editing = 0; render(); }
 function answerArt(s, id, yes) {
-  const a = A.items(s, answered, changed).find((x) => x.id === id), key = `a${id}`, words = (drafts.get(key) || '').trim();
+  const a = itemsOf(s).find((x) => x.id === id), key = `a${id}`, words = (drafts.get(key) || '').trim();
   if (!a?.q || busy) return;
   if (!yes && !words) { document.querySelector(`textarea[data-draft="${key}"]`)?.focus(); return; }
   const pick = Math.min(picks.get(`${id}:${a.q.n}`) || 1, a.q.pics.length);
@@ -336,20 +347,55 @@ function tip(e) {
   t.style.left = `${x}px`; t.style.top = `${Math.max(8, b.top - t.offsetHeight - 8)}px`;
 }
 
+/* the voices of a character: listening, comparing and choosing */
+const voiceRow = (s, a) => A.voiceRowHtml(a, (x) => voices.state(s, a, x), voices.words(s, a));
+/** The rows and the note are drawn apart, so that a voice that starts or ends never touches what he is typing. */
+function drawVoices(el, s, a) {
+  const l = A.voicesOf(a), key = `v${a.id}`;
+  put(el, l.length ? '<div data-part="vo-list"></div><div data-part="vo-note" class="vo-note"></div>' : '');
+  if (!l.length) return;
+  put(el.querySelector('[data-part="vo-list"]'), A.voicesHtml(a, (x) => voices.state(s, a, x)));
+  answerBox(el.querySelector('[data-part="vo-note"]'), A.voiceNoteHtml(a, replying === key, said.get(key) || voices.words(s, a)));
+  voices.ahead(s, a, l); paintVoices();
+}
+/** How far the voice is. Only a line is moved, nothing is drawn again. */
+function paintVoices() { const { key, share } = voices.at(), s = project(); for (const el of document.querySelectorAll('[data-voice-at]')) el.style.setProperty('--at', s && `${s.id}:${el.dataset.voiceAt}` === key ? share.toFixed(3) : '0'); }
+/** The entry and the voice a button is for: "12:B". */
+function voiceOf(s, at) { const [id, letter] = at.split(':'), a = itemsOf(s).find((x) => x.id === Number(id)); return { a, x: a && A.voicesOf(a).find((y) => y.id === letter) }; }
+let saving = Promise.resolve();
+/** His choice shows at once and is sent at once. Pressing another one before it is saved is fine: the last one counts. pick: a letter, or null for none of them. */
+function chooseVoice(s, id, pick) {
+  const a = itemsOf(s).find((x) => x.id === id), key = `v${id}`, mark = `${s.id}:${id}`, x = a && A.voicesOf(a).find((y) => y.id === pick), had = a?.voices?.answer, text = pick ? '' : (drafts.get(key) || '').trim();
+  if (!a?.voices || (pick && !x)) return;
+  if (replying === key) replying = '';
+  if (had && had.pick === pick && had.text === text) { render(); return; }
+  const mine = { pick, text, at: Date.now(), sure: 0 }, cmd = { type: 'swarm', swarm: s.id, action: 'art-voice', art: id, round: pick ? x.n : a.voices.n, pick, text };
+  voiced.set(mark, mine); said.set(key, 'Saving…'); render();
+  saving = saving.then(async () => {
+    if (voiced.get(mark) !== mine) return;
+    let bad = '';
+    try { const r = await feed.ask(cmd); if (!r?.ok) bad = r?.err ? `Not saved: ${r.err}.` : 'Not saved.'; } catch (e) { bad = `Not saved. ${e.message}`; }
+    if (voiced.get(mark) !== mine) return;
+    if (bad) { voiced.delete(mark); said.set(key, bad); if (!pick) replying = key; } else { mine.sure = Date.now(); said.delete(key); drafts.delete(key); }
+    render();
+  });
+}
+
 /* the window with one room, or one piece of the game */
 function drawPiece(s) {
   if (!s || !peek) return;
-  if (peek.art) { const a = A.items(s, answered, changed).find((x) => x.id === peek.art), key = `a${peek.art}`; if (!a) return; const body = $('#piece-body'), top = body.scrollTop, src = (x, big) => artPicture(s, x.t ? { task: x.t.id } : { art: a.id, round: x.r.n, pic: x.k }, big), model = A.hasModel(a);
+  if (peek.art) { const a = itemsOf(s).find((x) => x.id === peek.art), key = `a${peek.art}`; if (!a) return; const body = $('#piece-body'), top = body.scrollTop, src = (x, big) => artPicture(s, x.t ? { task: x.t.id } : { art: a.id, round: x.r.n, pic: x.k }, big), model = A.hasModel(a);
     // an entry with a model shows it at once, with its pictures beside it
     $('#piece').setAttribute('aria-labelledby', model ? 'v-title' : 'piece-title');
     if (model) view3d.draw(s, a, peek.look ??= '', src, now, peek.dot); else view3d.close();
-    put(body, `${A.entryHtml(s, a, peek.look ??= A.firstLook(a), src, now)}<div data-part="entry"></div>`); answerBox($('#piece-body').querySelector('[data-part="entry"]'), a.state === 'yes' ? A.answerHtml(a, 1, replying === key, said.get(key), feed.isLive()) : ''); const words = body.querySelector('[data-part="words"]'); if (put(words, A.cardHtml(a, editing === a.id, said.get(`c${a.id}`), feed.isLive()))) for (const t of words.querySelectorAll('textarea')) if (drafts.has(t.dataset.draft)) t.value = drafts.get(t.dataset.draft); body.scrollTop = top; return; }
+    if (model) drawVoices($('#v-voices'), s, a); else put($('#v-voices'), '');
+    put(body, `${A.entryHtml(s, a, peek.look ??= A.firstLook(a), src, now)}<div data-part="entry"></div>`); answerBox($('#piece-body').querySelector('[data-part="entry"]'), a.state === 'yes' ? A.answerHtml(a, 1, replying === key, said.get(key), feed.isLive()) : ''); if (!model) drawVoices(body.querySelector('[data-part="voices"]'), s, a); const words = body.querySelector('[data-part="words"]'); if (put(words, A.cardHtml(a, editing === a.id, said.get(`c${a.id}`), feed.isLive()))) for (const t of words.querySelectorAll('textarea')) if (drafts.has(t.dataset.draft)) t.value = drafts.get(t.dataset.draft); body.scrollTop = top; return; }
   view3d.close(); $('#piece').setAttribute('aria-labelledby', 'piece-title');
   if (peek.area) { const a = P.areas(s).find((x) => x.id === peek.area); if (a) put($('#piece-body'), `<h2 id="piece-title">${esc(a.name)}</h2><p>${esc(a.about || '')}</p><ul class="in-room">${a.tasks.map((t) => P.pieceRow(t, s)).join('') || '<li>Nothing planned here yet.</li>'}</ul>`); return; }
   const t = s.tasks.find((x) => x.id === peek.task), w = s.workersNow.find((x) => x.id === peek.task), src = picture(s, t);
   if (t) put($('#piece-body'), `<h2 id="piece-title">${esc(t.title)}</h2><p>${esc([P.stateWord(t, s), w ? P.saying({ ...w, words: s.page?.words }) : '', t.finished ? ago(t.finished) : '', t.sent ? `sent back ${t.sent === 1 ? 'once' : `${t.sent} times`}` : ''].filter(Boolean).join(', '))}</p>${src ? `<img src="${src}" alt="The newest picture of it">` : ''}${P.newsText(t) ? `<p>${esc(P.newsText(t))}</p>` : ''}${t.waits?.length ? `<p>Waits for:</p><ul class="in-room">${t.waits.map((id) => s.tasks.find((x) => x.id === id)).filter(Boolean).map((x) => P.pieceRow(x, s)).join('')}</ul>` : ''}${t.why ? `<p>${esc(t.why)}</p>` : ''}`);
 }
-function show(what) { stopAlive(); peek = what; $('#piece').classList.toggle('art', !!what.art); $('#piece-body').drawn = null; $('#piece .p-scroll').scrollTop = 0; if (!$('#piece').open) $('#piece').showModal(); drawPiece(project()); flushWants(); }
+function show(what) { stopAlive(); voices.only(`${project()?.id}:${what.art || 0}:`); peek = what; $('#piece').classList.toggle('art', !!what.art); $('#piece-body').drawn = null; $('#piece .p-scroll').scrollTop = 0; if (!$('#piece').open) $('#piece').showModal(); drawPiece(project()); flushWants(); }
 
 async function act(key, cmd, done) {
   if (busy) return;
@@ -360,7 +406,10 @@ async function act(key, cmd, done) {
 function tap(e) {
   const hit = (n) => e.target.closest(`[data-${n}]`), s = project();
   let b;
-  if ((b = hit('art-yes'))) answerArt(s, Number(b.dataset.artYes), true);
+  if ((b = hit('voice'))) { const { a, x } = voiceOf(s, b.dataset.voice); if (x) { said.delete(`v${a.id}`); voices.press(s, a, x); } }
+  else if ((b = hit('voice-pick'))) { const { a, x } = voiceOf(s, b.dataset.voicePick); if (x) chooseVoice(s, a.id, x.id); }
+  else if ((b = hit('voice-none'))) chooseVoice(s, Number(b.dataset.voiceNone), null);
+  else if ((b = hit('art-yes'))) answerArt(s, Number(b.dataset.artYes), true);
   else if ((b = hit('art-no'))) answerArt(s, Number(b.dataset.artNo), false);
   else if ((b = hit('card-go') || hit('card-make'))) sendCard(s, Number(b.dataset.cardGo || b.dataset.cardMake), true);
   else if ((b = hit('card-way'))) sendCard(s, Number(b.dataset.cardWay), false, Number(b.dataset.way));
@@ -369,7 +418,7 @@ function tap(e) {
   else if ((b = hit('card-edit'))) { editing = Number(b.dataset.cardEdit); said.delete(`c${editing}`); render(); document.querySelector(`textarea[data-draft="c${editing}:0"]`)?.focus(); }
   else if ((b = hit('model'))) show({ art: Number(b.dataset.model) });
   else if ((b = hit('look'))) { peek.look = b.dataset.look; render(); }
-  else if ((b = hit('pick'))) { const on = A.items(s, answered, changed).find((x) => x.id === Number($('#own [data-part="big"]').dataset.art)); if (on) picks.set(`${on.id}:${on.q.n}`, Number(b.dataset.pick)); render(); }
+  else if ((b = hit('pick'))) { const on = itemsOf(s).find((x) => x.id === Number($('#own [data-part="big"]').dataset.art)); if (on) picks.set(`${on.id}:${on.q.n}`, Number(b.dataset.pick)); render(); }
   else if ((b = hit('screen'))) { const up = 'up' in b.dataset; screen = Number(b.dataset.screen); if ($('#piece').open) $('#piece').close(); render(); if (up) document.querySelector('.screen')?.scrollIntoView({ block: 'start' }); }
   else if ((b = hit('kind'))) { kind = b.dataset.kind; render(); }
   else if ((b = hit('phase'))) { phase = b.dataset.phase; render(); }
@@ -380,7 +429,7 @@ function tap(e) {
   else if ((b = hit('filter'))) { area = b.dataset.filter; render(); }
   else if (hit('notes')) { allNotes = !allNotes; render(); }
   else if ((b = hit('pause'))) act(`p${b.dataset.pause}`, { swarm: b.dataset.pause, action: b.dataset.to });
-  else if ((b = hit('change'))) { replying = b.dataset.change; said.delete(replying); render(); document.querySelector(`textarea[data-draft="${CSS.escape(replying)}"]`)?.focus(); }
+  else if ((b = hit('change'))) { replying = b.dataset.change; const v = /^v\d+$/.test(replying) && itemsOf(s).find((x) => x.id === Number(replying.slice(1)))?.voices?.answer; if (v?.text && !drafts.has(replying)) drafts.set(replying, v.text); said.delete(replying); render(); document.querySelector(`textarea[data-draft="${CSS.escape(replying)}"]`)?.focus(); }
   else if ((b = hit('cancel'))) { replying = ''; render(); }
   else if ((b = hit('ok') || hit('send'))) {
     const key = b.dataset.ok || b.dataset.send, x = s && forYou(s).find((n) => n.key === key), words = (drafts.get(key) || '').trim();
@@ -396,13 +445,13 @@ function lock(msg = '') {
   feed?.lock();
   data = null; peek = null; replying = ''; newsShown = 8; area = ''; allNotes = false; watcher?.disconnect(); inView.clear(); $('#tip').hidden = true;
   kind = ''; phase = ''; screen = 0; editing = 0; wallWatch?.disconnect(); onWall.clear(); stopAlive(); clearTimeout(middle); wants.clear(); taken.clear();
-  thumbs?.clear();
-  for (const m of [gone, drafts, said, pics, picks, answered, changed]) m.clear();
+  thumbs?.clear(); voices?.clear();
+  for (const m of [gone, drafts, said, pics, picks, answered, changed, voiced]) m.clear();
   models?.clear(); // also what is kept on the device
   if ($('#piece').open) $('#piece').close();
   view3d?.dispose(); dropCards(); clearTimeout(snapSoon); taken.clear();
   $('#own').key = ''; text($('#tip'), '');
-  for (const id of ['#own', '#piece-body', '#live', '#pages']) { const el = $(id); el.drawn = null; el.innerHTML = ''; }
+  for (const id of ['#own', '#piece-body', '#v-voices', '#live', '#pages']) { const el = $(id); el.drawn = null; el.innerHTML = ''; }
   dress(null); text($('title'), 'Project');
   $('#app').hidden = true; $('#login').hidden = false; $('#login-error').textContent = msg; $('#password').value = '';
 }
@@ -416,8 +465,8 @@ async function boot() {
   });
   $('#lock').addEventListener('click', () => lock());
   $('#own').addEventListener('click', tap); $('#own').addEventListener('input', (e) => { if (e.target.dataset?.draft) drafts.set(e.target.dataset.draft, e.target.value); });
-  $('#piece').addEventListener('click', (e) => { if (e.target === $('#piece') || e.target.closest('[data-close]')) $('#piece').close(); else if (peek?.art && view3d.tap(e)) return; else if (e.target.closest('[data-piece],[data-model],[data-look],[data-change],[data-cancel],[data-art-no],[data-card-go],[data-card-make],[data-card-way],[data-card-save],[data-card-cancel],[data-card-edit],[data-screen]')) tap(e); }); $('#piece').addEventListener('keydown', (e) => { if (peek?.art && view3d.key(e)) e.preventDefault(); });
-  $('#piece').addEventListener('close', () => { view3d?.close(); peek = null; });
+  $('#piece').addEventListener('click', (e) => { if (e.target === $('#piece') || e.target.closest('[data-close]')) $('#piece').close(); else if (peek?.art && view3d.tap(e)) return; else if (e.target.closest('[data-voice],[data-voice-pick],[data-voice-none],[data-piece],[data-model],[data-look],[data-change],[data-cancel],[data-art-no],[data-card-go],[data-card-make],[data-card-way],[data-card-save],[data-card-cancel],[data-card-edit],[data-screen]')) tap(e); }); $('#piece').addEventListener('keydown', (e) => { if (peek?.art && view3d.key(e)) e.preventDefault(); });
+  $('#piece').addEventListener('close', () => { view3d?.close(); voices?.leave(); peek = null; });
   $('#piece').addEventListener('input', (e) => { if (e.target.dataset?.draft) drafts.set(e.target.dataset.draft, e.target.value); });
   // a card with a model comes alive under the mouse, or in the middle of the screen
   $('#own').addEventListener('pointerover', (e) => { const card = e.pointerType === 'mouse' && e.target.closest?.('[data-alive]'); if (card) aliveSoon(Number(card.dataset.art), 150); });
@@ -435,7 +484,8 @@ async function boot() {
     feed = openFeed({ config, onLocked: lock, onState: render, onData: (d) => { data = d; $('#login').hidden = true; $('#app').hidden = false; render(); } });
     thumbs = thumbStore({ feed, onChange: redraw });
     models = modelStore({ feed, busy: () => thumbs.busy() });
-    view3d = viewer({ dialog: $('#piece'), models, put, data: () => { const s = project(); return { s, l: A.items(s, answered, changed), kind }; }, still: hadPicture, go: (id) => show({ art: id }) });
+    voices = voicePlayer({ feed, onChange: redraw, onTime: paintVoices });
+    view3d = viewer({ dialog: $('#piece'), models, put, data: () => { const s = project(); return { s, l: itemsOf(s), kind }; }, still: hadPicture, go: (id) => show({ art: id }) });
   })();
   await ready;
   if (!globalThis.crypto?.subtle) { $('#login-error').textContent = 'This page needs a secure address (https) to open the feed.'; return; }

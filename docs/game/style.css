@@ -223,3 +223,22 @@ button.seat:hover .s-t,.entry:hover b,.pieces button:hover,.in-room button:hover
 @media(max-width:699px){.v-names b{font-size:13px;padding:0 7px}.v-names span{padding-bottom:2px}}
 .v-stage.row #v-look,.v-stage.row .v-step,.v-stage.row .v-views,.v-stage.row .v-play,.v-stage.row .v-hint{display:none}
 .viewer:has(.v-paint:not(:empty)){--stage:48dvh}@media(min-width:900px){.viewer:has(.v-paint:not(:empty)){--stage:clamp(260px,calc(95dvh - 240px),960px)}}
+/* voices: a row for each in the window, small buttons on a card. The one that plays is lit, the chosen one stands out, the rest go quiet */
+.voices{display:grid;gap:10px;align-content:start;min-width:0}.voices:empty,.g-voice:empty{display:none}.voices h3{margin:0}.vo-line{font-size:18px;line-height:1.35;margin-top:6px;overflow-wrap:anywhere}.vo-means{font-size:15px;color:var(--dim);overflow-wrap:anywhere}
+.voices ol{list-style:none;padding:0;margin-top:8px;border-bottom:1px solid var(--line)}.vo{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;padding:8px;border-top:1px solid var(--line)}
+.vo p{min-width:0}.vo p b{display:block;font-size:17px;font-weight:600;line-height:1.25;overflow-wrap:anywhere}.vo p i{font:600 21px/1 var(--display-font),system-ui,sans-serif;margin-right:9px}.vo p span{display:block;font-size:14.5px;line-height:1.3;color:var(--dim);overflow-wrap:anywhere}
+.vo-play{position:relative;flex:none;display:inline-grid;place-items:center;width:52px;height:52px;padding:0;background:none;border:1px solid var(--edge);border-radius:50%;color:var(--ink)}.vo-play:hover{border-color:currentColor}.vo-play .i{width:24px;height:24px}.vo-play.is-playing{background:var(--lamp);border-color:var(--lamp);color:#1b1206}
+.vo .b{padding:0 13px}.vo.mine{background:color-mix(in srgb,var(--lamp) 16%,transparent);border-radius:4px}.vo.mine .b{background:var(--lamp);border-color:var(--lamp);color:#1b1206;font-weight:600}.vo.quiet p b{font-weight:500;color:var(--dim)}.vo.quiet .b{border-color:var(--line);color:var(--dim)}.vo.quiet .b:hover{color:var(--ink);border-color:var(--ink)}
+.vo-bar{position:absolute;left:0;right:0;bottom:-1px;height:3px;overflow:hidden;pointer-events:none}.vo-bar i{display:block;height:100%;background:var(--lamp);transform-origin:0 50%;transform:scaleX(var(--at,0));transition:transform .25s linear}
+.vo-note{display:grid;gap:4px}.vo-note>.b.quiet{justify-self:start;padding:0 2px;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}.vo-note .ans{margin:0;font-size:15px}.vo-note .reply{margin:0}
+.g-voice{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;padding:8px 12px 10px;border-top:1px solid var(--line)}.g-voice p{display:flex;align-items:center;gap:7px;min-width:0}.g-voice p .i{width:18px;height:18px}.g-voice p span{min-width:0;overflow-wrap:anywhere}.g-voice>div{display:flex;flex-wrap:wrap;gap:6px}
+.g-voice>div{gap:4px}.g-voice .vo-play{grid-auto-flow:column;gap:4px;width:auto;height:44px;padding:0 12px 0 8px;border-radius:22px;overflow:hidden}.g-voice .vo-play .i{width:18px;height:18px}.g-voice .vo-play b{font-size:16px;font-weight:600}.g-voice .vo-bar{bottom:0}.g-voice .is-playing .vo-bar i{background:#1b1206}
+.s-say .g-voice{justify-content:flex-start;padding:10px 0 0}
+/* beside the model, so that he sees who is speaking; on a phone between the model and its movements */
+.viewer .voices{overflow:auto;padding-right:4px}.full .voices{display:none}
+@media(min-width:900px){.viewer:has(.voices:not(:empty)){grid-template-columns:minmax(0,1fr) auto minmax(290px,370px)}.viewer .voices{grid-column:3;grid-row:1;max-height:var(--stage)}}
+@media(max-width:899px){.viewer:has(.voices:not(:empty)){--stage:34dvh}
+/* without a model the rows come before the picture: all of them are in sight as soon as the window opens */
+.e-cols:has(.voices:not(:empty)){gap:12px}.e-cols:has(.voices:not(:empty)) .e-steps{display:contents}.e-cols .voices:not(:empty){order:-1}.e-cols:has(.voices:not(:empty)) :is(.e-pics,.e-all){margin-top:14px}}
+@media(max-width:699px){.vo{gap:10px;padding:7px 4px}.vo .b{padding:0 11px}}
+@media(prefers-reduced-motion:reduce){.vo-bar i{transition:none}}
