@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 // Starts the collector in the background unless one is already running. Runs at sign-in.
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +13,7 @@ const running = () => execFileSync('powershell', ['-NoProfile', '-NonInteractive
 
 if (running() !== '0') console.log('The collector is already running.');
 else {
-  spawn(process.execPath, [path.join(ROOT, 'collector', 'collect.mjs')], { cwd: ROOT, detached: true, stdio: 'ignore', windowsHide: true }).unref();
+  const log = fs.openSync(path.join(os.homedir(), '.ada-viewer', 'collector.log'), 'w'); // what it says, or why it ended
+  spawn(process.execPath, [path.join(ROOT, 'collector', 'collect.mjs')], { cwd: ROOT, detached: true, stdio: ['ignore', log, log], windowsHide: true }).unref();
   console.log('The collector was started.');
 }

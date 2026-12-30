@@ -21,16 +21,18 @@ export class FeedPublisher {
     this.lastPush = 0;
     this.pending = null;
     this.busy = false;
-    this.ready = this.#init();
+    this.ready = this.#start();
   }
+
+  // A failed start must not end the collector: the next push tries again.
+  #start() { const p = this.#init(); p.catch(() => {}); return p; }
 
   async #init() {
     fs.mkdirSync(DIR, { recursive: true });
-    if (!fs.existsSync(path.join(DIR, '.git'))) {
-      await git('init', '-q');
-      await git('checkout', '-q', '--orphan', BRANCH);
-    }
-    await git('remote', 'remove', 'origin').catch(() => {});
+    // Always from nothing: it holds no history worth keeping, and a laptop that goes off in the middle of a push leaves broken files behind.
+    fs.rmSync(path.join(DIR, '.git'), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await git('init', '-q');
+    await git('checkout', '-q', '--orphan', BRANCH);
     await git('remote', 'add', 'origin', this.remote);
     await git('config', 'user.name', 'ada-live');
     await git('config', 'user.email', 'ada-live@users.noreply.github.com');
@@ -66,6 +68,7 @@ export class FeedPublisher {
       console.log(`[feed] pushed ${new Date().toLocaleTimeString()}`);
     } catch (e) {
       console.error('[feed] push failed:', e.stderr || e.message);
+      this.ready = this.#start();
       this.lastPush = Date.now(); // back off a full interval before retrying
       if (!this.pending) this.pending = body;
     } finally {
