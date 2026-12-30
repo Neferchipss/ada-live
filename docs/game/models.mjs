@@ -6,7 +6,7 @@ const PER_MINUTE = 28, QUIET_PER_MINUTE = 16; // the relay drops the 31st reques
 const AGAIN_AFTER = 5 * 60e3;                 // a model that could not be fetched quietly is left alone for a while
 
 const bytesOf = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-const unpack = (packed) => new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+const unzip = (packed) => new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 const stop = (message) => Object.assign(new Error(message), { final: true });
 
 /** The browser's own database. Every call gives a promise; where there is none they all fail, and the page does without. */
@@ -32,11 +32,12 @@ export function deviceShelf(name = 'ada-models') {
 }
 
 /** feed: the page's sealed feed. shelf: where models are kept. */
-export function modelStore({ feed, shelf = deviceShelf(), cap = CAP, saving = () => !!globalThis.navigator?.connection?.saveData, busy = () => false, pause = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+export function modelStore({ feed, shelf = deviceShelf(), cap = CAP, saving = () => !!globalThis.navigator?.connection?.saveData, busy = () => false, pause = (ms) => new Promise((r) => setTimeout(r, ms)),
+  held = HELD, unpack = unzip, ask = (job, part) => ({ type: 'swarm-picture', swarm: job.s.id, art: job.a.id, model: true, part }) }) {
   const memory = new Map(), jobs = new Map(), failed = new Map(), have = new Set(); // have: seen on the shelf, not looked at again
   let turns = 0, urgent = 0, quiet = false, usable = true, wanted = null;
   const keyOf = (s, a) => `${s.id}:${a.id}:${a.model.v}`, nameOf = (s, a) => feed.nameFor(`${s.id}|${a.id}`);
-  const remember = (key, bytes) => { memory.delete(key); while (memory.size >= HELD) memory.delete(memory.keys().next().value); memory.set(key, bytes); };
+  const remember = (key, bytes) => { memory.delete(key); while (memory.size >= held) memory.delete(memory.keys().next().value); memory.set(key, bytes); };
 
   /** What the shelf has of this version, still packed, or null. An older version is thrown away. */
   async function stored(s, a) {
@@ -72,9 +73,9 @@ export function modelStore({ feed, shelf = deviceShelf(), cap = CAP, saving = ()
     for (let go = 1; ; go++) {
       await myTurn(job);
       try {
-        const x = await feed.ask({ type: 'swarm-picture', swarm: job.s.id, art: job.a.id, model: true, part: i }, { keep, heard });
+        const x = await feed.ask(ask(job, i), { keep, heard });
         if (!x.ok) throw stop(`The laptop could not send it: ${x.err}.`);
-        if (x.v !== job.a.model.v) throw stop('A newer model has just come in, so open it again.');
+        if (x.v !== job.a.model.v) throw stop('A newer one has just come in, so open it again.');
         return x;
       } catch (e) { if (e.final || go === 3 || !feed.isLive()) throw e; }
     }

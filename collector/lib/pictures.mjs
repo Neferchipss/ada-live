@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { showFile } from './films.mjs';
 
 const KEEP = path.join(os.homedir(), '.ada-viewer', 'previews');
 const LARGE = 506; // of two pictures side by side, the room the first one gets; the second goes below it
@@ -96,10 +97,10 @@ export function pictureFile(s, want, home) {
   return EXT.map((e) => path.join(home, 'projects', s.id, 'art', `${art}-${round}-${pic}.${e}`)).find((f) => fs.existsSync(f)) || null;
 }
 /** The small copy of a file: from the shelf, or made now. { at, bytes }, or null. */
-async function small(file, { keep, make }) {
+async function small(file, { keep, make, as = '' }) {
   let st;
   try { st = fs.statSync(file); } catch { return null; }
-  const name = `pic-${crypto.createHash('sha256').update(path.resolve(file)).digest('hex').slice(0, 16)}-`, to = path.join(keep, `${name}${Math.round(st.mtimeMs)}-${LOOK}.webp`);
+  const name = `pic-${crypto.createHash('sha256').update(path.resolve(file) + as).digest('hex').slice(0, 16)}-`, to = path.join(keep, `${name}${Math.round(st.mtimeMs)}-${LOOK}.webp`);
   if (making.has(to)) return making.get(to);
   const p = (async () => {
     const had = await fs.promises.readFile(to).catch(() => null);
@@ -127,14 +128,17 @@ export function aheadPictures(swarms, { home, keep = KEEP, make = makeSmall } = 
   })().catch(() => {}).finally(() => { busy = null; });
   return busy;
 }
-/** Several pictures in one answer: { thumbs: [[art, round, pic] or [0, task], …] }. */
+/** Something of the diary in its own shape. Of a film: the picture that stands best for it, not the first, which is often dark. */
+const still = (file) => ffmpeg(['-i', file, '-frames:v', '1', '-vf', `${/\.mp4$/i.test(file) ? 'thumbnail=240,' : ''}scale='min(${WIDE},iw)':-2`, '-c:v', 'libwebp', '-quality', '72', '-f', 'webp', 'pipe:1'], 60e3).then((b) => (b?.length ? b : null));
+/** Several pictures in one answer: { thumbs: [[art, round, pic] or [0, task] or 't12' or 'd3', …] }. */
 export async function pictures(cmd, { swarms, home, keep = KEEP, make = makeSmall }) {
   const s = swarms.find((x) => x.id === cmd.swarm);
   if (!s) return { ok: false, err: 'no such project' };
   if (!Array.isArray(cmd.thumbs) || !cmd.thumbs.length || cmd.thumbs.length > MOST) return { ok: false, err: 'that is not a list of pictures' };
   const pics = [];
   for (const want of cmd.thumbs) {
-    const file = pictureFile(s, want, home), got = file && await small(file, { keep, make });
+    // a word is something of the diary: a still of its film, or its picture as it is
+    const show = typeof want === 'string', file = show ? showFile(s, want, home) : pictureFile(s, want, home), got = file && await small(file, show ? { keep, make: still, as: '|show' } : { keep, make });
     pics.push(got ? { at: got.at, webp: got.bytes.toString('base64') } : null);
   }
   return { ok: true, pics };

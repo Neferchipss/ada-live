@@ -1,19 +1,21 @@
 // One project's own page. It opens the same sealed feed as the main dashboard and shows the project that has a page.
-import * as M from '../model.mjs?v=sm-28';
-import * as D from '../draw.mjs?v=sm-28';
-import * as P from '../project.mjs?v=sm-28';
-import * as S from '../stats.mjs?v=sm-28';
-import * as A from '../art.mjs?v=sm-28';
-import { openFeed } from './feed.mjs?v=sm-28';
-import { modelStore } from './models.mjs?v=sm-28';
-import { thumbStore } from './thumbs.mjs?v=sm-28';
-import { viewer } from './viewer.mjs?v=sm-28';
-import { voicePlayer } from './voices.mjs?v=sm-28';
-import { standing, travels } from '../moves.mjs?v=sm-28';
+import * as M from '../model.mjs?v=sm-29';
+import * as D from '../draw.mjs?v=sm-29';
+import * as P from '../project.mjs?v=sm-29';
+import * as S from '../stats.mjs?v=sm-29';
+import * as A from '../art.mjs?v=sm-29';
+import * as L from '../devlog.mjs?v=sm-29';
+import { filmStore } from './films.mjs?v=sm-29';
+import { openFeed } from './feed.mjs?v=sm-29';
+import { modelStore } from './models.mjs?v=sm-29';
+import { thumbStore } from './thumbs.mjs?v=sm-29';
+import { viewer } from './viewer.mjs?v=sm-29';
+import { voicePlayer } from './voices.mjs?v=sm-29';
+import { standing, travels } from '../moves.mjs?v=sm-29';
 
 const { esc, icon, mins } = D, $ = (s) => document.querySelector(s);
-let feed = null, models = null, thumbs = null, view3d = null, voices = null, data = null, now = 0, newsShown = 8, peek = null, replying = '', busy = '', picBusy = false, dressed = '', area = '', allNotes = false, drawnAt = 0, kind = '', phase = '', screen = 0, editing = 0;
-const gone = new Map(), drafts = new Map(), said = new Map(), pics = new Map(), picks = new Map(), answered = new Map(), changed = new Map(), voiced = new Map(); // pics: picture -> { at, src, asked }, answered: art and version -> yes or no, changed: art -> its card as he sent it, voiced: art -> the voice he chose here
+let feed = null, models = null, thumbs = null, view3d = null, voices = null, films = null, data = null, now = 0, newsShown = 8, peek = null, replying = '', busy = '', picBusy = false, dressed = '', area = '', allNotes = false, drawnAt = 0, kind = '', phase = '', screen = 0, editing = 0;
+const gone = new Map(), drafts = new Map(), said = new Map(), pics = new Map(), picks = new Map(), answered = new Map(), changed = new Map(), voiced = new Map(), shown = new Map(); // shown: day -> what is large there, pics: picture -> { at, src, asked }, answered: art and version -> yes or no, changed: art -> its card as he sent it, voiced: art -> the voice he chose here
 const inView = new Set(); // tasks whose picture in the long row can be seen right now
 
 function put(el, html) {
@@ -33,11 +35,11 @@ function itemsOf(s) {
   for (const [k, x] of voiced) if (x.sure && Date.now() - x.sure > 20e3) voiced.delete(k);
   return A.items(s, answered, changed, voiced);
 }
-/** #art, #stats, #name and #name/stats: which project, and which of its pages. */
+/** #art, #devlog, #stats, #name and #name/stats: which project, and which of its pages. */
 export function where(hash = location.hash) {
   const [a, b] = decodeURIComponent((hash || '').slice(1)).split('/');
-  const own = ['stats', 'art'].includes(a), view = own ? a : b;
-  return { name: own ? '' : a, stats: view === 'stats', art: view === 'art' };
+  const own = ['stats', 'art', 'devlog'].includes(a), view = own ? a : b;
+  return { name: own ? '' : a, stats: view === 'stats', art: view === 'art', devlog: view === 'devlog' };
 }
 /** The project this page is about: the one named after # in the address, or else the one that is running. */
 export function project() {
@@ -109,14 +111,15 @@ function render() {
   now = Date.now(); wants.clear();
   if (!where().art) stopAlive();
   for (const [k, t] of gone) if (now - t > 60e3) gone.delete(k);
-  const s = project(), root = $('#own'), { stats, art } = where(), age = now - (data.generatedAt || 0), old = age > 150e3;
+  const s = project(), root = $('#own'), { stats, art, devlog } = where(), age = now - (data.generatedAt || 0), old = age > 150e3;
   put($('#live'), `<i class="lamp"></i>${esc(old ? `The laptop last answered ${ago(data.generatedAt)}. This is how things were then.` : feed.isLive() ? 'Live' : 'Updates every minute')}`);
   $('.line')?.classList.toggle('off', old);
   if (!s) { dress(null); text($('title'), 'Project'); put(root, '<p class="muted">No project with its own page is running on the laptop.</p>'); return; }
   dress(s); text($('title'), `${s.name}: ${s.counts.done} of ${s.counts.total}`);
-  const arts = itemsOf(s), asks = A.waiting(arts).length, reads = A.toRead(arts).length, hear = A.toHear(arts).length, todo = asks + reads + hear, on = art ? 'art' : stats ? 'stats' : '';
-  put($('#pages'), [['', 'Overview'], ...(Array.isArray(s.art) ? [['art', 'Art']] : []), ['stats', 'Stats']].map(([v, name]) => `<a href="#${esc(v ? (where().name ? `${where().name}/${v}` : v) : where().name)}"${on === v ? ' aria-current="page"' : ''}>${name}${v === 'art' && todo ? `<b class="n" aria-label="${todo} waiting for you">${todo}</b>` : ''}</a>`).join(''));
+  const arts = itemsOf(s), asks = A.waiting(arts).length, reads = A.toRead(arts).length, hear = A.toHear(arts).length, todo = asks + reads + hear, on = art ? 'art' : stats ? 'stats' : devlog ? 'devlog' : '';
+  put($('#pages'), [['', 'Overview'], ...(Array.isArray(s.devlog) ? [['devlog', 'Devlog']] : []), ...(Array.isArray(s.art) ? [['art', 'Art']] : []), ['stats', 'Stats']].map(([v, name]) => `<a href="#${esc(v ? (where().name ? `${where().name}/${v}` : v) : where().name)}"${on === v ? ' aria-current="page"' : ''}>${name}${v === 'art' && todo ? `<b class="n" aria-label="${todo} waiting for you">${todo}</b>` : ''}</a>`).join(''));
   if (art) { if ($('#piece').open) drawPiece(s); renderArt(s, root, arts); flushWants(); return; }
+  if (devlog) { if ($('#piece').open) drawPiece(s); renderDevlog(s, root); flushWants(); return; }
   if (stats) { renderStats(s, root); if ($('#piece').open) drawPiece(s); return; }
   const rooms = P.areas(s), wide = P.rows(s.page.map?.wide), tall = P.rows(s.page.map?.tall), crew = P.team(s, now), mine = forYou(s);
   const all = [...s.merging, ...s.finishedTasks], news = all.slice(0, newsShown), groups = P.newsGroups(news, now), strip = P.pictured(s);
@@ -212,7 +215,7 @@ function renderArt(s, root, l) {
   if (alive && !alive.place.isConnected) stopAlive();
   if (l.some(A.hasModel)) {
     models?.fill(s, l.filter(A.hasModel)); // the missing models come in quietly, so that they open at once
-    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-28').catch(() => { warm = false; }), 1500); }
+    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-29').catch(() => { warm = false; }), 1500); }
   }
   takePictures(s, models3d);
 }
@@ -259,7 +262,7 @@ let alive = null, soon = 0, middle = 0, card3d = null;
 const mouse = () => matchMedia('(hover:hover) and (pointer:fine)').matches, calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 async function cardStudio(room) {
   if (card3d) return card3d;
-  const { makeStudio } = await import('./turntable.mjs?v=sm-28');
+  const { makeStudio } = await import('./turntable.mjs?v=sm-29');
   if (card3d) return card3d;
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden', 'true'); room.append(canvas);
@@ -330,6 +333,31 @@ function answerArt(s, id, yes) {
   const pick = Math.min(picks.get(`${id}:${a.q.n}`) || 1, a.q.pics.length);
   act(key, { swarm: s.id, action: yes ? 'art-yes' : 'art-no', art: id, round: a.q.n, ...(yes ? { pick } : { text: words }) }, () => { answered.set(`${id}:${a.q.n}`, yes ? 'yes' : 'no'); if (!yes) drafts.delete(key); if (replying === key) replying = ''; });
 }
+/* the devlog: the words once, the pictures and films of each day by themselves */
+function renderDevlog(s, root) {
+  const days = L.daysOf(s);
+  put(root, L.pageHtml(s, days));
+  for (const d of days) {
+    const el = root.querySelector(`[data-day="${d.day}"]`), on = d.shows.find((x) => x.id === shown.get(d.day)) || d.shows[0];
+    if (!on) continue;
+    drawFilm(el.querySelector('[data-part="stage"]'), s, on); text(el.querySelector('[data-part="says"]'), on.says || '');
+    put(el.querySelector('[data-part="choices"]'), L.choicesHtml(d, on, (x) => stillSrc(s, x)));
+  }
+}
+function stillSrc(s, x) { const item = L.stillOf(s, x); wants.set(item.key, item); return thumbs.src(item.key); }
+function drawFilm(el, s, x) { if (el) { put(el, L.stageHtml(x, stillSrc(s, x), x.video ? films.state(s, x) : null, feed.isLive())); el.style.setProperty('--done', (films.state(s, x)?.share || 0).toFixed(3)); } }
+/** How far a film is on its way. Only a line is moved. */
+function paintFilms() { const s = project(); if (s) for (const b of document.querySelectorAll('[data-film]')) { const x = showOf(s, b.dataset.film), f = x && films.state(s, x); if (f) b.parentElement.style.setProperty('--done', f.share.toFixed(3)); } }
+/** Everything he can press play on: what the diary shows, and pieces with a film of their own. */
+const showOf = (s, id) => L.daysOf(s).flatMap((d) => d.shows).find((x) => x.id === id) || pieceFilm(s.tasks.find((t) => `t${t.id}` === id));
+const pieceFilm = (t) => (t?.video ? { id: `t${t.id}`, video: t.video, says: t.title } : null);
+async function playFilm(s, id, place) {
+  const x = showOf(s, id);
+  if (!x || !(await films.play(s, x))) return;
+  render(); // the player has to be there before it can start
+  // a phone may want one more tap before it plays with sound; the film's own button is there for that
+  document.querySelector(`${place ? '#piece' : '#own'} video[data-playing="${id}"]`)?.play().catch(() => {});
+}
 /* the stats page: drawn again every half minute, or when something new came in */
 function renderStats(s, root) {
   const pad = window.innerWidth < 700 ? 82 : 116, app = Math.min(1440, window.innerWidth) - 36, width = Math.max(240, Math.round((window.innerWidth >= 1000 ? app / 2 : app) - pad)), key = `stats ${s.id} ${width} ${s.counts.done} ${s.workersNow.length} ${s.stats?.sessions?.length}`;
@@ -393,7 +421,8 @@ function drawPiece(s) {
   view3d.close(); $('#piece').setAttribute('aria-labelledby', 'piece-title');
   if (peek.area) { const a = P.areas(s).find((x) => x.id === peek.area); if (a) put($('#piece-body'), `<h2 id="piece-title">${esc(a.name)}</h2><p>${esc(a.about || '')}</p><ul class="in-room">${a.tasks.map((t) => P.pieceRow(t, s)).join('') || '<li>Nothing planned here yet.</li>'}</ul>`); return; }
   const t = s.tasks.find((x) => x.id === peek.task), w = s.workersNow.find((x) => x.id === peek.task), src = picture(s, t);
-  if (t) put($('#piece-body'), `<h2 id="piece-title">${esc(t.title)}</h2><p>${esc([P.stateWord(t, s), w ? P.saying({ ...w, words: s.page?.words }) : '', t.finished ? ago(t.finished) : '', t.sent ? `sent back ${t.sent === 1 ? 'once' : `${t.sent} times`}` : ''].filter(Boolean).join(', '))}</p>${src ? `<img src="${src}" alt="The newest picture of it">` : ''}${P.newsText(t) ? `<p>${esc(P.newsText(t))}</p>` : ''}${t.waits?.length ? `<p>Waits for:</p><ul class="in-room">${t.waits.map((id) => s.tasks.find((x) => x.id === id)).filter(Boolean).map((x) => P.pieceRow(x, s)).join('')}</ul>` : ''}${t.why ? `<p>${esc(t.why)}</p>` : ''}`);
+  if (t) put($('#piece-body'), `<h2 id="piece-title">${esc(t.title)}</h2><p>${esc([P.stateWord(t, s), w ? P.saying({ ...w, words: s.page?.words }) : '', t.finished ? ago(t.finished) : '', t.sent ? `sent back ${t.sent === 1 ? 'once' : `${t.sent} times`}` : ''].filter(Boolean).join(', '))}</p>${t.video ? '<div data-part="film"></div>' : src ? `<img src="${src}" alt="The newest picture of it">` : ''}${P.newsText(t) ? `<p>${esc(P.newsText(t))}</p>` : ''}${t.waits?.length ? `<p>Waits for:</p><ul class="in-room">${t.waits.map((id) => s.tasks.find((x) => x.id === id)).filter(Boolean).map((x) => P.pieceRow(x, s)).join('')}</ul>` : ''}${t.why ? `<p>${esc(t.why)}</p>` : ''}`);
+  if (t?.video) { drawFilm($('#piece-body').querySelector('[data-part="film"]'), s, pieceFilm(t)); flushWants(); }
 }
 function show(what) { stopAlive(); voices.only(`${project()?.id}:${what.art || 0}:`); peek = what; $('#piece').classList.toggle('art', !!what.art); $('#piece-body').drawn = null; $('#piece .p-scroll').scrollTop = 0; if (!$('#piece').open) $('#piece').showModal(); drawPiece(project()); flushWants(); }
 
@@ -407,6 +436,8 @@ function tap(e) {
   const hit = (n) => e.target.closest(`[data-${n}]`), s = project();
   let b;
   if ((b = hit('voice'))) { const { a, x } = voiceOf(s, b.dataset.voice); if (x) { said.delete(`v${a.id}`); voices.press(s, a, x); } }
+  else if ((b = hit('film'))) playFilm(s, b.dataset.film, b.closest('#piece'));
+  else if ((b = hit('show'))) { const [day, id] = b.dataset.show.split('|'); shown.set(day, id); render(); }
   else if ((b = hit('voice-pick'))) { const { a, x } = voiceOf(s, b.dataset.voicePick); if (x) chooseVoice(s, a.id, x.id); }
   else if ((b = hit('voice-none'))) chooseVoice(s, Number(b.dataset.voiceNone), null);
   else if ((b = hit('art-yes'))) answerArt(s, Number(b.dataset.artYes), true);
@@ -446,8 +477,8 @@ function lock(msg = '') {
   data = null; peek = null; replying = ''; newsShown = 8; area = ''; allNotes = false; watcher?.disconnect(); inView.clear(); $('#tip').hidden = true;
   kind = ''; phase = ''; screen = 0; editing = 0; wallWatch?.disconnect(); onWall.clear(); stopAlive(); clearTimeout(middle); wants.clear(); taken.clear();
   thumbs?.clear(); voices?.clear();
-  for (const m of [gone, drafts, said, pics, picks, answered, changed, voiced]) m.clear();
-  models?.clear(); // also what is kept on the device
+  for (const m of [gone, drafts, said, pics, picks, answered, changed, voiced, shown]) m.clear();
+  films?.clear(); models?.clear(); // also what is kept on the device
   if ($('#piece').open) $('#piece').close();
   view3d?.dispose(); dropCards(); clearTimeout(snapSoon); taken.clear();
   $('#own').key = ''; text($('#tip'), '');
@@ -464,8 +495,10 @@ async function boot() {
     btn.disabled = false; btn.textContent = 'Unlock';
   });
   $('#lock').addEventListener('click', () => lock());
+  // one film at a time
+  document.addEventListener('play', (e) => { if (e.target.tagName === 'VIDEO') { voices?.leave(); for (const v of document.querySelectorAll('video')) if (v !== e.target) v.pause(); } }, true);
   $('#own').addEventListener('click', tap); $('#own').addEventListener('input', (e) => { if (e.target.dataset?.draft) drafts.set(e.target.dataset.draft, e.target.value); });
-  $('#piece').addEventListener('click', (e) => { if (e.target === $('#piece') || e.target.closest('[data-close]')) $('#piece').close(); else if (peek?.art && view3d.tap(e)) return; else if (e.target.closest('[data-voice],[data-voice-pick],[data-voice-none],[data-piece],[data-model],[data-look],[data-change],[data-cancel],[data-art-no],[data-card-go],[data-card-make],[data-card-way],[data-card-save],[data-card-cancel],[data-card-edit],[data-screen]')) tap(e); }); $('#piece').addEventListener('keydown', (e) => { if (peek?.art && view3d.key(e)) e.preventDefault(); });
+  $('#piece').addEventListener('click', (e) => { if (e.target === $('#piece') || e.target.closest('[data-close]')) $('#piece').close(); else if (peek?.art && view3d.tap(e)) return; else if (e.target.closest('[data-film],[data-voice],[data-voice-pick],[data-voice-none],[data-piece],[data-model],[data-look],[data-change],[data-cancel],[data-art-no],[data-card-go],[data-card-make],[data-card-way],[data-card-save],[data-card-cancel],[data-card-edit],[data-screen]')) tap(e); }); $('#piece').addEventListener('keydown', (e) => { if (peek?.art && view3d.key(e)) e.preventDefault(); });
   $('#piece').addEventListener('close', () => { view3d?.close(); voices?.leave(); peek = null; });
   $('#piece').addEventListener('input', (e) => { if (e.target.dataset?.draft) drafts.set(e.target.dataset.draft, e.target.value); });
   // a card with a model comes alive under the mouse, or in the middle of the screen
@@ -484,6 +517,7 @@ async function boot() {
     feed = openFeed({ config, onLocked: lock, onState: render, onData: (d) => { data = d; $('#login').hidden = true; $('#app').hidden = false; render(); } });
     thumbs = thumbStore({ feed, onChange: redraw });
     models = modelStore({ feed, busy: () => thumbs.busy() });
+    films = filmStore({ feed, onChange: redraw, onHeard: paintFilms });
     voices = voicePlayer({ feed, onChange: redraw, onTime: paintVoices });
     view3d = viewer({ dialog: $('#piece'), models, put, data: () => { const s = project(); return { s, l: itemsOf(s), kind }; }, still: hadPicture, go: (id) => show({ art: id }) });
   })();

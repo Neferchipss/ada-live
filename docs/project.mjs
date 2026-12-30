@@ -1,8 +1,8 @@
 // One project's own page: a map of its areas with the workers in them, the team by account, and what is new.
 // The swarm sends the areas, the map and the colours (`page` in the project's ada-swarm.json); nothing about a project is written here.
 // Every value that comes from a snapshot goes through esc(), and names used in styles are checked.
-import { esc, icon, mins } from './draw.mjs?v=sm-28';
-import { plural, loginWord, modelWord } from './model.mjs?v=sm-28';
+import { esc, icon, mins } from './draw.mjs?v=sm-29';
+import { plural, loginWord, modelWord } from './model.mjs?v=sm-29';
 
 const list = (x) => (Array.isArray(x) ? x : []);
 const WORD = /^[a-z][a-z0-9-]{0,30}$/, COLOUR = /^#[0-9a-f]{6}$/i, FONT = /^[A-Za-z][A-Za-z0-9 ]{0,40}$/;
@@ -100,7 +100,7 @@ export const dayName = (t, now) => { const d = Math.round((new Date(now).setHour
 export function newsGroups(tasks, now) { const g = []; for (const t of tasks) { const name = t.finished ? dayName(t.finished, now) : 'Going in now'; if (g.at(-1)?.name === name) g.at(-1).tasks.push(t); else g.push({ name, tasks: [t] }); } return g; }
 export function newsHtml(t, now, pic = '') {
   const when = t.finished ? mins(now - t.finished) : '', words = newsText(t);
-  return `<button type="button" class="entry${t.picture ? '' : ' plainly'}" data-piece="${Number(t.id)}">${t.picture ? `<span class="shot">${pic ? `<img src="${esc(pic)}" alt="">` : ''}</span>` : ''}<span><b>${esc(t.title)}</b>${words ? `<span>${esc(words)}</span>` : ''}</span><time>${esc(when === 'now' ? 'just now' : when ? `${when} ago` : '')}</time></button>`;
+  return `<button type="button" class="entry${t.picture ? '' : ' plainly'}" data-piece="${Number(t.id)}">${t.picture ? `<span class="shot${t.video ? ' moves' : ''}">${pic ? `<img src="${esc(pic)}" alt="">` : ''}</span>` : ''}<span><b>${esc(t.title)}</b>${words ? `<span>${esc(words)}</span>` : ''}</span><time>${esc(when === 'now' ? 'just now' : when ? `${when} ago` : '')}</time></button>`;
 }
 
 /** The first sentence of a long note, for notes that came without a short one. */
