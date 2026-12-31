@@ -1,10 +1,10 @@
 // The art page of a project: what waits for a yes, a gallery with one large picture for every entry (concepts and assets apart), and what happened.
 // An entry is a concept until its concept steps are done, then an asset.
 // Pictures are asked for one at a time, by numbers only. Every value that comes from a snapshot goes through esc().
-import { esc, icon, mins } from './draw.mjs?v=sm-33';
-import { plural } from './model.mjs?v=sm-33';
-import { pieceRow, dayName, clock } from './project.mjs?v=sm-33';
-import { moveList, standing, movesInShort } from './moves.mjs?v=sm-33';
+import { esc, icon, mins } from './draw.mjs?v=sm-34';
+import { plural } from './model.mjs?v=sm-34';
+import { pieceRow, dayName, clock } from './project.mjs?v=sm-34';
+import { moveList, standing, movesInShort } from './moves.mjs?v=sm-34';
 
 const list = (x) => (Array.isArray(x) ? x : []), num = (x) => (Number.isFinite(x) ? x : 0), last = (l) => l[l.length - 1];
 export const askedRound = (a) => last(list(a.rounds).filter((r) => r.ask)) || null;
@@ -96,6 +96,7 @@ export function voiceNoteHtml(a, writing = false, line = '') {
 export function voiceRowHtml(a, st = () => '', line = '') {
   const now = voiceState(a), one = chosenVoice(a), plays = voicesOf(a).find((x) => st(x));
   if (!now) return '';
+  if (isPortrait(a)) return `${line ? `<p role="status">${esc(line)}</p>` : ''}<div role="group" aria-label="${esc(a.title)}, ${one ? 'the voice you chose' : 'voices'}">${(one ? [one] : voicesOf(a)).map((x) => playHtml(a, x, st(x), !one)).join('')}</div>`;
   const words = line || (plays ? `${plays.id}, ${plays.name}` : one ? `Voice ${one.id}, ${one.name}` : now === 'asks' ? 'Needs a voice' : 'You want other voices');
   return `<p class="g-now${now === 'asks' ? ' you' : ''}">${icon('voice')}<span>${esc(words)}</span></p><div role="group" aria-label="${esc(a.title)}, ${one ? 'the voice you chose' : 'voices'}">${(one ? [one] : voicesOf(a)).map((x) => playHtml(a, x, st(x), true)).join('')}</div>`;
 }
@@ -249,12 +250,13 @@ export function galleryHtml(l, group = '', phase = '', without = 0) {
   const all = gallery(l, group, phase, without);
   if (!all.length) return `<p class="muted">${phase === 'voice' ? 'No voice waits for you.' : l.length ? 'Nothing of this kind yet.' : 'No art yet.'}</p>`;
   return all.map((g) => `<section class="g-group">${g.name || all.length > 1 ? `<h2>${esc(g.name || 'Other')}</h2>` : ''}`
-    + (g.cards.length ? `<ul class="g-grid">${g.cards.map((a) => `<li class="g-card ${a.phase}" data-card="${a.id}"><button type="button" data-art="${a.id}"${hasModel(a) ? ' data-alive' : ''}><span class="g-pic" data-see="${a.id}"><span class="g-wait">${esc(a.title)}</span></span><span class="g-under" data-tile="${a.id}"></span></button>${looksOf(a).length ? `<div class="g-dots" role="group" aria-label="${esc(a.title)}, colours">${looksOf(a).map((x, i) => `<button type="button" data-art="${a.id}" data-dot="${i}" aria-label="${esc(a.title)} in ${esc(x.name)}" title="${esc(x.name)}" style="--c:${x.paint}"></button>`).join('')}</div>` : ''}${voicesOf(a).length ? `<div class="g-voice" data-voices="${a.id}"></div>` : ''}</li>`).join('')}</ul>` : '')
+    + (g.cards.length ? `<ul class="g-grid${g.cards.every(isPortrait) ? ' faces' : ''}">${g.cards.map((a) => `<li class="g-card ${isPortrait(a) ? 'person' : a.phase}" data-card="${a.id}"><button type="button" data-art="${a.id}"${hasModel(a) ? ' data-alive' : ''}><span class="g-pic" data-see="${a.id}"><span class="g-wait">${esc(a.title)}</span></span><span class="g-under" data-tile="${a.id}"></span></button>${looksOf(a).length ? `<div class="g-dots" role="group" aria-label="${esc(a.title)}, colours">${looksOf(a).map((x, i) => `<button type="button" data-art="${a.id}" data-dot="${i}" aria-label="${esc(a.title)} in ${esc(x.name)}" title="${esc(x.name)}" style="--c:${x.paint}"></button>`).join('')}</div>` : ''}${voicesOf(a).length ? `<div class="g-voice" data-voices="${a.id}"></div>` : ''}</li>`).join('')}</ul>` : '')
     + (g.bare.length ? `<div class="g-bare"><h3>Still without a picture</h3><ul>${g.bare.map((a) => `<li><button type="button" class="${a.phase}${stateOf(a)[2] === 'you' ? ' you' : ''}" data-art="${a.id}">${stateOf(a)[2] === 'you' ? icon('eye') : ''}${esc(a.title)}<span class="sr">, ${PHASES[a.phase][1]}, ${shortState(a)[0]}</span></button></li>`).join('')}</ul></div>` : '')
     + '</section>').join('');
 }
 /** Under the picture: the name, the thread of steps, and a few words about now. */
 export function underHtml(a) {
+  if (isPortrait(a)) { const v = voiceState(a), [w, c] = shortState(a), needs = v === 'asks' ? 'Needs a voice' : v === 'other' ? 'Waits for other voices' : c === 'you' ? w : ''; return `<b>${esc(a.title)}</b>${needs ? `<span>${esc(needs)}</span>` : ''}`; }
   const [words, cls] = shortState(a), n = picturesOf(a).filter((x) => !x.t).length;
   return `<span class="g-top"><b>${esc(a.title)}</b>${isA(a)}</span>${trackHtml(a, true)}<span class="g-now${cls ? ` ${cls}` : ''}">${words}${n > 1 ? `<span class="g-many">${n} pictures</span>` : ''}</span>`;
 }

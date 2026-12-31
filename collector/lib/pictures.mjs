@@ -128,8 +128,8 @@ export function aheadPictures(swarms, { home, keep = KEEP, make = makeSmall } = 
   })().catch(() => {}).finally(() => { busy = null; });
   return busy;
 }
-/** The sets of a person ("Head, front, sides and back") keep their own shape: no border, nothing cut off. */
-const isStrip = (s, [art, round, pic]) => /^(Head|Hair|Body|Clothes)\b/.test(s.art?.find((x) => x.id === art)?.rounds?.find((r) => r.n === round)?.pics[pic - 1]?.says || '');
+/** The pictures of a person, whose card says how the face is, keep their own shape: no border, nothing cut off. */
+const isStrip = (s, [art]) => !!s.art?.find((x) => x.id === art)?.card?.details?.some((d) => d.name === 'Face');
 const strip = (file) => ffmpeg(['-i', file, '-frames:v', '1', '-vf', "scale='min(1500,iw)':'min(1100,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2", '-c:v', 'libwebp', '-quality', '76', '-f', 'webp', 'pipe:1']).then((b) => (b?.length ? b : null));
 /** Something of the diary in its own shape. Of a film: the picture that stands best for it, not the first, which is often dark. */
 const still = (file) => ffmpeg(['-i', file, '-frames:v', '1', '-vf', `${/\.mp4$/i.test(file) ? 'thumbnail=240,' : ''}scale='min(${WIDE},iw)':-2`, '-c:v', 'libwebp', '-quality', '72', '-f', 'webp', 'pipe:1'], 60e3).then((b) => (b?.length ? b : null));

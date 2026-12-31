@@ -284,3 +284,11 @@ button.seat:hover .s-t,.entry:hover b,.pieces button:hover,.in-room button:hover
 }
 @media(max-width:799px){.piece.art[open]:has(.p-top){padding:12px 14px}.p-top{grid-template-columns:auto minmax(0,1fr) auto}.p-role{grid-column:1/-1;grid-row:2}.p-bar>*+*{border-top:1px solid var(--line)}.p-cols.whole .p-sets section{height:auto;width:100%}}
 @media(prefers-reduced-motion:reduce){.p-notes .i{transition:none}}
+
+/* a person on the wall: the face is the card, with the name and the voice on it */
+.g-grid.faces{grid-template-columns:repeat(auto-fill,minmax(min(158px,45%),1fr));gap:12px}@media(min-width:700px){.g-grid.faces{grid-template-columns:repeat(auto-fill,minmax(236px,1fr));gap:16px}}
+.g-card.person{position:relative;border:0;background:var(--night);contain-intrinsic-size:auto 340px}.g-card.person .g-pic{aspect-ratio:3/4}.g-card.person .g-pic img{object-fit:cover;transition:scale .3s}.g-card.person:hover .g-pic img{scale:1.025}
+.g-card.person .g-under{position:absolute;inset:auto 0 0;display:grid;gap:3px;padding:64px 66px 13px 14px;border:0;background:linear-gradient(#0e111800,#0e1118b3 55%,#0e1118e6);color:#fbf4ea}.g-card.person .g-under b{font:600 27px/1.02 var(--display-font),system-ui,sans-serif;overflow-wrap:anywhere}.g-card.person .g-under span{color:#ffc766;font-size:15px;font-weight:600;line-height:1.2}
+.g-card.person .g-voice{position:absolute;right:10px;bottom:10px;padding:0;border:0;color:#fbf4ea;--ink:#fbf4ea;--edge:#fbf4ea8c}.g-card.person .g-voice>div{display:flex;flex-direction:column;gap:6px}.g-card.person .g-voice p{position:absolute;right:52px;bottom:0;width:150px;padding:6px 9px;border-radius:4px;background:#0e1118e6;font-size:14px}.g-card.person .vo-play{width:46px;min-width:46px;height:46px;padding:0;justify-content:center;background:#0e1118a6}.g-card.person .vo-play:hover{background:#0e1118}.g-card.person .vo-play.is-playing{background:var(--lamp);color:#1b1206}
+@media(max-width:699px){.g-card.person .g-under{padding:50px 58px 11px 11px}.g-card.person .g-under b{font-size:22px}.g-card.person .g-under span{font-size:13.5px}.g-card.person .g-voice{right:7px;bottom:7px}}
+@media(prefers-reduced-motion:reduce){.g-card.person .g-pic img{transition:none}}
