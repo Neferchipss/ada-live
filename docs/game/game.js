@@ -1,17 +1,17 @@
 // One project's own page. It opens the same sealed feed as the main dashboard and shows the project that has a page.
-import * as M from '../model.mjs?v=sm-30';
-import * as D from '../draw.mjs?v=sm-30';
-import * as P from '../project.mjs?v=sm-30';
-import * as S from '../stats.mjs?v=sm-30';
-import * as A from '../art.mjs?v=sm-30';
-import * as L from '../devlog.mjs?v=sm-30';
-import { filmStore } from './films.mjs?v=sm-30';
-import { openFeed } from './feed.mjs?v=sm-30';
-import { modelStore } from './models.mjs?v=sm-30';
-import { thumbStore } from './thumbs.mjs?v=sm-30';
-import { viewer } from './viewer.mjs?v=sm-30';
-import { voicePlayer } from './voices.mjs?v=sm-30';
-import { standing, travels } from '../moves.mjs?v=sm-30';
+import * as M from '../model.mjs?v=sm-31';
+import * as D from '../draw.mjs?v=sm-31';
+import * as P from '../project.mjs?v=sm-31';
+import * as S from '../stats.mjs?v=sm-31';
+import * as A from '../art.mjs?v=sm-31';
+import * as L from '../devlog.mjs?v=sm-31';
+import { filmStore } from './films.mjs?v=sm-31';
+import { openFeed } from './feed.mjs?v=sm-31';
+import { modelStore } from './models.mjs?v=sm-31';
+import { thumbStore } from './thumbs.mjs?v=sm-31';
+import { viewer } from './viewer.mjs?v=sm-31';
+import { voicePlayer } from './voices.mjs?v=sm-31';
+import { standing, travels } from '../moves.mjs?v=sm-31';
 
 const { esc, icon, mins } = D, $ = (s) => document.querySelector(s);
 let feed = null, models = null, thumbs = null, view3d = null, voices = null, films = null, data = null, now = 0, newsShown = 8, peek = null, replying = '', busy = '', picBusy = false, dressed = '', area = '', allNotes = false, drawnAt = 0, kind = '', phase = '', screen = 0, editing = 0;
@@ -215,7 +215,7 @@ function renderArt(s, root, l) {
   if (alive && !alive.place.isConnected) stopAlive();
   if (l.some(A.hasModel)) {
     models?.fill(s, l.filter(A.hasModel)); // the missing models come in quietly, so that they open at once
-    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-30').catch(() => { warm = false; }), 1500); }
+    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-31').catch(() => { warm = false; }), 1500); }
   }
   takePictures(s, models3d);
 }
@@ -262,7 +262,7 @@ let alive = null, soon = 0, middle = 0, card3d = null;
 const mouse = () => matchMedia('(hover:hover) and (pointer:fine)').matches, calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 async function cardStudio(room) {
   if (card3d) return card3d;
-  const { makeStudio } = await import('./turntable.mjs?v=sm-30');
+  const { makeStudio } = await import('./turntable.mjs?v=sm-31');
   if (card3d) return card3d;
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden', 'true'); room.append(canvas);
@@ -384,11 +384,12 @@ const voiceRow = (s, a) => A.voiceRowHtml(a, (x) => voices.state(s, a, x), voice
 /** The rows and the note are drawn apart, so that a voice that starts or ends never touches what he is typing. */
 function drawVoices(el, s, a) {
   const l = A.voicesOf(a), key = `v${a.id}`;
+  const few = A.isPortrait(a) && A.voiceState(a) === 'chosen' && unfolded !== `voices ${a.id}`;
   put(el, l.length ? '<div data-part="vo-list"></div><div data-part="vo-note" class="vo-note"></div>' : '');
   if (!l.length) return;
-  put(el.querySelector('[data-part="vo-list"]'), A.voicesHtml(a, (x) => voices.state(s, a, x)));
-  answerBox(el.querySelector('[data-part="vo-note"]'), A.voiceNoteHtml(a, replying === key, said.get(key) || voices.words(s, a)));
-  voices.ahead(s, a, l); paintVoices();
+  put(el.querySelector('[data-part="vo-list"]'), A.voicesHtml(a, (x) => voices.state(s, a, x), few));
+  answerBox(el.querySelector('[data-part="vo-note"]'), few ? (said.get(key) || voices.words(s, a) ? `<p class="ans" role="status">${esc(said.get(key) || voices.words(s, a))}</p>` : '') : A.voiceNoteHtml(a, replying === key, said.get(key) || voices.words(s, a)));
+  voices.ahead(s, a, few ? l.filter((x) => x.id === a.voices.answer.pick) : l); paintVoices();
 }
 /** How far the voice is. Only a line is moved, nothing is drawn again. */
 function paintVoices() { const { key, share } = voices.at(), s = project(); for (const el of document.querySelectorAll('[data-voice-at]')) el.style.setProperty('--at', s && `${s.id}:${el.dataset.voiceAt}` === key ? share.toFixed(3) : '0'); }
@@ -413,6 +414,7 @@ function chooseVoice(s, id, pick) {
   });
 }
 
+let unfolded = ''; // what he opened on a person's card: "notes 17" or "voices 17"
 /* the window with one room, or one piece of the game */
 function drawPiece(s) {
   if (!s || !peek) return;
@@ -421,14 +423,14 @@ function drawPiece(s) {
     $('#piece').setAttribute('aria-labelledby', model ? 'v-title' : 'piece-title');
     if (model) view3d.draw(s, a, peek.look ??= '', src, now, peek.dot); else view3d.close();
     if (model) drawVoices($('#v-voices'), s, a); else put($('#v-voices'), '');
-    put(body, `${A.entryHtml(s, a, peek.look ??= A.firstLook(a), src, now)}<div data-part="entry"></div>`); answerBox($('#piece-body').querySelector('[data-part="entry"]'), a.state === 'yes' ? A.answerHtml(a, 1, replying === key, said.get(key), feed.isLive()) : ''); if (!model) drawVoices(body.querySelector('[data-part="voices"]'), s, a); const words = body.querySelector('[data-part="words"]'); if (put(words, A.cardHtml(a, editing === a.id, said.get(`c${a.id}`), feed.isLive()))) for (const t of words.querySelectorAll('textarea')) if (drafts.has(t.dataset.draft)) t.value = drafts.get(t.dataset.draft); body.scrollTop = top; return; }
+    put(body, `${A.entryHtml(s, a, peek.look ??= A.firstLook(a), src, now)}<div data-part="entry"></div>`); answerBox($('#piece-body').querySelector('[data-part="entry"]'), a.state === 'yes' ? A.answerHtml(a, 1, replying === key, said.get(key), feed.isLive()) : ''); if (!model) drawVoices(body.querySelector('[data-part="voices"]'), s, a); const words = body.querySelector('[data-part="words"]'); if (put(words, A.cardHtml(a, editing === a.id, said.get(`c${a.id}`), feed.isLive(), unfolded === `notes ${a.id}`))) for (const t of words.querySelectorAll('textarea')) if (drafts.has(t.dataset.draft)) t.value = drafts.get(t.dataset.draft); body.scrollTop = top; return; }
   view3d.close(); $('#piece').setAttribute('aria-labelledby', 'piece-title');
   if (peek.area) { const a = P.areas(s).find((x) => x.id === peek.area); if (a) put($('#piece-body'), `<h2 id="piece-title">${esc(a.name)}</h2><p>${esc(a.about || '')}</p><ul class="in-room">${a.tasks.map((t) => P.pieceRow(t, s)).join('') || '<li>Nothing planned here yet.</li>'}</ul>`); return; }
   const t = s.tasks.find((x) => x.id === peek.task), w = s.workersNow.find((x) => x.id === peek.task), src = picture(s, t);
   if (t) put($('#piece-body'), `<h2 id="piece-title">${esc(t.title)}</h2><p>${esc([P.stateWord(t, s), w ? P.saying({ ...w, words: s.page?.words }) : '', t.finished ? ago(t.finished) : '', t.sent ? `sent back ${t.sent === 1 ? 'once' : `${t.sent} times`}` : ''].filter(Boolean).join(', '))}</p>${t.video ? '<div data-part="film"></div>' : src ? `<img src="${src}" alt="The newest picture of it">` : ''}${P.newsText(t) ? `<p>${esc(P.newsText(t))}</p>` : ''}${t.waits?.length ? `<p>Waits for:</p><ul class="in-room">${t.waits.map((id) => s.tasks.find((x) => x.id === id)).filter(Boolean).map((x) => P.pieceRow(x, s)).join('')}</ul>` : ''}${t.why ? `<p>${esc(t.why)}</p>` : ''}`);
   if (t?.video) { drawFilm($('#piece-body').querySelector('[data-part="film"]'), s, pieceFilm(t)); flushWants(); }
 }
-function show(what) { stopAlive(); voices.only(`${project()?.id}:${what.art || 0}:`); peek = what; $('#piece').classList.toggle('art', !!what.art); $('#piece-body').drawn = null; $('#piece .p-scroll').scrollTop = 0; if (!$('#piece').open) $('#piece').showModal(); drawPiece(project()); flushWants(); }
+function show(what) { stopAlive(); unfolded = ''; voices.only(`${project()?.id}:${what.art || 0}:`); peek = what; $('#piece').classList.toggle('art', !!what.art); $('#piece-body').drawn = null; $('#piece .p-scroll').scrollTop = 0; if (!$('#piece').open) $('#piece').showModal(); drawPiece(project()); flushWants(); }
 
 async function act(key, cmd, done) {
   if (busy) return;
@@ -440,6 +442,8 @@ function tap(e) {
   const hit = (n) => e.target.closest(`[data-${n}]`), s = project();
   let b;
   if ((b = hit('voice'))) { const { a, x } = voiceOf(s, b.dataset.voice); if (x) { said.delete(`v${a.id}`); voices.press(s, a, x); } }
+  else if ((b = hit('notes'))) { const k = `notes ${b.dataset.notes}`; unfolded = unfolded === k ? '' : k; render(); }
+  else if ((b = hit('voices-all'))) { unfolded = `voices ${b.dataset.voicesAll}`; render(); }
   else if ((b = hit('span'))) chooseDays(b.dataset.span);
   else if ((b = hit('film'))) playFilm(s, b.dataset.film, b.closest('#piece'));
   else if ((b = hit('show'))) { const [day, id] = b.dataset.show.split('|'); shown.set(day, id); render(); }
