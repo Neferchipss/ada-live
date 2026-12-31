@@ -1,17 +1,17 @@
 // One project's own page. It opens the same sealed feed as the main dashboard and shows the project that has a page.
-import * as M from '../model.mjs?v=sm-32';
-import * as D from '../draw.mjs?v=sm-32';
-import * as P from '../project.mjs?v=sm-32';
-import * as S from '../stats.mjs?v=sm-32';
-import * as A from '../art.mjs?v=sm-32';
-import * as L from '../devlog.mjs?v=sm-32';
-import { filmStore } from './films.mjs?v=sm-32';
-import { openFeed } from './feed.mjs?v=sm-32';
-import { modelStore } from './models.mjs?v=sm-32';
-import { thumbStore } from './thumbs.mjs?v=sm-32';
-import { viewer } from './viewer.mjs?v=sm-32';
-import { voicePlayer } from './voices.mjs?v=sm-32';
-import { standing, travels } from '../moves.mjs?v=sm-32';
+import * as M from '../model.mjs?v=sm-33';
+import * as D from '../draw.mjs?v=sm-33';
+import * as P from '../project.mjs?v=sm-33';
+import * as S from '../stats.mjs?v=sm-33';
+import * as A from '../art.mjs?v=sm-33';
+import * as L from '../devlog.mjs?v=sm-33';
+import { filmStore } from './films.mjs?v=sm-33';
+import { openFeed } from './feed.mjs?v=sm-33';
+import { modelStore } from './models.mjs?v=sm-33';
+import { thumbStore } from './thumbs.mjs?v=sm-33';
+import { viewer } from './viewer.mjs?v=sm-33';
+import { voicePlayer } from './voices.mjs?v=sm-33';
+import { standing, travels } from '../moves.mjs?v=sm-33';
 
 const { esc, icon, mins } = D, $ = (s) => document.querySelector(s);
 let feed = null, models = null, thumbs = null, view3d = null, voices = null, films = null, data = null, now = 0, newsShown = 8, peek = null, replying = '', busy = '', picBusy = false, dressed = '', area = '', allNotes = false, drawnAt = 0, kind = '', phase = '', screen = 0, editing = 0;
@@ -60,7 +60,9 @@ const picture = (s, t) => (t?.picture ? fetched(`${s.id}:${t.id}`, t.picture, { 
 /** One small picture as the store knows it. x: { art, round, pic } or { task }. null: there is none to ask for. */
 function itemOf(s, x) {
   if (x?.task) { const t = s.tasks.find((y) => y.id === x.task); return t?.picture ? { key: `${s.id}:t${t.id}`, v: t.picture, swarm: s.id, cmd: [0, t.id] } : null; }
-  return x ? { key: `${s.id}:a${x.art}.${x.round}.${x.pic}`, v: 1, swarm: s.id, cmd: [x.art, x.round, x.pic] } : null;
+  // a set of a person comes in its own shape since version 2
+  const own = x && /^(Head|Hair|Body|Clothes)\b/.test(s.art?.find((a) => a.id === x.art)?.rounds?.find((r) => r.n === x.round)?.pics[x.pic - 1]?.says || '');
+  return x ? { key: `${s.id}:a${x.art}.${x.round}.${x.pic}`, v: own ? 2 : 1, swarm: s.id, cmd: [x.art, x.round, x.pic] } : null;
 }
 const wants = new Map(); // the pictures this drawing of the page would like, the most wanted first
 const flushWants = () => { if (wants.size) thumbs.want([...wants.values()]); };
@@ -215,7 +217,7 @@ function renderArt(s, root, l) {
   if (alive && !alive.place.isConnected) stopAlive();
   if (l.some(A.hasModel)) {
     models?.fill(s, l.filter(A.hasModel)); // the missing models come in quietly, so that they open at once
-    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-32').catch(() => { warm = false; }), 1500); }
+    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-33').catch(() => { warm = false; }), 1500); }
   }
   takePictures(s, models3d);
 }
@@ -262,7 +264,7 @@ let alive = null, soon = 0, middle = 0, card3d = null;
 const mouse = () => matchMedia('(hover:hover) and (pointer:fine)').matches, calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 async function cardStudio(room) {
   if (card3d) return card3d;
-  const { makeStudio } = await import('./turntable.mjs?v=sm-32');
+  const { makeStudio } = await import('./turntable.mjs?v=sm-33');
   if (card3d) return card3d;
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden', 'true'); room.append(canvas);
@@ -423,7 +425,7 @@ function drawPiece(s) {
     $('#piece').setAttribute('aria-labelledby', model ? 'v-title' : 'piece-title');
     if (model) view3d.draw(s, a, peek.look ??= '', src, now, peek.dot); else view3d.close();
     if (model) drawVoices($('#v-voices'), s, a); else put($('#v-voices'), '');
-    put(body, `${A.entryHtml(s, a, peek.look ??= A.firstLook(a), src, now)}<div data-part="entry"></div>`); answerBox($('#piece-body').querySelector('[data-part="entry"]'), a.state === 'yes' ? A.answerHtml(a, 1, replying === key, said.get(key), feed.isLive()) : ''); if (!model) drawVoices(body.querySelector('[data-part="voices"]'), s, a); const words = body.querySelector('[data-part="words"]'); if (put(words, A.cardHtml(a, editing === a.id, said.get(`c${a.id}`), feed.isLive(), unfolded === `notes ${a.id}`))) for (const t of words.querySelectorAll('textarea')) if (drafts.has(t.dataset.draft)) t.value = drafts.get(t.dataset.draft); body.scrollTop = top; return; }
+    put(body, `${A.entryHtml(s, a, peek.look ??= A.firstLook(a), src, now)}<div data-part="entry"></div>`); answerBox($('#piece-body').querySelector('[data-part="entry"]'), a.state === 'yes' && (!A.isPortrait(a) || replying === key || said.get(key) || unfolded === `notes ${a.id}`) ? A.answerHtml(a, 1, replying === key, said.get(key), feed.isLive()) : ''); if (!model) drawVoices(body.querySelector('[data-part="voices"]'), s, a); const words = body.querySelector('[data-part="words"]'); if (put(words, A.cardHtml(a, editing === a.id, said.get(`c${a.id}`), feed.isLive(), unfolded === `notes ${a.id}`))) for (const t of words.querySelectorAll('textarea')) if (drafts.has(t.dataset.draft)) t.value = drafts.get(t.dataset.draft); body.scrollTop = top; return; }
   view3d.close(); $('#piece').setAttribute('aria-labelledby', 'piece-title');
   if (peek.area) { const a = P.areas(s).find((x) => x.id === peek.area); if (a) put($('#piece-body'), `<h2 id="piece-title">${esc(a.name)}</h2><p>${esc(a.about || '')}</p><ul class="in-room">${a.tasks.map((t) => P.pieceRow(t, s)).join('') || '<li>Nothing planned here yet.</li>'}</ul>`); return; }
   const t = s.tasks.find((x) => x.id === peek.task), w = s.workersNow.find((x) => x.id === peek.task), src = picture(s, t);

@@ -1,10 +1,10 @@
 // The art page of a project: what waits for a yes, a gallery with one large picture for every entry (concepts and assets apart), and what happened.
 // An entry is a concept until its concept steps are done, then an asset.
 // Pictures are asked for one at a time, by numbers only. Every value that comes from a snapshot goes through esc().
-import { esc, icon, mins } from './draw.mjs?v=sm-32';
-import { plural } from './model.mjs?v=sm-32';
-import { pieceRow, dayName, clock } from './project.mjs?v=sm-32';
-import { moveList, standing, movesInShort } from './moves.mjs?v=sm-32';
+import { esc, icon, mins } from './draw.mjs?v=sm-33';
+import { plural } from './model.mjs?v=sm-33';
+import { pieceRow, dayName, clock } from './project.mjs?v=sm-33';
+import { moveList, standing, movesInShort } from './moves.mjs?v=sm-33';
 
 const list = (x) => (Array.isArray(x) ? x : []), num = (x) => (Number.isFinite(x) ? x : 0), last = (l) => l[l.length - 1];
 export const askedRound = (a) => last(list(a.rounds).filter((r) => r.ask)) || null;
@@ -289,7 +289,7 @@ export function cardHtml(a, editing = false, line = '', live = true, open = fals
   if (isPortrait(a) && !editing) {
     const l = a.card.details.filter((d) => !SEEN.has(d.name)), say = line || (a.card.sent ? 'Saved.' : ''), foot = say ? `<p class="ans" role="status">${esc(say)}</p>` : '';
     if (!l.length) return foot;
-    return `<button type="button" class="p-notes" data-notes="${a.id}" aria-expanded="${open}"><span>Clothes, movement and habits</span>${icon('right')}</button>${open ? `<dl>${l.map((d) => `<div><dt>${esc(d.name)}</dt><dd>${esc(d.text)}</dd></div>`).join('')}</dl>${a.card.sent ? '' : `<div class="acts"><button type="button" class="b" data-card-edit="${a.id}">${icon('edit')}Change the notes</button></div>`}` : ''}${foot}`;
+    return `<button type="button" class="p-notes" data-notes="${a.id}" aria-expanded="${open}"><span>Clothes and movement</span>${icon('right')}</button>${open ? `<dl>${l.map((d) => `<div><dt>${esc(d.name)}</dt><dd>${esc(d.text)}</dd></div>`).join('')}</dl>${a.card.sent ? '' : `<div class="acts"><button type="button" class="b" data-card-edit="${a.id}">${icon('edit')}Change the notes</button></div>`}` : ''}${foot}`;
   }
   const only = isPortrait(a) ? (d) => !SEEN.has(d.name) : () => true;
   const c = a.card, w = wordsState(a), key = `c${a.id}`, box = (n, name, text) => `<label><span>${esc(name)}</span><textarea data-draft="${key}:${n}" rows="1" maxlength="600">${esc(text)}</textarea></label>`;
@@ -349,6 +349,8 @@ export function setsOf(a) {
   const order = 'Face Head Hair Body Clothes'.split(' '), at = (name) => (order.indexOf(name) + 1 || 9);
   return [...sets].map(([name, l]) => ({ name, l: l.sort((p, q) => /^front/i.test(q.name) - /^front/i.test(p.name)) })).sort((p, q) => at(p.name) - at(q.name));
 }
+/** How wide a strip is for its height, from the number of heads on it, so that the strips fill their column exactly. */
+const wideOf = (g) => { const says = g.l[0].name, n = (/front/.test(says) ? 1 : 0) + (/sides/.test(says) ? 2 : 0) + (/back/.test(says) ? 1 : 0) + (/top/.test(says) ? 1 : 0); return Math.max(.75, n * (g.name === 'Head' ? .779 : .584)); };
 /** A person: one large picture, the sets of pictures beside it, and the voice. */
 function portraitHtml(s, a, look, src) {
   const all = picturesOf(a), on = all.find((x) => x.key === look) || all.find((x) => !x.t), big = on && src(on, true), age = a.card.details.find((d) => d.name === 'Age')?.text, up = (x) => x[0].toUpperCase() + x.slice(1);
@@ -356,10 +358,10 @@ function portraitHtml(s, a, look, src) {
   const face = !where || where.set === 'Face', sets = setsOf(a).map((g) => ({ ...g, l: g.l.filter((p) => !(face && p.x.key === on.key)) })).filter((g) => g.l.length); // the face is the large one until he taps another
   const tile = ({ x, name }, set, alone) => `<li><button type="button" data-look="${esc(x.key)}" aria-pressed="${x.key === on.key}" aria-label="${esc(set)}${name ? `, ${esc(name)}` : ''}">${src(x) ? `<img src="${esc(src(x))}" alt="">` : '<span class="p-wait"></span>'}${name && !alone ? `<span>${esc(up(name))}</span>` : ''}</button></li>`;
   const work = [...new Set([...a.from, ...a.holds, ...a.track.flatMap((k) => k.ts)])], [i, words, cls] = stateOf(a);
-  return `<header class="p-top"><h2 id="piece-title">${esc(a.title)}</h2>${age ? `<span>${/^\d+$/.test(age) ? `${age} years old` : esc(age)}</span>` : ''}</header>${a.card.role ? `<p class="p-role">${esc(a.card.role)}</p>` : ''}`
-    + `<div class="p-cols${face ? '' : ' whole'}"><figure class="p-big">${big ? `<img src="${esc(big)}" alt="${esc(`${a.title}: ${title}`)}">` : '<span class="muted">The picture is on its way.</span>'}</figure>`
-    + `<div class="p-sets">${sets.map((g) => `<section><h3>${esc(g.name)}</h3><ul>${g.l.map((p) => tile(p, g.name, g.l.length === 1)).join('')}</ul></section>`).join('')}</div></div>`
-    + `<div class="voices" data-part="voices"></div><div class="e-words" data-part="words"></div><div class="p-way">${trackHtml(a)}<p class="a-state ${cls}">${icon(i)}${esc(words)}</p></div>${work.length ? `<ul class="in-room">${work.map((t) => pieceRow(t, s)).join('')}</ul>` : ''}`;
+  return `<header class="p-top"><h2 id="piece-title">${esc(a.title)}</h2>${age ? `<span>${/^\d+$/.test(age) ? `${age} years old` : esc(age)}</span>` : ''}${a.card.role ? `<p class="p-role">${esc(a.card.role)}</p>` : ''}<button type="button" class="p-x" data-close aria-label="Close">${icon('close')}</button></header>`
+    + `<div class="p-cols${!sets.length ? ' single' : face ? '' : ' whole'}" style="--sum:${sets.reduce((n, g) => n + 1 / wideOf(g), 0).toFixed(3)}"><figure class="p-big">${big ? `<img src="${esc(big)}" alt="${esc(`${a.title}: ${title}`)}">` : '<span class="muted">The picture is on its way.</span>'}</figure>`
+    + `<div class="p-sets">${sets.map((g) => `<section style="--w:${wideOf(g).toFixed(3)}"><h3>${esc(g.name)}</h3><ul>${g.l.map((p) => tile(p, g.name, g.l.length === 1)).join('')}</ul></section>`).join('')}</div></div>`
+    + `<div class="p-bar"><div class="voices" data-part="voices"></div><div class="e-words" data-part="words"></div><div class="p-way">${trackHtml(a, true)}<p class="a-state ${cls}">${icon(i)}${esc(words)}</p></div></div>${work.length ? `<ul class="in-room">${work.map((t) => pieceRow(t, s)).join('')}</ul>` : ''}`;
 }
 /** One entry in the window: its newest picture large, the concept and asset pictures apart, and every step with its pieces. */
 export function entryHtml(s, a, look, src, now) {

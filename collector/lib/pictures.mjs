@@ -124,10 +124,13 @@ function every(s) {
 export function aheadPictures(swarms, { home, keep = KEEP, make = makeSmall } = {}) {
   known = swarms.map((s) => ({ ...s }));
   busy ||= (async () => {
-    for (const s of known) for (const want of every(s)) { const file = pictureFile(s, want, home); if (file) await small(file, { keep, make }); }
+    for (const s of known) for (const want of every(s)) { const file = pictureFile(s, want, home); if (file) await small(file, isStrip(s, want) ? { keep, make: strip, as: '|strip' } : { keep, make }); }
   })().catch(() => {}).finally(() => { busy = null; });
   return busy;
 }
+/** The sets of a person ("Head, front, sides and back") keep their own shape: no border, nothing cut off. */
+const isStrip = (s, [art, round, pic]) => /^(Head|Hair|Body|Clothes)\b/.test(s.art?.find((x) => x.id === art)?.rounds?.find((r) => r.n === round)?.pics[pic - 1]?.says || '');
+const strip = (file) => ffmpeg(['-i', file, '-frames:v', '1', '-vf', "scale='min(1500,iw)':'min(1100,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2", '-c:v', 'libwebp', '-quality', '76', '-f', 'webp', 'pipe:1']).then((b) => (b?.length ? b : null));
 /** Something of the diary in its own shape. Of a film: the picture that stands best for it, not the first, which is often dark. */
 const still = (file) => ffmpeg(['-i', file, '-frames:v', '1', '-vf', `${/\.mp4$/i.test(file) ? 'thumbnail=240,' : ''}scale='min(${WIDE},iw)':-2`, '-c:v', 'libwebp', '-quality', '72', '-f', 'webp', 'pipe:1'], 60e3).then((b) => (b?.length ? b : null));
 /** Several pictures in one answer: { thumbs: [[art, round, pic] or [0, task] or 't12' or 'd3', …] }. */
@@ -138,7 +141,7 @@ export async function pictures(cmd, { swarms, home, keep = KEEP, make = makeSmal
   const pics = [];
   for (const want of cmd.thumbs) {
     // a word is something of the diary: a still of its film, or its picture as it is
-    const show = typeof want === 'string', file = show ? showFile(s, want, home) : pictureFile(s, want, home), got = file && await small(file, show ? { keep, make: still, as: '|show' } : { keep, make });
+    const show = typeof want === 'string', file = show ? showFile(s, want, home) : pictureFile(s, want, home), got = file && await small(file, show ? { keep, make: still, as: '|show' } : isStrip(s, want) ? { keep, make: strip, as: '|strip' } : { keep, make });
     pics.push(got ? { at: got.at, webp: got.bytes.toString('base64') } : null);
   }
   return { ok: true, pics };
