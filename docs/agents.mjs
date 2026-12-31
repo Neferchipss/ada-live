@@ -1,7 +1,7 @@
 // The agents of a team on the stats page: who they are, what each one is on now, and what came out of its work so far.
 // Pieces and their results come from the tasks; sessions, hours, checks and advice from `s.agents` (see collector/lib/agents.mjs).
-import { esc, mins } from './draw.mjs?v=sm-29';
-import { modelWord, loginWord } from './model.mjs?v=sm-29';
+import { esc, mins } from './draw.mjs?v=sm-30';
+import { modelWord, loginWord } from './model.mjs?v=sm-30';
 
 const list = (x) => (Array.isArray(x) ? x : []), num = (x) => (Number.isFinite(x) ? x : 0);
 const ABOUT = {
@@ -26,7 +26,7 @@ export const agentOf = (w) => (w.phase === 'reviewing' ? 'reviewer' : w.agent ||
 export function agents(s) {
   const work = s.agents && typeof s.agents === 'object' ? s.agents : {}, names = [...new Set([...TEAM, ...Object.keys(work), ...s.finishedTasks.map((t) => t.agent || 'builder')])];
   return names.map((id) => {
-    const w = work[id] || {}, done = ['planner', 'reviewer', 'coach', 'player'].includes(id) ? [] : s.finishedTasks.filter((t) => (t.agent || 'builder') === id), first = done.filter((t) => !t.sent).length;
+    const w = work[id] || {}, done = ['planner', 'reviewer', 'coach', 'player'].includes(id) ? [] : (s.every || s.finishedTasks).filter((t) => (t.agent || 'builder') === id), first = done.filter((t) => !t.sent).length;
     const onIt = s.workersNow.filter((x) => !x.inLine && agentOf(x) === id), [name, job] = ABOUT[id] || [id.charAt(0).toUpperCase() + id.slice(1), ''], sessions = num(w.sessions), time = [hours(num(w.minutes)), 'of work, added up'];
     const facts = id === 'reviewer' ? [[sessions, 'checks'], [num(w.found), 'times it found a mistake'], time]
       : id === 'planner' ? [[sessions, 'times it was asked'], [num(w.helped), 'stuck pieces got a new plan'], time]
@@ -36,7 +36,7 @@ export function agents(s) {
   });
 }
 
-const title = (s, id) => s.tasks.find((t) => t.id === id)?.title || '';
+const title = (s, id) => (s.live || s).tasks.find((t) => t.id === id)?.title || '';
 const piece = (s, id) => { const t = title(s, id); return t ? `<button type="button" data-piece="${Number(id)}">${esc(t)}</button>` : 'A piece'; };
 /** The Coach writes for the orchestrator. Here: the first two sentences without file names, code or long lists, and "#12" becomes the name of that piece. */
 export function advice(text, s) {

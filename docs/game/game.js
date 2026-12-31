@@ -1,17 +1,17 @@
 // One project's own page. It opens the same sealed feed as the main dashboard and shows the project that has a page.
-import * as M from '../model.mjs?v=sm-29';
-import * as D from '../draw.mjs?v=sm-29';
-import * as P from '../project.mjs?v=sm-29';
-import * as S from '../stats.mjs?v=sm-29';
-import * as A from '../art.mjs?v=sm-29';
-import * as L from '../devlog.mjs?v=sm-29';
-import { filmStore } from './films.mjs?v=sm-29';
-import { openFeed } from './feed.mjs?v=sm-29';
-import { modelStore } from './models.mjs?v=sm-29';
-import { thumbStore } from './thumbs.mjs?v=sm-29';
-import { viewer } from './viewer.mjs?v=sm-29';
-import { voicePlayer } from './voices.mjs?v=sm-29';
-import { standing, travels } from '../moves.mjs?v=sm-29';
+import * as M from '../model.mjs?v=sm-30';
+import * as D from '../draw.mjs?v=sm-30';
+import * as P from '../project.mjs?v=sm-30';
+import * as S from '../stats.mjs?v=sm-30';
+import * as A from '../art.mjs?v=sm-30';
+import * as L from '../devlog.mjs?v=sm-30';
+import { filmStore } from './films.mjs?v=sm-30';
+import { openFeed } from './feed.mjs?v=sm-30';
+import { modelStore } from './models.mjs?v=sm-30';
+import { thumbStore } from './thumbs.mjs?v=sm-30';
+import { viewer } from './viewer.mjs?v=sm-30';
+import { voicePlayer } from './voices.mjs?v=sm-30';
+import { standing, travels } from '../moves.mjs?v=sm-30';
 
 const { esc, icon, mins } = D, $ = (s) => document.querySelector(s);
 let feed = null, models = null, thumbs = null, view3d = null, voices = null, films = null, data = null, now = 0, newsShown = 8, peek = null, replying = '', busy = '', picBusy = false, dressed = '', area = '', allNotes = false, drawnAt = 0, kind = '', phase = '', screen = 0, editing = 0;
@@ -215,7 +215,7 @@ function renderArt(s, root, l) {
   if (alive && !alive.place.isConnected) stopAlive();
   if (l.some(A.hasModel)) {
     models?.fill(s, l.filter(A.hasModel)); // the missing models come in quietly, so that they open at once
-    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-29').catch(() => { warm = false; }), 1500); }
+    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-30').catch(() => { warm = false; }), 1500); }
   }
   takePictures(s, models3d);
 }
@@ -262,7 +262,7 @@ let alive = null, soon = 0, middle = 0, card3d = null;
 const mouse = () => matchMedia('(hover:hover) and (pointer:fine)').matches, calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 async function cardStudio(room) {
   if (card3d) return card3d;
-  const { makeStudio } = await import('./turntable.mjs?v=sm-29');
+  const { makeStudio } = await import('./turntable.mjs?v=sm-30');
   if (card3d) return card3d;
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden', 'true'); room.append(canvas);
@@ -358,13 +358,17 @@ async function playFilm(s, id, place) {
   // a phone may want one more tap before it plays with sound; the film's own button is there for that
   document.querySelector(`${place ? '#piece' : '#own'} video[data-playing="${id}"]`)?.play().catch(() => {});
 }
+/* which days the stats page counts: one of the ready ones, or his own first and last day */
+let days = 'all'; try { days = localStorage.getItem('stats-days') || 'all'; } catch { /* only for this visit */ }
+function chooseDays(v) { days = v; try { localStorage.setItem('stats-days', v); } catch { /* only for this visit */ } render(); }
+function ownDay(e) { if (!e.target.dataset?.day) return; const v = (k) => document.querySelector(`#own [data-day="${k}"]`)?.value; if (v('from') && v('to')) chooseDays(`${v('from')}..${v('to')}`); }
 /* the stats page: drawn again every half minute, or when something new came in */
 function renderStats(s, root) {
-  const pad = window.innerWidth < 700 ? 82 : 116, app = Math.min(1440, window.innerWidth) - 36, width = Math.max(240, Math.round((window.innerWidth >= 1000 ? app / 2 : app) - pad)), key = `stats ${s.id} ${width} ${s.counts.done} ${s.workersNow.length} ${s.stats?.sessions?.length}`;
-  if (root.key === key && Date.now() - drawnAt < 30e3 && root.querySelector('.counts')) return;
+  const pad = window.innerWidth < 700 ? 82 : 116, app = Math.min(1440, window.innerWidth) - 36, width = Math.max(240, Math.round((window.innerWidth >= 1000 ? app / 2 : app) - pad)), key = `stats ${s.id} ${width} ${s.counts.done} ${s.workersNow.length} ${s.stats?.sessions?.length} ${s.stats?.history?.runs?.length} ${days}`;
+  if (root.key === key && root.querySelector('.counts') && (Date.now() - drawnAt < 30e3 || document.activeElement?.dataset?.day)) return; // not while he picks a day
   const open = [...root.querySelectorAll('details')].map((d) => d.open);
   root.key = key; drawnAt = Date.now();
-  if (put(root, `<header class="s-head"><h1>${esc(s.name)}</h1><p>How fast it is being built, and where the time goes.</p></header>${S.statsHtml(s, now, width)}`)) root.querySelectorAll('details').forEach((d, i) => { d.open = !!open[i]; });
+  if (put(root, `<header class="s-head"><h1>${esc(s.name)}</h1><p>How fast it is being built, and where the time goes.</p></header>${S.statsHtml(s, now, width, days)}`)) root.querySelectorAll('details').forEach((d, i) => { d.open = !!open[i]; });
 }
 /* a small label at the mark under the mouse, the finger or the keyboard */
 function tip(e) {
@@ -436,6 +440,7 @@ function tap(e) {
   const hit = (n) => e.target.closest(`[data-${n}]`), s = project();
   let b;
   if ((b = hit('voice'))) { const { a, x } = voiceOf(s, b.dataset.voice); if (x) { said.delete(`v${a.id}`); voices.press(s, a, x); } }
+  else if ((b = hit('span'))) chooseDays(b.dataset.span);
   else if ((b = hit('film'))) playFilm(s, b.dataset.film, b.closest('#piece'));
   else if ((b = hit('show'))) { const [day, id] = b.dataset.show.split('|'); shown.set(day, id); render(); }
   else if ((b = hit('voice-pick'))) { const { a, x } = voiceOf(s, b.dataset.voicePick); if (x) chooseVoice(s, a.id, x.id); }
@@ -497,7 +502,7 @@ async function boot() {
   $('#lock').addEventListener('click', () => lock());
   // one film at a time
   document.addEventListener('play', (e) => { if (e.target.tagName === 'VIDEO') { voices?.leave(); for (const v of document.querySelectorAll('video')) if (v !== e.target) v.pause(); } }, true);
-  $('#own').addEventListener('click', tap); $('#own').addEventListener('input', (e) => { if (e.target.dataset?.draft) drafts.set(e.target.dataset.draft, e.target.value); });
+  $('#own').addEventListener('click', tap); $('#own').addEventListener('change', ownDay); $('#own').addEventListener('input', (e) => { if (e.target.dataset?.draft) drafts.set(e.target.dataset.draft, e.target.value); });
   $('#piece').addEventListener('click', (e) => { if (e.target === $('#piece') || e.target.closest('[data-close]')) $('#piece').close(); else if (peek?.art && view3d.tap(e)) return; else if (e.target.closest('[data-film],[data-voice],[data-voice-pick],[data-voice-none],[data-piece],[data-model],[data-look],[data-change],[data-cancel],[data-art-no],[data-card-go],[data-card-make],[data-card-way],[data-card-save],[data-card-cancel],[data-card-edit],[data-screen]')) tap(e); }); $('#piece').addEventListener('keydown', (e) => { if (peek?.art && view3d.key(e)) e.preventDefault(); });
   $('#piece').addEventListener('close', () => { view3d?.close(); voices?.leave(); peek = null; });
   $('#piece').addEventListener('input', (e) => { if (e.target.dataset?.draft) drafts.set(e.target.dataset.draft, e.target.value); });

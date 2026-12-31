@@ -258,3 +258,9 @@ button.seat:hover .s-t,.entry:hover b,.pieces button:hover,.in-room button:hover
 @media(max-width:480px){.pages{gap:15px}.pages a{font-size:19px}}
 @media(prefers-reduced-motion:reduce){.f-play,.f-bar i{transition:none}}
 .line .lamp{flex:none}
+
+.span{margin:0 0 22px}.span .chips{margin-bottom:12px}.own-days{display:flex;flex-wrap:wrap;gap:10px 14px;color:var(--dim);font-size:15px}.own-days label{display:inline-flex;align-items:center;gap:8px}.own-days input{min-height:40px;padding:0 11px;background:none;border:1px solid var(--line);border-radius:20px;color:var(--ink);font-variant-numeric:tabular-nums;color-scheme:dark}.own-days.on input{border-color:var(--lamp)}.span p{margin-top:12px;font-size:17px}
+.sheet .verdict{font-size:17px;font-weight:600;margin:14px 0 4px}.sheet .verdict.good{color:#1f6b38}.sheet .verdict.bad{color:#8f2338}.sheet .plain{list-style:none;padding:0;margin:12px 0 0;font-size:15.5px;line-height:1.45}.sheet .plain li{padding:8px 0;border-top:1px solid #2b14171f}.sheet .plain b{font-weight:600;margin-right:6px}
+.counts dd small{font-size:.55em;font-weight:600}.g-many{margin-left:auto;padding-left:10px;color:var(--dim);font-weight:400}
+.piece .strip-of .shot{aspect-ratio:1}.piece .strip-of .shot img{object-fit:contain;background:#0000}
+@media(max-width:460px){.own-days{gap:8px}.own-days label{gap:6px}.own-days input{padding:0 8px;font-size:14px}}
