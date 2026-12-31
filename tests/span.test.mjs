@@ -7,7 +7,7 @@ const H = 36e5, now = +new Date(2026, 11, 31, 20, 0), began = +new Date(2026, 11
 const piece = (id, day, sent, small = '', model = 0) => [id.toString(36), at(on(day, 8)), at(on(day, 9)), at(on(day, 11)), at(on(day, 12)), sent, model, 0, 0, 0, small].join(',');
 const history = { from: began, pieces: [piece(1, 25, 0), piece(2, 28, 2), piece(3, 30, 1), piece(4, 31, 0), piece(5, 31, 3, '1', 1), [(6).toString(36), at(on(31, 13)), '', '', '', 0, '', '', 0, 0, ''].join(',')].join(';'),
   runs: [[at(on(28, 9)), (360).toString(36), 0, 0, 0, 2, 1], [at(on(31, 9)), (180).toString(36), 0, 0, 0, 4, 1]].map((r) => r.join(',')).join(';'), back: `${at(on(28, 10))},0;${at(on(30, 10))},1`, reasons: ['review', 'tests'], faults: `${at(on(31, 10))},0`, types: ['save and load'], stops: at(on(30, 5)), more: '', helped: '', advice: '', did: '', trains: `${at(on(31, 12))},${(6).toString(36)},2,1`,
-  logins: ['claude4'], models: ['sonnet', 'neon'], agents: ['builder'], areas: ['guns'], trials: [{ name: 'neon', started: 1, right: 0, wrong: 1, verdict: null, tasks: 10, need: 4 }], small: { open: 7, felt: 2 } };
+  logins: ['claude4'], models: ['sonnet', 'neon'], agents: ['builder'], areas: ['guns'], trials: [{ name: 'gemini-4-neon-high', started: 1, right: 0, wrong: 1, verdict: null, tasks: 10, need: 4 }], small: { open: 7, felt: 2 } };
 const measure = { name: '<img src=x>', before: new Date(on(28, 0)).toISOString(), from: new Date(on(31, 0)).toISOString(), goal: 50, least: 40, pieces: 1 };
 const s = { id: 'x', name: 'Demo', counts: { done: 4, total: 5 }, tasks: [{ id: 6, status: 'ready', title: 'Six' }], finishedTasks: [], workersNow: [], merging: [], posts: [], agents: {}, crew: { seats: { claude4: { sonnet: 2 } }, logins: [] }, page: { areas: [{ id: 'guns', name: 'Guns', about: '', files: [] }], measure }, stats: { history } };
 
@@ -28,7 +28,7 @@ test('whether the changes helped: only pieces started after them, without clean-
 });
 test('the page draws every choice, with and without history, and text never becomes markup', () => {
   for (const p of ['all', 'today', 'yesterday', '2026-12-26..2026-12-27', '"><b>..x']) for (const w of [260, 600]) assert.doesNotMatch(statsHtml(s, now, w, p), /<img|undefined|NaN|Infinity/, p);
-  assert.match(statsHtml(s, now, 400), /data-day="from"[^]*Trial of Neon/); assert.doesNotMatch(statsHtml({ ...s, stats: null }, now, 400), /data-span/);
+  assert.match(statsHtml(s, now, 400), /data-day="from"[^]*Trial of the Neons/); assert.doesNotMatch(statsHtml({ ...s, stats: null }, now, 400), /data-span/);
 });
 test('a person whose face is there gets a card of pictures: no words about looks, one voice after his choice', async () => {
   const A = await import('../docs/art.mjs'), BAD = '<img src=x>', pic = (n, says) => ({ n, at: n, ask: false, kind: 'concept', says: 'x', pics: [{ says }], answer: null });

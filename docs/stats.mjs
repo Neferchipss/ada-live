@@ -1,10 +1,10 @@
 // The stats page of one project, drawn as the pages of an account book. All numbers come from the swarm's own records:
 // the tasks with their times, and `stats` with the counts. Colours were checked on the paper colour for colour-blind eyes.
-import { esc, mins } from './draw.mjs?v=sm-31';
-import { plural, loginWord, modelWord } from './model.mjs?v=sm-31';
-import { areas, clock } from './project.mjs?v=sm-31';
-import { agentsHtml } from './agents.mjs?v=sm-31';
-import { SPANS, dayOf, inSpan, measured, spanOf, unpack } from './span.mjs?v=sm-31';
+import { esc, mins } from './draw.mjs?v=sm-32';
+import { plural, loginWord, modelWord } from './model.mjs?v=sm-32';
+import { areas, clock } from './project.mjs?v=sm-32';
+import { agentsHtml } from './agents.mjs?v=sm-32';
+import { SPANS, dayOf, inSpan, measured, spanOf, unpack } from './span.mjs?v=sm-32';
 
 const HOUR = 36e5, list = (x) => (Array.isArray(x) ? x : []), num = (x) => (Number.isFinite(x) ? x : 0);
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
@@ -140,7 +140,7 @@ const VERDICT = { good: 'The goal is reached. The changes stay.', some: 'Better,
 function change(m) {
   if (!m) return '';
   const row = (name, x, cls, none) => ({ name, n: num(x.pct), say: x.n ? `${x.pct}% (${x.first} of ${x.n})` : none, cls });
-  const trial = m.trials.map((t) => `<li><b>Trial of ${esc(modelWord(t.name) === t.name ? t.name : modelWord(t.name))}</b> ${num(t.started)} of ${num(t.tasks)} small jobs started, ${num(t.right)} right the first time, ${num(t.wrong)} sent back. ${t.verdict === true ? 'It stays.' : t.verdict === false ? 'It gets nothing new.' : `It needs ${num(t.need)} right ones to stay.`}</li>`).join('');
+  const trial = m.trials.map((t) => `<li><b>Trial of ${esc(/neon/i.test(t.name) ? 'the Neons' : modelWord(t.name))}</b> ${num(t.started)} of ${num(t.tasks)} small jobs started, ${num(t.right)} right the first time, ${num(t.wrong)} sent back. ${t.verdict === true ? 'It stays.' : t.verdict === false ? 'It gets nothing new.' : `It needs ${num(t.need)} right ones to stay.`}</li>`).join('');
   return sheet(`Since the changes of ${esc(day(m.at))}`, `${esc(m.name)}. Only pieces that were started after ${esc(clock(m.at))} count, whatever days you choose above.`,
     `<h3>Right the first time</h3>${rowsOf([row(`Before, from ${day(m.before)}`, m.was, 'c0', 'none'), row('Since the changes', m.now, 'c3', 'none finished yet'), { name: 'The goal', n: m.goal, say: `${m.goal}%`, cls: 'c2' }], 100)}<p class="verdict${m.verdict ? ` ${m.verdict}` : ''}">${m.full ? VERDICT[m.verdict] : `${m.now.n} of ${m.of} pieces so far. Then it is decided, and under ${m.least}% it gets changed or taken out.`}</p>`
     + `<ul class="plain"><li><b>Clean-ups</b> ${m.small.n ? `${m.small.first} of ${m.small.n} right the first time. They are counted apart.` : 'None finished yet. They are counted apart.'}</li><li><b>Stopped at a limit</b> ${m.stops.since === 1 ? 'Once' : `${m.stops.since} times`} since then. Before it was about ${m.stops.perDay} times a day.</li><li><b>The little extra for the last repair</b> ${m.more ? `Used ${m.more === 1 ? 'once' : `${m.more} times`}.` : 'Not needed so far.'}</li>${trial}</ul>`, 'wide');

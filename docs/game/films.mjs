@@ -1,6 +1,6 @@
 // Playing films: each is fetched in parts when he presses play, kept on the device sealed like the models, and only one plays at a time.
-import { deviceShelf, modelStore } from './models.mjs?v=sm-31';
-import { filmOf } from '../devlog.mjs?v=sm-31';
+import { deviceShelf, modelStore } from './models.mjs?v=sm-32';
+import { filmOf } from '../devlog.mjs?v=sm-32';
 
 const HELD = 6; // films ready to play at once; older ones come from the device again
 
