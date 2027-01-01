@@ -54,3 +54,11 @@ test('the 3D model stands first among the sets, says that it is not finished, an
   assert.deepEqual(A.setsOf(a).map((g) => g.name), ['Face', 'Model', 'Head', 'Body']); assert.equal(A.face(a).round, 1);
   assert.match(A.entryHtml({ tasks: [], workersNow: [], merging: [] }, a, '', (x) => `p${x.key}`, 9), /<h3 class="low">Model, not finished<\/h3>/);
 });
+test('a person with a 3D model stays a face on the wall, and the window shows the model instead of pictures of it', async () => {
+  const A = await import('../docs/art.mjs'), pic = (n, says) => ({ n, at: n, ask: false, kind: 'concept', says: n === 3 ? 'Hair is still missing.' : 'x', pics: [{ says }], answer: null });
+  const [a] = A.items({ art: [{ id: 1, title: 'Golu', group: 'People', state: '', from: [], holds: [], steps: [], model: { v: '9' }, rounds: [pic(1, ''), pic(2, 'Head, front'), pic(3, 'Model, not finished')], card: { n: 1, at: 1, role: 'x', details: [{ name: 'Face', text: 'square' }], looks: 0, credits: 0, choices: [], choice: null, go: false } }], tasks: [], workersNow: [] });
+  assert.equal(A.hasModel(a), true); assert.equal(A.isPerson(a), true); assert.equal(A.isPortrait(a), false); assert.equal(A.fromModel(a), false); assert.equal(A.face(a).round, 1);
+  assert.match(A.galleryHtml([a]), /g-card person/); assert.doesNotMatch(A.galleryHtml([a]), /data-alive/);
+  const thumbs = A.thumbsHtml(a, '', (x) => `p${x.key}`); assert.match(thumbs, /v-3d[^]*p1\.1[^]*p2\.1/); assert.doesNotMatch(thumbs, /p3\.1/);
+  assert.match(A.entryHtml({ tasks: [], workersNow: [], merging: [] }, a, '', () => '', 9), /Hair is still missing/);
+});

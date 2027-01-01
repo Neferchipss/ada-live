@@ -1,10 +1,10 @@
 // The art page of a project: what waits for a yes, a gallery with one large picture for every entry (concepts and assets apart), and what happened.
 // An entry is a concept until its concept steps are done, then an asset.
 // Pictures are asked for one at a time, by numbers only. Every value that comes from a snapshot goes through esc().
-import { esc, icon, mins } from './draw.mjs?v=sm-36';
-import { plural } from './model.mjs?v=sm-36';
-import { pieceRow, dayName, clock } from './project.mjs?v=sm-36';
-import { moveList, standing, movesInShort } from './moves.mjs?v=sm-36';
+import { esc, icon, mins } from './draw.mjs?v=sm-37';
+import { plural } from './model.mjs?v=sm-37';
+import { pieceRow, dayName, clock } from './project.mjs?v=sm-37';
+import { moveList, standing, movesInShort } from './moves.mjs?v=sm-37';
 
 const list = (x) => (Array.isArray(x) ? x : []), num = (x) => (Number.isFinite(x) ? x : 0), last = (l) => l[l.length - 1];
 export const askedRound = (a) => last(list(a.rounds).filter((r) => r.ask)) || null;
@@ -96,7 +96,7 @@ export function voiceNoteHtml(a, writing = false, line = '') {
 export function voiceRowHtml(a, st = () => '', line = '') {
   const now = voiceState(a), one = chosenVoice(a), plays = voicesOf(a).find((x) => st(x));
   if (!now) return '';
-  if (isPortrait(a)) return `${line ? `<p role="status">${esc(line)}</p>` : ''}<div role="group" aria-label="${esc(a.title)}, ${one ? 'the voice you chose' : 'voices'}">${(one ? [one] : voicesOf(a)).map((x) => playHtml(a, x, st(x), !one)).join('')}</div>`;
+  if (isPerson(a)) return `${line ? `<p role="status">${esc(line)}</p>` : ''}<div role="group" aria-label="${esc(a.title)}, ${one ? 'the voice you chose' : 'voices'}">${(one ? [one] : voicesOf(a)).map((x) => playHtml(a, x, st(x), !one)).join('')}</div>`;
   const words = line || (plays ? `${plays.id}, ${plays.name}` : one ? `Voice ${one.id}, ${one.name}` : now === 'asks' ? 'Needs a voice' : 'You want other voices');
   return `<p class="g-now${now === 'asks' ? ' you' : ''}">${icon('voice')}<span>${esc(words)}</span></p><div role="group" aria-label="${esc(a.title)}, ${one ? 'the voice you chose' : 'voices'}">${(one ? [one] : voicesOf(a)).map((x) => playHtml(a, x, st(x), true)).join('')}</div>`;
 }
@@ -149,10 +149,12 @@ const named = (x) => (x.p?.says && x.p.says.length <= (x.r?.pics.length === 1 ? 
 const label = (x) => (x.t ? x.t.title : named(x) || `Version ${x.r.n}${x.r.pics.length > 1 ? `, picture ${x.k}` : ''}`);
 /** Beside the model: the way back to 3D first, then the pictures, small. look: the picture that is shown, '' for the model. */
 export function thumbsHtml(a, look, src) {
-  const all = picturesOf(a).filter((x) => !x.t);
+  const all = picturesOf(a).filter((x) => !x.t && !isModelShot(x));
   const one = (x) => `<button type="button" class="${x.side}" data-look="${esc(x.key)}" aria-pressed="${x.key === look}" aria-label="${x.side === 'concept' ? 'Concept' : 'Asset'} picture, ${label(x)}">${src(x) ? `<img src="${esc(src(x))}" alt="">` : '<span></span>'}</button>`;
   return all.length ? `<button type="button" class="v-3d" data-look="" aria-pressed="${!look}" aria-label="The model in 3D">${icon('cube')}<span>3D</span></button>${all.map(one).join('')}` : '';
 }
+/** A picture taken of the 3D model: it only stands in until the model itself is there. */
+const isModelShot = (x) => /^Model,/.test(x.p?.says || '');
 /** A picture in the place of the model, with what was said about it. */
 export function shownHtml(a, look, src, now) {
   const x = picturesOf(a).find((p) => p.key === look);
@@ -232,7 +234,7 @@ const KINDS = ['people', 'environment', 'vehicles', 'animals', 'weapons', 'props
 const place = (g) => { const i = KINDS.indexOf(g.toLowerCase()); return g ? (i < 0 ? KINDS.length : i) : KINDS.length + 1; };
 /** Should the card show the model itself? It does, unless a picture that is newer than the model waits for his yes. */
 export function fromModel(a) {
-  if (!hasModel(a)) return false;
+  if (!hasModel(a) || isPerson(a)) return false; // a person is known by the face
   // a copy's version is the time it was made; a model of the game says nothing about when
   return !(a.state === 'asks' && a.q && !(num(a.q.at) < Number(a.model.v)));
 }
@@ -250,13 +252,13 @@ export function galleryHtml(l, group = '', phase = '', without = 0) {
   const all = gallery(l, group, phase, without);
   if (!all.length) return `<p class="muted">${phase === 'voice' ? 'No voice waits for you.' : l.length ? 'Nothing of this kind yet.' : 'No art yet.'}</p>`;
   return all.map((g) => `<section class="g-group">${g.name || all.length > 1 ? `<h2>${esc(g.name || 'Other')}</h2>` : ''}`
-    + (g.cards.length ? `<ul class="g-grid${g.cards.every(isPortrait) ? ' faces' : ''}">${g.cards.map((a) => `<li class="g-card ${isPortrait(a) ? 'person' : a.phase}" data-card="${a.id}"><button type="button" data-art="${a.id}"${hasModel(a) ? ' data-alive' : ''}><span class="g-pic" data-see="${a.id}"><span class="g-wait">${esc(a.title)}</span></span><span class="g-under" data-tile="${a.id}"></span></button>${looksOf(a).length ? `<div class="g-dots" role="group" aria-label="${esc(a.title)}, colours">${looksOf(a).map((x, i) => `<button type="button" data-art="${a.id}" data-dot="${i}" aria-label="${esc(a.title)} in ${esc(x.name)}" title="${esc(x.name)}" style="--c:${x.paint}"></button>`).join('')}</div>` : ''}${voicesOf(a).length ? `<div class="g-voice" data-voices="${a.id}"></div>` : ''}</li>`).join('')}</ul>` : '')
+    + (g.cards.length ? `<ul class="g-grid${g.cards.every(isPerson) ? ' faces' : ''}">${g.cards.map((a) => `<li class="g-card ${isPerson(a) ? 'person' : a.phase}" data-card="${a.id}"><button type="button" data-art="${a.id}"${hasModel(a) && !isPerson(a) ? ' data-alive' : ''}><span class="g-pic" data-see="${a.id}"><span class="g-wait">${esc(a.title)}</span></span><span class="g-under" data-tile="${a.id}"></span></button>${looksOf(a).length ? `<div class="g-dots" role="group" aria-label="${esc(a.title)}, colours">${looksOf(a).map((x, i) => `<button type="button" data-art="${a.id}" data-dot="${i}" aria-label="${esc(a.title)} in ${esc(x.name)}" title="${esc(x.name)}" style="--c:${x.paint}"></button>`).join('')}</div>` : ''}${voicesOf(a).length ? `<div class="g-voice" data-voices="${a.id}"></div>` : ''}</li>`).join('')}</ul>` : '')
     + (g.bare.length ? `<div class="g-bare"><h3>Still without a picture</h3><ul>${g.bare.map((a) => `<li><button type="button" class="${a.phase}${stateOf(a)[2] === 'you' ? ' you' : ''}" data-art="${a.id}">${stateOf(a)[2] === 'you' ? icon('eye') : ''}${esc(a.title)}<span class="sr">, ${PHASES[a.phase][1]}, ${shortState(a)[0]}</span></button></li>`).join('')}</ul></div>` : '')
     + '</section>').join('');
 }
 /** Under the picture: the name, the thread of steps, and a few words about now. */
 export function underHtml(a) {
-  if (isPortrait(a)) { const v = voiceState(a), [w, c] = shortState(a), needs = a.state === 'no' ? 'New face coming' : v === 'asks' ? 'Needs a voice' : v === 'other' ? 'Waits for other voices' : c === 'you' ? w : ''; return `<b>${esc(a.title)}</b>${needs ? `<span>${esc(needs)}</span>` : ''}`; }
+  if (isPerson(a)) { const v = voiceState(a), [w, c] = shortState(a), needs = a.state === 'no' ? 'New face coming' : v === 'asks' ? 'Needs a voice' : v === 'other' ? 'Waits for other voices' : c === 'you' ? w : ''; return `<b>${esc(a.title)}</b>${needs ? `<span>${esc(needs)}</span>` : ''}`; }
   const [words, cls] = shortState(a), n = picturesOf(a).filter((x) => !x.t).length;
   return `<span class="g-top"><b>${esc(a.title)}</b>${isA(a)}</span>${trackHtml(a, true)}<span class="g-now${cls ? ` ${cls}` : ''}">${words}${n > 1 ? `<span class="g-many">${n} pictures</span>` : ''}</span>`;
 }
@@ -284,22 +286,24 @@ export const phasesHtml = (phase, voices = false) => Object.entries({ ...PHASE_F
 const toScreen = (a) => `<div class="acts"><button type="button" class="b yes" data-screen="${a.id}" data-up>${a.q.pics.length > 1 ? `See all ${a.q.pics.length} and choose` : 'Look and say yes'}</button></div>`;
 /** The words of one card, in the entry's window. editing: its details are open, line: what became of the last try. Boxes are named c<entry>:<detail>. */
 /** A person whose face is there: the pictures say how they look, so the card is about pictures and not about words. */
-export const isPortrait = (a) => !hasModel(a) && a.state !== 'asks' && a.rounds.some((r) => r.pics.length) && list(a.card?.details).some((d) => d.name === 'Face') && !['read', 'choose', 'go'].includes(wordsState(a));
+export const isPortrait = (a) => !hasModel(a) && isPerson(a);
+/** Somebody with a face and a card that is done: on the wall by the face, also once there is a 3D model. */
+export const isPerson = (a) => a.state !== 'asks' && list(a.rounds).some((r) => r.pics.length) && list(a.card?.details).some((d) => d.name === 'Face') && !['read', 'choose', 'go'].includes(wordsState(a));
 const SEEN = new Set('Age Height Build Face Hair'.split(' ')); // what a picture shows, or what stands at the top. The words stay in the swarm for whoever builds the model.
 /** open: the notes of a person are unfolded. */
 export function cardHtml(a, editing = false, line = '', live = true, open = false) {
-  if (isPortrait(a) && !editing) {
+  if (isPerson(a) && !editing) {
     const l = a.card.details.filter((d) => !SEEN.has(d.name)), say = line || (a.card.sent ? 'Saved.' : ''), foot = say ? `<p class="ans" role="status">${esc(say)}</p>` : '';
     if (!l.length) return foot;
     return `<button type="button" class="p-notes" data-notes="${a.id}" aria-expanded="${open}"><span>Clothes and movement</span>${icon('right')}</button>${open ? `<dl>${l.map((d) => `<div><dt>${esc(d.name)}</dt><dd>${esc(d.text)}</dd></div>`).join('')}</dl>${a.card.sent ? '' : `<div class="acts"><button type="button" class="b" data-card-edit="${a.id}">${icon('edit')}Change the notes</button></div>`}` : ''}${foot}`;
   }
-  const only = isPortrait(a) ? (d) => !SEEN.has(d.name) : () => true;
+  const only = isPerson(a) ? (d) => !SEEN.has(d.name) : () => true;
   const c = a.card, w = wordsState(a), key = `c${a.id}`, box = (n, name, text) => `<label><span>${esc(name)}</span><textarea data-draft="${key}:${n}" rows="1" maxlength="600">${esc(text)}</textarea></label>`;
   const make = c?.looks ? `the ${c.looks === 1 ? 'picture' : `${c.looks} pictures`}${c.credits ? `, ${plural(c.credits, 'credit')}` : ''}` : '', said = line || (c?.sent ? 'Saved.' : live ? '' : 'The laptop isn’t connected right now, so nothing can be sent.');
   const foot = said ? `<p class="ans" role="status">${esc(said)}</p>` : '';
   if (!c) return foot;
   const role = c.role ? `<p class="c-role">${esc(c.role)}</p>` : '';
-  if (editing) return `${isPortrait(a) ? '' : role}<div class="c-edit">${c.details.map((d, n) => (only(d) ? box(n, d.name, d.text) : '')).join('')}${c.details.some((d) => d.name === 'Anything else') ? '' : box(c.details.length, 'Anything else', '')}</div><div class="acts"><button type="button" class="b go" data-card-save="${a.id}">Save</button>${w === 'read' || w === 'go' ? `<button type="button" class="b yes" data-card-make="${a.id}">Save and make ${esc(make)}</button>` : ''}<button type="button" class="b quiet" data-card-cancel="${a.id}">Cancel</button></div>${foot}`;
+  if (editing) return `${isPerson(a) ? '' : role}<div class="c-edit">${c.details.map((d, n) => (only(d) ? box(n, d.name, d.text) : '')).join('')}${c.details.some((d) => d.name === 'Anything else') ? '' : box(c.details.length, 'Anything else', '')}</div><div class="acts"><button type="button" class="b go" data-card-save="${a.id}">Save</button>${w === 'read' || w === 'go' ? `<button type="button" class="b yes" data-card-make="${a.id}">Save and make ${esc(make)}</button>` : ''}<button type="button" class="b quiet" data-card-cancel="${a.id}">Cancel</button></div>${foot}`;
   const dl = c.details.length ? `<dl>${c.details.map((d) => `<div><dt>${esc(d.name)}</dt><dd>${esc(d.text)}</dd></div>`).join('')}</dl>` : '';
   return `${role}${dl}${a.state === 'asks' && a.q ? toScreen(a) : c.sent ? '' : `${w === 'choose' ? `<div class="c-ways">${c.choices.map((x, n) => `<button type="button" class="b" data-card-way="${a.id}" data-way="${n}">${esc(x)}</button>`).join('')}</div>` : ''}<div class="acts">${w === 'read' ? `<button type="button" class="b yes" data-card-go="${a.id}">${icon('check')}Make ${esc(make)}</button>` : ''}<button type="button" class="b" data-card-edit="${a.id}">${icon('edit')}Change the details</button></div>`}${foot}`;
 }
@@ -379,6 +383,7 @@ export function entryHtml(s, a, look, src, now) {
   const steps = `<div class="e-steps">${model ? '' : '<div class="voices" data-part="voices"></div>'}<div class="e-words" data-part="words"></div><h3>Steps</h3><ol class="steps">${a.track.map((k) => `<li class="is-${k.st}"><i aria-hidden="true"></i><p><b>${esc(k.name)}</b><span>${cap(SAID[k.st])}</span></p>${k.wait ? `<p class="wait">${esc(k.wait)}</p>` : ''}${pieces(k.ts)}</li>`).join('')}</ol>${rest.length ? `<h3>Other pieces</h3>${pieces(rest)}` : ''}</div>`;
   const state = `${isA(a)}<p class="a-state ${cls}">${icon(i)}${esc(words)}</p>`;
   const made = all.filter((x) => x.t), coming = made.length ? `<div class="strip-of coming"><h3>How it is coming along</h3><div class="s-pick" role="group" aria-label="How it is coming along">${made.map((x) => `<button type="button" data-look="${esc(x.key)}" aria-pressed="${x.key === look}"><span class="shot">${src(x) ? `<img src="${esc(src(x))}" alt="">` : ''}</span><span>${esc(label(x))}</span></button>`).join('')}</div></div>` : '';
+  if (model && isPerson(a)) { const shot = all.find(isModelShot); return `${a.card.role ? `<p class="p-role">${esc(a.card.role)}</p>` : ''}${shot ? `<p class="p-open">${esc(shot.r.says)}</p>` : '<p class="p-open" hidden></p>'}<div class="p-bar"><div class="voices" data-part="voices"></div><div class="e-words" data-part="words"></div><div class="p-way">${trackHtml(a, true)}<p class="a-state ${cls}">${icon(i)}${esc(words)}</p></div></div>${coming}`; }
   if (model) return `${state}${steps}${coming}`;
   return `<h2 id="piece-title">${esc(a.title)}</h2>${state}<div class="e-cols"><div class="e-pics">${on ? `<span class="shot large ${on.side}">${big ? `<img src="${esc(big)}" alt="${esc(on.t ? on.t.title : on.r.says)}">` : 'The picture is on its way.'}</span><p>${esc(on.t ? on.t.title : [on.r.says, named(on) ? '' : on.p.says].filter(Boolean).join(' '))}</p>${on.r?.answer ? `<p class="said">${on.r.answer.yes ? 'You said yes' : `You: “${esc(on.r.answer.text)}”`}, ${esc(mins(now - on.r.answer.at) === 'now' ? 'just now' : `${mins(now - on.r.answer.at)} ago`)}</p>` : ''}` : ''}${strip('concept', 'Concept', 'No concept picture yet.')}</div>`
     + `${steps}<div class="e-all">${strip('asset', 'Asset', 'Nothing built to show yet.')}${coming}</div></div>`;
