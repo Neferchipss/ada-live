@@ -156,8 +156,8 @@ button.seat:hover .s-t,.entry:hover b,.pieces button:hover,.in-room button:hover
 .e-words{display:grid;gap:10px}.e-words:empty{display:none}.e-words dl{border-top:1px solid var(--line)}.e-words dl div{display:grid;grid-template-columns:92px minmax(0,1fr);gap:12px;padding:8px 0;border-bottom:1px solid var(--line);font-size:15.5px;line-height:1.4}.e-words dt{color:var(--dim)}.e-words dd{margin:0;overflow-wrap:anywhere;white-space:pre-line}.e-words .acts{margin:0}.e-words .b.yes{color:#1d1004}
 
 /* an entry with a model: the model is there at once, large, and everything for it is on it or right under it */
-.piece[open]:has(.viewer:not([hidden])){width:min(1280px,calc(100% - 16px));max-width:none;height:95dvh;max-height:none;padding:10px 14px;gap:8px}
-.piece:has(.viewer:not([hidden])) .p-close{display:none}
+.piece[open]:has(.p-scroll>.viewer:not([hidden])){width:min(1280px,calc(100% - 16px));max-width:none;height:95dvh;max-height:none;padding:10px 14px;gap:8px}
+.piece:has(.p-scroll>.viewer:not([hidden])) .p-close{display:none}
 .v-head{display:flex;align-items:center;justify-content:space-between;gap:14px;touch-action:pan-y;user-select:none}
 .v-name{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 14px;min-width:0}.v-name h2{font-size:28px;line-height:1.1;overflow-wrap:anywhere}.v-name p{color:var(--dim);font-size:15px;white-space:nowrap}.v-head .b{flex:none}
 .viewer{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;flex:none;--stage:56dvh}
@@ -196,12 +196,12 @@ button.seat:hover .s-t,.entry:hover b,.pieces button:hover,.in-room button:hover
 .v-thumbs{grid-column:2;grid-row:1;flex-direction:column;height:var(--stage);width:96px;align-content:flex-start}.v-thumbs:empty{display:none}
 }
 @media(max-width:699px){
-.piece[open]:has(.viewer:not([hidden])){width:calc(100% - 6px);height:98dvh;padding:8px}
+.piece[open]:has(.p-scroll>.viewer:not([hidden])){width:calc(100% - 6px);height:98dvh;padding:8px}
 .v-name h2{font-size:24px}.v-views{gap:3px}.v-views button{padding:0 8px;font-size:14px}.v-corner{gap:3px}.v-corner button{padding:0 9px;font-size:14px}.v-step{width:40px;height:64px;left:4px}.v-next{left:auto;right:4px}
 }
 /* large: nothing but the picture and its movements */
-.piece.full[open]:has(.viewer:not([hidden])){width:100vw;height:100dvh;margin:0;padding:6px;border:0;border-radius:0;background:var(--night)}
-.full .v-head,.full .v-thumbs,.full #piece-body{display:none}.full .p-scroll{overflow:hidden}.full .viewer{flex:1;min-height:0;display:flex;flex-direction:column}.full .v-stage{flex:1;height:auto;min-height:0}
+.piece.full[open]:has(.p-scroll>.viewer:not([hidden])){width:100vw;height:100dvh;margin:0;padding:6px;border:0;border-radius:0;background:var(--night)}
+.full .v-head,.full .v-thumbs,.full #piece-body:not(:has(.viewer)){display:none}.full .p-scroll{overflow:hidden}.full .p-scroll>.viewer{flex:1;min-height:0;display:flex;flex-direction:column}.full .v-stage{flex:1;height:auto;min-height:0}
 @media(orientation:landscape) and (max-height:500px){.full .v-under{display:flex;align-items:center;gap:12px}.full .v-moves{flex:3 1 0;min-width:0}.full .v-line{flex:2 1 0}}
 @media(prefers-reduced-motion:reduce){.v-bar i,.v-wait,.v-stage canvas,.g-pic canvas{transition:none}}
 /* on a narrow screen the sheet sits low and small, so that what it changes stays in sight */
@@ -271,7 +271,7 @@ button.seat:hover .s-t,.entry:hover b,.pieces button:hover,.in-room button:hover
 .p-top{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;align-items:baseline;gap:0 14px}.p-top span,.p-role{color:var(--dim)}.p-role{font-size:16px;line-height:1.3}.p-x{align-self:center;display:grid;place-items:center;width:44px;height:44px;margin:-6px -8px -6px 0;padding:0;background:none;border:0;border-radius:50%}.p-x:focus-visible{outline-offset:-4px}.p-x:hover{background:var(--line)}.p-x .i{width:24px;height:24px}
 .p-cols{display:grid;gap:12px;min-width:0}.p-big{margin:0;min-width:0;min-height:0;display:grid;place-items:center}.p-big img{display:block;width:100%;height:auto;border-radius:4px}
 .p-sets{display:grid;gap:12px;align-content:start;min-width:0}.p-sets section{position:relative;min-width:0}.p-sets h3{position:absolute;z-index:1;left:8px;top:8px;margin:0;padding:3px 10px 1px;border-radius:3px;background:#0e1118c4;color:#f6efe6;font-size:17px;pointer-events:none}
-.p-open{margin:0;color:var(--lamp)}@media(min-width:900px){.piece:not(.full) .p-scroll:has(.p-open){display:grid;grid-template-columns:minmax(0,1fr) 330px;column-gap:20px;align-items:start}}.p-open~.p-bar,.p-bar:has(~.p-open){grid-template-columns:minmax(0,1fr)}.p-sets h3.low,.p-cols.whole .p-sets h3.low{top:auto;bottom:6px}.p-sets ul{list-style:none;display:flex;gap:8px;margin:0;padding:0;height:100%}.p-sets li{flex:1;min-width:0;height:100%}.p-sets button{position:relative;display:block;width:100%;height:100%;padding:0;background:none;border:0;font-size:14px;color:var(--dim)}.p-sets img,.p-wait{display:block;width:100%;aspect-ratio:var(--w);object-fit:cover;border-radius:4px;background:var(--night)}
+.p-sets h3.low,.p-cols.whole .p-sets h3.low{top:auto;bottom:6px}.p-sets ul{list-style:none;display:flex;gap:8px;margin:0;padding:0;height:100%}.p-sets li{flex:1;min-width:0;height:100%}.p-sets button{position:relative;display:block;width:100%;height:100%;padding:0;background:none;border:0;font-size:14px;color:var(--dim)}.p-sets img,.p-wait{display:block;width:100%;aspect-ratio:var(--w);object-fit:cover;border-radius:4px;background:var(--night)}
 .p-sets button:hover img{filter:brightness(1.07)}.p-sets [aria-pressed=true] img{outline:3px solid var(--lamp);outline-offset:-3px}
 .p-cols.whole .p-big img{max-height:calc(97dvh - 316px);object-fit:contain}.p-cols.whole .p-sets{display:flex;flex-wrap:wrap}.p-cols.whole .p-sets section{height:92px;aspect-ratio:var(--w)}.p-cols.whole .p-sets :is(img,.p-wait){height:100%}.p-cols.whole .p-sets h3{left:5px;top:5px;padding:2px 7px 0;font-size:14px}
 .p-bar{display:grid;gap:0 26px;border-top:1px solid var(--line)}.p-bar .voices{gap:0}.vo.only{padding:8px 0;border:0}.vo.only .b.quiet{font-size:15px}.p-bar .e-words{gap:0}
@@ -294,3 +294,9 @@ button.seat:hover .s-t,.entry:hover b,.pieces button:hover,.in-room button:hover
 @media(max-width:699px){.g-card.person .g-under{padding:50px 58px 11px 11px}.g-card.person .g-under b{font-size:22px}.g-card.person .g-under span{font-size:13.5px}.g-card.person .g-voice{right:7px;bottom:7px}}
 @media(prefers-reduced-motion:reduce){.g-card.person .g-pic img{transition:none}}
 @media(max-width:799px){.p-body h3{top:auto;bottom:8px}.p-body section{height:auto}.p-body :is(img,.p-wait){height:auto;aspect-ratio:var(--w)}}
+/* the 3D model on a person's card: it stands where the body stood, as large as the strips are high */
+.p-3d{position:relative;border-radius:4px;background:var(--night)}.p-3d .viewer{display:block;height:100%;--stage:100%}.p-3d .v-stage{height:100%;min-height:0}.p-3d .v-still{opacity:1}.p-3d .v-still img{object-fit:cover;object-position:0 50%}
+.piece:not(.full) .p-3d :is(.v-views,#v-look,.v-step),.p-3d :is(.v-under,.v-thumbs,#v-voices){display:none}.p-3d .v-hint{bottom:64px;max-width:calc(100% - 20px)}
+.p-3d .p-about{position:absolute;z-index:1;inset:auto 0 0;display:flex;align-items:flex-end;justify-content:space-between;gap:10px;padding:26px 8px 8px 12px;background:linear-gradient(#0e111800,#0e1118c9 60%);color:#f6efe6;pointer-events:none}.p-3d .p-about p{margin:0 auto 0 0;font-size:14px;line-height:1.3;color:#ffc46b;text-wrap:balance}.p-3d .p-about button{flex:none;width:auto;min-height:44px;padding:0 14px;border:1px solid #ffffff73;border-radius:5px;background:#0e1118b8;color:#f2efe9;font-size:15px;pointer-events:auto}.p-3d .p-about button:hover{border-color:#fff}
+.p-3d .v-tools button{display:inline-flex;width:auto;background:#0e1118b8;border:1px solid #ffffff73;color:#f2efe9}.p-3d .v-tools button:hover{border-color:#fff}.p-3d .v-tools [aria-pressed=true]{border-color:var(--lamp)}.full .p-3d :is(h3,.p-about){display:none}.full .p-3d .viewer{position:fixed;inset:0;z-index:5;background:var(--night)}.full .p-3d .v-stage{border-radius:0}
+@media(max-width:799px){.p-3d .viewer{height:62dvh}.p-3d h3{top:8px;bottom:auto}}

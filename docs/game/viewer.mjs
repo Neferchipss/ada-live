@@ -1,7 +1,7 @@
 // The model at the top of an entry's window: it is there at once, next and previous are prepared beforehand, and everything
 // that can be done with it is on or right under the picture. turntable.mjs does the drawing and is only loaded when needed.
-import * as A from '../art.mjs?v=sm-37';
-import { standing, travels } from '../moves.mjs?v=sm-37';
+import * as A from '../art.mjs?v=sm-38';
+import { standing, travels } from '../moves.mjs?v=sm-38';
 
 const KEPT = 'viewer-look', HINT = 'viewer-hint';
 const PHONE_FLAT = '(orientation:landscape) and (max-height:500px) and (pointer:coarse)';
@@ -14,12 +14,12 @@ const keyOf = (s, a) => `${s.id}:${a.id}:${a.model.v}`;
  * dialog: the entry window. data(): { s, l, kind } as the page has it now. models: where the bytes come from.
  * still(s, a): a picture of the entry the page already has. go(id): show another entry. put(el, html): the page's own drawing.
  */
-export function viewer({ dialog, data, models, still, go, put, load = () => import('./turntable.mjs?v=sm-37') }) {
+export function viewer({ dialog, data, models, still, go, put, load = () => import('./turntable.mjs?v=sm-38') }) {
   const $ = (id) => dialog.querySelector(`#${id}`);
   const stage = $('v-stage'), at = $('v-at');
   const look = { light: 'day', look: 'colour', bones: false, person: false, ...read(KEPT, {}) };
   const calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
-  let studio = null, canvas = null, me = null, turns = 0, full = null, hint = 0, soon = 0, dragging = false, noThreeD = false; // me: the entry on the table, full: his own choice of large or not
+  let studio = null, canvas = null, me = null, turns = 0, full = null, hint = 0, soon = 0, dragging = false, noThreeD = false, card = false; // card: it stands in a person's card. // me: the entry on the table, full: his own choice of large or not
 
   const say = (words) => { if ($('v-say').textContent !== words) $('v-say').textContent = words; };
   function progress(x) { const bar = $('v-bar'); bar.hidden = false; bar.style.setProperty('--done', x.toFixed(3)); bar.setAttribute('aria-valuenow', String(Math.round(x * 100))); }
@@ -57,7 +57,7 @@ export function viewer({ dialog, data, models, still, go, put, load = () => impo
   }
   const flat = () => matchMedia(PHONE_FLAT).matches;
   function large() {
-    const on = !dialog.querySelector('#viewer').hidden && (full ?? flat());
+    const on = !dialog.querySelector('#viewer').hidden && (full ?? (!card && flat()));
     dialog.classList.toggle('full', on);
     $('v-full').setAttribute('aria-pressed', String(on)); $('v-full').setAttribute('aria-label', on ? 'Back to the window' : 'Fill the screen'); put($('v-full'), icon(on ? 'small' : 'full'));
   }
@@ -207,15 +207,17 @@ export function viewer({ dialog, data, models, still, go, put, load = () => impo
 
   return {
     tap, key,
+    /** Puts the whole thing into a place on a card, or back to the top of the window. Call it before that place is drawn anew. */
+    into(place) { const v = $('viewer'), at = place || dialog.querySelector('.p-scroll'); card = !!place; if (v.parentNode !== at) at.prepend(v); },
     /** Draws the window's model part for this entry. picture: the thumb that is chosen, '' for the model. src: the page's pictures. */
     draw(s, a, picture, src, now, dot) {
       const { l, kind } = data(), ids = A.modelOrder(l, kind, a.id), many = ids.length > 1;
-      $('viewer').hidden = false; $('v-head').hidden = false;
+      $('viewer').hidden = false; $('v-head').hidden = card;
       if ($('v-title').textContent !== a.title) $('v-title').textContent = a.title;
       $('v-n').textContent = many ? `${ids.indexOf(a.id) + 1} of ${ids.length}` : '';
       for (const b of stage.querySelectorAll('[data-step]')) b.hidden = !many;
-      put($('v-thumbs'), A.thumbsHtml(a, picture, src));
-      const shown = picture ? A.shownHtml(a, picture, src, now) : '';
+      put($('v-thumbs'), card ? '' : A.thumbsHtml(a, picture, src));
+      const shown = picture && !card ? A.shownHtml(a, picture, src, now) : '';
       $('v-picture').hidden = !shown; put($('v-picture'), shown); stage.classList.toggle('pictured', !!shown);
       if (me?.id !== a.id || me.v !== a.model.v) { const same = me?.id === a.id; sheet(false); show(s, a, same ? me.dot : dot || 0); }
       // the picture that stands in while the model comes may arrive only now
@@ -229,6 +231,6 @@ export function viewer({ dialog, data, models, still, go, put, load = () => impo
       $('viewer').hidden = true; $('v-head').hidden = true; dialog.classList.remove('full'); $('v-sheet').hidden = true; unhint();
     },
     /** Locked: nothing of it stays. */
-    dispose() { this.close(); drop(); for (const id of ['v-title', 'v-n', 'v-say']) $(id).textContent = ''; for (const id of ['v-paint', 'v-names', 'v-moves', 'v-thumbs', 'v-picture', 'v-still', 'v-sheet']) { const el = $(id); el.drawn = null; el.innerHTML = ''; } },
+    dispose() { this.close(); this.into(null); drop(); for (const id of ['v-title', 'v-n', 'v-say']) $(id).textContent = ''; for (const id of ['v-paint', 'v-names', 'v-moves', 'v-thumbs', 'v-picture', 'v-still', 'v-sheet']) { const el = $(id); el.drawn = null; el.innerHTML = ''; } },
   };
 }
