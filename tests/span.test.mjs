@@ -48,3 +48,9 @@ test('the body stands beside the strips with its front, all sides come with a ta
   const make = (yes) => A.items({ art: [{ id: 1, title: 'Golu', group: 'People', state: yes ? 'yes' : 'no', from: [], holds: [], steps: [], rounds: [pic(1, '', true, { yes, pick: 1, text: 'x', at: 1 }), pic(2, 'Head, front, sides and back'), pic(3, 'Body, front, side and back')], card: { n: 1, at: 1, role: 'x', details: [{ name: 'Face', text: 'square' }], looks: 0, credits: 0, choices: [], choice: null, go: false } }], tasks: [], workersNow: [] })[0];
   assert.deepEqual(A.setsOf(make(true)).map((g) => g.name), ['Face', 'Head', 'Body']); assert.match(A.underHtml(make(false)), /New face coming/); assert.doesNotMatch(A.underHtml(make(true)), /New face/); assert.equal(A.face(make(false)).round, 1);
 });
+test('the 3D model stands first among the sets, says that it is not finished, and never stands in for the face', async () => {
+  const A = await import('../docs/art.mjs'), pic = (n, says, ask = false, answer = null) => ({ n, at: n, ask, kind: 'concept', says: 'x', pics: [{ says }], answer });
+  const [a] = A.items({ art: [{ id: 1, title: 'Bhola', group: 'People', state: '', from: [], holds: [], steps: [], rounds: [pic(1, ''), pic(2, 'Head, front, sides and back'), pic(3, 'Body, front, side and back'), pic(4, 'Model, not finished')], card: { n: 1, at: 1, role: 'x', details: [{ name: 'Face', text: 'square' }], looks: 0, credits: 0, choices: [], choice: null, go: false } }], tasks: [], workersNow: [] });
+  assert.deepEqual(A.setsOf(a).map((g) => g.name), ['Face', 'Model', 'Head', 'Body']); assert.equal(A.face(a).round, 1);
+  assert.match(A.entryHtml({ tasks: [], workersNow: [], merging: [] }, a, '', (x) => `p${x.key}`, 9), /<h3 class="low">Model, not finished<\/h3>/);
+});
