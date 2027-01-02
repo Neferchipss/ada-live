@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dayOf, inSpan, measured, spanOf, unpack } from '../docs/span.mjs';
-import { statsHtml, tiles } from '../docs/stats.mjs';
+import { bestFive, statsHtml, tiles } from '../docs/stats.mjs';
 
 const H = 36e5, now = +new Date(2026, 11, 31, 20, 0), began = +new Date(2026, 11, 25, 3, 30), at = (t) => Math.round((t - began) / 1e4).toString(36), on = (d, h) => +new Date(2026, 11, d, h);
 const piece = (id, day, sent, small = '', model = 0) => [id.toString(36), at(on(day, 8)), at(on(day, 9)), at(on(day, 11)), at(on(day, 12)), sent, model, 0, 0, 0, small].join(',');
@@ -63,4 +63,9 @@ test('a person with a 3D model stays a face on the wall, and the window shows th
   const card = (look) => A.entryHtml({ tasks: [], workersNow: [], merging: [] }, a, look, (x) => `p${x.key}`, 9);
   assert.match(card(''), /p-big"><img src="p1\.1"[^]*p2\.1[^]*data-3d[^]*Still missing: hair/); assert.doesNotMatch(card(''), /p3\.1/); // the same card as without a model: the model stands where the body stood
   assert.doesNotMatch(card('2.1'), /data-3d/); // a set that he opened takes the whole window
+});
+test('what the work would cost follows the chosen days, and the best five hours slide along', () => {
+  const priced = { ...s, stats: { history: { ...history, runs: [[at(on(28, 9)), (360).toString(36), 0, 0, 0, 2, 1, (1250).toString(36)], [at(on(31, 9)), (180).toString(36), 0, 0, 0, 4, 1, (300).toString(36)]].map((r) => r.join(',')).join(';') } } };
+  assert.match(statsHtml(priced, now, 400), /What the work would cost[^]*\$16 in all[^]*Claude 4[^]*\$13/); assert.match(statsHtml(priced, now, 400, 'today'), /\$3\.00 in all/); assert.match(statsHtml(priced, now, 400, 'yesterday'), /Nothing was done in these days/); assert.doesNotMatch(statsHtml(s, now, 400), /would cost/);
+  assert.equal(bestFive([[0, 5], [4, 5], [6, 5], [20, 9]].map(([h, usd]) => ({ end: h * H, usd }))), 10);
 });

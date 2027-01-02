@@ -12,7 +12,7 @@ export function unpack(h) {
   const o = {
     from: h.from,
     pieces: rows(h.pieces).map(([id, created, started, queued, finished, sent, model, login, agent, area, small]) => ({ id: n36(id), created: at(created), started: at(started), queued: at(queued), finished: at(finished), sent: num(n36(sent)), model: of(h.models, model), login: of(h.logins, login), agent: of(h.agents, agent) || 'builder', area: of(h.areas, area), small: !!small })),
-    runs: rows(h.runs).map(([start, len, login, model, agent, task, build]) => ({ start: at(start), end: at(start) + num(n36(len)) * 1e4, login: of(h.logins, login), model: of(h.models, model), agent: of(h.agents, agent), task: n36(task), build: !!build })),
+    runs: rows(h.runs).map(([start, len, login, model, agent, task, build, cents]) => ({ start: at(start), end: at(start) + num(n36(len)) * 1e4, login: of(h.logins, login), model: of(h.models, model), agent: of(h.agents, agent), task: n36(task), build: !!build, usd: num(n36(cents)) / 100 })),
     back: rows(h.back).map(([t, r]) => ({ at: at(t), why: list(h.reasons)[Number(r)] || 'other' })), faults: rows(h.faults).map(([t, x]) => ({ at: at(t), type: of(h.types, x) || 'other' })),
     trains: rows(h.trains).map(([end, len, n, ok]) => ({ start: len ? at(end) - n36(len) * 1e4 : null, end: at(end), n: num(n36(n)), ok: !!ok })),
     ...Object.fromEntries(['stops', 'more', 'helped', 'advice', 'did'].map((k) => [k, rows(h[k]).map(([t]) => at(t))])),

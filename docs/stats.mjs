@@ -1,10 +1,10 @@
 // The stats page of one project, drawn as the pages of an account book. All numbers come from the swarm's own records:
 // the tasks with their times, and `stats` with the counts. Colours were checked on the paper colour for colour-blind eyes.
-import { esc, mins } from './draw.mjs?v=sm-39';
-import { plural, loginWord, modelWord } from './model.mjs?v=sm-39';
-import { areas, clock } from './project.mjs?v=sm-39';
-import { agentsHtml } from './agents.mjs?v=sm-39';
-import { SPANS, dayOf, inSpan, measured, spanOf, unpack } from './span.mjs?v=sm-39';
+import { esc, mins } from './draw.mjs?v=sm-40';
+import { plural, loginWord, modelWord } from './model.mjs?v=sm-40';
+import { areas, clock } from './project.mjs?v=sm-40';
+import { agentsHtml } from './agents.mjs?v=sm-40';
+import { SPANS, dayOf, inSpan, measured, spanOf, unpack } from './span.mjs?v=sm-40';
 
 const HOUR = 36e5, list = (x) => (Array.isArray(x) ? x : []), num = (x) => (Number.isFinite(x) ? x : 0);
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
@@ -125,6 +125,21 @@ function trainRuns(s) {
   const max = Math.max(1, ...l.map((t) => list(t.ids).length));
   return sheet('The merge train', 'Each bar is one train, and its height is how many pieces rode on it. Trains that turned back were split and tried again.', `<ul class="key"><li><i class="c3"></i>Arrived</li><li><i class="back"></i>Turned back</li></ul><div class="cols short">${l.map((t, i) => `<div data-tip="${esc(`${clock(t.end)}: ${plural(list(t.ids).length, 'piece')}, ${t.ok ? 'arrived' : 'turned back'}${t.start ? `, tested in ${Math.max(1, Math.round((t.end - t.start) / 6e4))} min` : ''}`)}"><i class="${t.ok ? 'c3' : 'back'}" style="height:${((list(t.ids).length / max) * 100).toFixed(1)}%"></i><span>${i === 0 || i === l.length - 1 ? esc(clock(t.end)) : ''}</span></div>`).join('')}</div>`);
 }
+const usd = (n) => `$${n >= 10 || !n ? Math.round(n).toLocaleString('en-US') : n.toFixed(2)}`;
+/** The most that was done within any five hours, by sessions sorted by their end. */
+export function bestFive(runs) { let sum = 0, from = 0, most = 0; for (let i = 0; i < runs.length; i++) { sum += runs[i].usd; while (runs[i].end - runs[from].end >= 5 * HOUR) sum -= runs[from++].usd; most = Math.max(most, sum); } return most; }
+/** What the same work would cost at API prices. He pays plans, so this only says how much came out of them. */
+export function worth(s, now) {
+  if (!s.hist || !s.hist.runs.some((r) => r.usd)) return '';
+  const { from, to, now: live } = s.span, runs = s.hist.runs.filter((r) => r.end >= from && (r.end < to || live)).sort((a, b) => a.end - b.end), sum = (l) => l.reduce((n, r) => n + r.usd, 0), total = sum(runs);
+  const title = 'What the work would cost', says = 'An estimate at API prices. You pay for your plans, not this. Only what the swarm did in this project counts, not your chats. Gemini’s work has no price here.';
+  if (!total) return sheet(title, `${says} Nothing was done in these days.`, '');
+  const names = [...new Set(runs.map((r) => r.login).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })), p = periods(s, now);
+  const rows = names.map((name) => { const l = runs.filter((r) => r.login === name), all = sum(l); return [loginWord(name), l.length, all ? usd(all) : '–', all ? usd(bestFive(l)) : '']; });
+  const bars = p.list.map((x) => { const n = sum(runs.filter((r) => r.end >= x.from && r.end < x.to)); return { name: x.name, n, say: usd(n), tip: `${x.name}: ${usd(n)}` }; });
+  const kinds = [...new Set(runs.map((r) => r.model).filter(Boolean))].map((m) => ({ name: modelWord(m), n: sum(runs.filter((r) => r.model === m)) })).filter((x) => x.n).sort((a, b) => b.n - a.n).map((x) => ({ ...x, say: usd(x.n), cls: 'c2' }));
+  return sheet(title, says, `<p class="verdict">${usd(total)} in all${s.finishedTasks.length ? `, about ${usd(total / s.finishedTasks.length)} for each finished piece` : ''}</p><table class="ledger"><thead><tr><th>Account</th><th>Sessions</th><th>Worth</th><th>Most in 5 hours</th></tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table><h3>Per ${p.long ? 'day' : 'hour'}</h3>${columns(bars, 'c2')}${kinds.length > 1 ? `<h3>Per model</h3>${rowsOf(kinds)}` : ''}`);
+}
 /** Every account of his, always and in the same order, whoever works on it at the moment. */
 export function limits(s, now) {
   const seats = s.crew?.seats || {}, l = list(s.crew?.logins).slice().sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true }));
@@ -155,5 +170,5 @@ export function statsHtml(all, now, width, pick = 'all') {
   const spread = (a, b) => `<div class="spread">${a}${b}</div>`;
   return `${h ? chooser(pick, span, h.from, now) : ''}<dl class="counts">${tiles(s, now).map(([n, v, t]) => `<div><dt>${esc(n)}</dt><dd>${esc(v).replace(/ (hours|min)$/, ' <small>$1</small>')}</dd><p>${esc(t)}</p></div>`).join('')}</dl>`
     + (h ? change(measured(h, all.page?.measure, now)) : '') + spread(sheet('Is it getting done?', 'Pieces in the game against everything planned. When the lines meet, the plan is finished.', burnUp(s, now, width) ), pace(s, now))
-    + agentsHtml(s, now) + who(s, now) + spread(stages(s), reasons(s)) + spread(best(s), better(s)) + spread(byArea(s), long(s)) + spread(trainRuns(s), limits(s, now));
+    + agentsHtml(s, now) + who(s, now) + spread(stages(s), reasons(s)) + spread(best(s), better(s)) + spread(byArea(s), long(s)) + spread(worth(s, now), limits(s, now)) + trainRuns(s);
 }
