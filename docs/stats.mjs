@@ -1,10 +1,10 @@
 // The stats page of one project, drawn as the pages of an account book. All numbers come from the swarm's own records:
 // the tasks with their times, and `stats` with the counts. Colours were checked on the paper colour for colour-blind eyes.
-import { esc, mins } from './draw.mjs?v=sm-44';
-import { plural, loginWord, modelWord } from './model.mjs?v=sm-44';
-import { areas, clock } from './project.mjs?v=sm-44';
-import { agentsHtml } from './agents.mjs?v=sm-44';
-import { SPANS, dayOf, inSpan, measured, spanOf, unpack } from './span.mjs?v=sm-44';
+import { esc, mins } from './draw.mjs?v=sm-45';
+import { plural, loginWord, modelWord } from './model.mjs?v=sm-45';
+import { areas, clock } from './project.mjs?v=sm-45';
+import { agentsHtml } from './agents.mjs?v=sm-45';
+import { SPANS, dayOf, inSpan, measured, spanOf, unpack } from './span.mjs?v=sm-45';
 
 const HOUR = 36e5, list = (x) => (Array.isArray(x) ? x : []), num = (x) => (Number.isFinite(x) ? x : 0);
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
@@ -16,9 +16,9 @@ const none = (t) => `<p class="says">${t}</p>`;
 /** Lying bars with the name in front and the number behind. */
 const rowsOf = (rows, max = Math.max(1, ...rows.map((r) => r.n))) => `<ul class="bars">${rows.map((r) => `<li data-tip="${esc(r.tip || `${r.name}: ${r.say ?? r.n}`)}"><span>${esc(r.name)}</span><i class="track"><i class="${r.cls || 'c1'}" style="width:${((r.n / max) * 100).toFixed(1)}%"></i></i><b>${esc(r.say ?? r.n)}</b></li>`).join('')}</ul>`;
 /** Standing bars. Only the highest and the last one carry their number. */
-function columns(rows, cls = 'c1') {
-  const max = Math.max(1, ...rows.map((r) => r.n)), top = rows.findIndex((r) => r.n === max), step = Math.ceil(rows.length / 8);
-  return `<div class="cols">${rows.map((r, i) => `<div data-tip="${esc(r.tip || `${r.name}: ${r.n}`)}"><b>${i === top || i === rows.length - 1 ? esc(r.say ?? r.n) : ''}</b><i class="${cls}" style="height:${((r.n / max) * 100).toFixed(1)}%"></i><span>${i % step === 0 ? esc(r.name) : ''}</span></div>`).join('')}</div>`;
+function columns(rows, cls = 'c1', max = Math.max(1, ...rows.map((r) => r.n))) {
+  const most = Math.max(...rows.map((r) => r.n)), top = rows.findIndex((r) => r.n === most && r.n > 0), step = Math.ceil(rows.length / 8);
+  return `<div class="cols">${rows.map((r, i) => `<div data-tip="${esc(r.tip || `${r.name}: ${r.n}`)}"><b>${i === top || i === rows.length - 1 ? esc(r.say ?? r.n) : ''}</b><i class="${cls}" style="height:calc((100% - 22px) * ${(r.n / max).toFixed(3)})"></i><span>${i % step === 0 ? esc(r.name) : ''}</span></div>`).join('')}</div>`;
 }
 
 const readyNow = (s) => s.tasks.filter((t) => t.status === 'ready' && !list(t.waits).length && !list(t.needs).length && !t.held).length;
@@ -75,16 +75,25 @@ export function lanes(sessions, from) {
   return by;
 }
 const MODEL = { o: ['c1', 'Opus'], s: ['c2', 'Sonnet'] };
+/** More than a day and a half is too much for single sessions: then it is the hours of work per day, every account on the same scale. */
+function whoByDay(s, now, every) {
+  const p = periods(s, now), names = [...new Set(every.map((x) => x[0]))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const rows = names.map((name) => ({ name, days: p.list.map((d) => { const n = every.reduce((h, x) => h + (x[0] === name ? Math.max(0, Math.min(x[5] * 1e3, d.to, now) - Math.max(x[4] * 1e3, d.from, s.span.from)) : 0), 0) / HOUR, say = n && n < 10 ? n.toFixed(1).replace('.0', '') : `${Math.round(n)}`; return { name: d.name, n, say, tip: `${d.name}: ${dur(n * 60).replace('none yet', 'nothing')}` }; }) })).filter((x) => x.days.some((d) => d.n));
+  if (!rows.length) return sheet('Who worked, and how much', 'Nobody worked in these days.', '', 'wide');
+  const max = Math.max(...rows.flatMap((x) => x.days.map((d) => d.n)));
+  return sheet('Who worked, and how much', 'Hours of work per day, added up over all workers of an account. Choose one day to see every session.', `<div class="by-day">${rows.map((x) => `<div><h3>${esc(loginWord(x.name))}<small>${esc(dur(x.days.reduce((n, d) => n + d.n, 0) * 60))}</small></h3>${columns(x.days, 'c1', max)}</div>`).join('')}</div>`, 'wide');
+}
 function who(s, now) {
   const upTo = s.span && !s.span.now ? s.span.to : now, old = upTo !== now; now = upTo;
   const other = list(s.crew?.logins).find((l) => l.label)?.label || 'Another model';
   const all = list(s.stats?.sessions).filter((x) => Array.isArray(x) && x.length === 6 && x.slice(3).every(Number.isFinite)), live = s.workersNow.filter((w) => w.since && w.login).map((w) => [w.login, { Opus: 'o', Sonnet: 's' }[modelWord(w.model)] || 'n', w.phase === 'reviewing' ? 'r' : 'b', w.id, Math.round(w.since / 1e3), Math.round(now / 1e3)]);
   const every = [...all, ...live];
   if (!every.length) return sheet('Who worked on what, and when', 'Shown after the first session.', '', 'wide');
-  const from = Math.max(now - 9 * HOUR, Math.min(...every.map((x) => x[4] * 1e3))), at = (t) => Math.max(0, Math.min(100, ((t - from) / (now - from)) * 100)), title = (id) => s.tasks.find((t) => t.id === id)?.title || 'A piece', by = lanes(every, from);
+  if (s.span && now - s.span.from > 36 * HOUR) return whoByDay(s, now, every);
+  const from = Math.max(s.span ? s.span.from : now - 9 * HOUR, Math.min(...every.map((x) => x[4] * 1e3))), at = (t) => Math.max(0, Math.min(100, ((t - from) / (now - from)) * 100)), title = (id) => s.tasks.find((t) => t.id === id)?.title || 'A piece', by = lanes(every, from);
   const row = (name) => `<div class="who"><h3>${esc(loginWord(name))}</h3><div>${by[name].map((l) => `<div class="lane">${l.map((x) => { const a = at(x[4] * 1e3), b = at(x[5] * 1e3); return `<i class="${MODEL[x[1]]?.[0] || 'c3'}${x[2] === 'b' ? '' : ' thin'}" style="left:${a.toFixed(2)}%;width:${Math.max(0.25, b - a).toFixed(2)}%" data-tip="${esc(`${title(x[3])}: ${x[2] === 'b' ? 'built' : 'checked'} by ${MODEL[x[1]]?.[1] || other}, ${clock(x[4] * 1e3)}, ${mins((x[5] - x[4]) * 1e3) === 'now' ? 'under a minute' : mins((x[5] - x[4]) * 1e3)}`)}"></i>`; }).join('')}</div>`).join('')}</div></div>`;
   const names = Object.keys(by).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-  return sheet('Who worked on what, and when', 'Each bar is one session. Thick bars build, thin ones check. Point at a bar, or tap it, to see the piece.' + (s.span ? ` These are the ${old ? `last hours of ${day(now - 1)}` : 'last 9 hours at most'}.` : ''), `<ul class="key"><li><i class="c1"></i>Opus</li><li><i class="c2"></i>Sonnet</li>${every.some((x) => x[1] === 'n') ? `<li><i class="c3"></i>${esc(other)}</li>` : ''}</ul>${names.map(row).join('')}<div class="hours"><span>${esc(clock(from))}</span><span>${esc(clock(from + (now - from) / 2))}</span><span>${old ? esc(clock(now - 1)) : 'now'}</span></div>`, 'wide');
+  return sheet('Who worked on what, and when', 'Each bar is one session. Thick bars build, thin ones check. Point at a bar, or tap it, to see the piece.', `<ul class="key"><li><i class="c1"></i>Opus</li><li><i class="c2"></i>Sonnet</li>${every.some((x) => x[1] === 'n') ? `<li><i class="c3"></i>${esc(other)}</li>` : ''}</ul>${names.map(row).join('')}<div class="hours"><span>${esc(clock(from))}</span><span>${esc(clock(from + (now - from) / 2))}</span><span>${old ? esc(clock(now - 1)) : 'now'}</span></div>`, 'wide');
 }
 const REASON = { tests: 'A test failed', together: 'Didn’t fit with newer pieces', files: 'Touched another worker’s files', review: 'The check found mistakes', owner: 'Changes were asked for', other: 'Something else' };
 function reasons(s) {
@@ -113,17 +122,27 @@ function best(s) {
   const st = s.stats || {}, body = part('Model', st.models, (k) => k[0].toUpperCase() + k.slice(1)) + part('Account', st.accounts, loginWord);
   return sheet('Who is good at what', 'How many pieces they finished, how many were right the first time, and the typical minutes of building. Opus gets the hard ones, so compare with care.', body || none(s.span ? 'Nothing was finished in these days.' : 'Shown after the first finished piece.'));
 }
-const byArea = (s) => sheet('Every part of it', `Finished pieces out of all planned ones${s.span && !s.span.now ? `, as it was at the end of ${day(s.span.to - 1)}` : ''}.`, rowsOf(areas(s).filter((a) => a.tasks.length).map((a) => ({ name: a.name, n: pct(a.done, a.tasks.length), say: `${a.done} of ${a.tasks.length}`, cls: a.share === 1 ? 'c3' : 'c1', tip: `${a.name}: ${a.done} of ${a.tasks.length} pieces` })), 100));
+/** All days: how far each part is. Only some days: what went into each part in them. */
+function byArea(s) {
+  const all = areas(s).filter((a) => a.tasks.length);
+  if (!s.span || s.span.whole) return sheet('Every part of it', 'Finished pieces out of all planned ones.', rowsOf(all.map((a) => ({ name: a.name, n: pct(a.done, a.tasks.length), say: `${a.done} of ${a.tasks.length}`, cls: a.share === 1 ? 'c3' : 'c1', tip: `${a.name}: ${a.done} of ${a.tasks.length} pieces` })), 100));
+  const rows = all.map((a) => ({ name: a.name, n: a.tasks.filter((t) => t.finished != null && !t.was).length, a })).filter((x) => x.n).sort((x, y) => y.n - x.n).map(({ a, ...x }) => ({ ...x, tip: `${x.name}: ${plural(x.n, 'piece')} in these days, ${a.done} of ${a.tasks.length} in all` }));
+  return sheet('Every part of it', rows.length ? 'How many pieces went into each part in these days.' : 'Nothing was finished in these days.', rows.length ? rowsOf(rows) : '');
+}
 function long(s) {
   const t = s.finishedTasks.filter((x) => x.started && x.finished).map((x) => (x.finished - x.started) / 6e4), steps = [15, 30, 60, 120, 240, Infinity], name = ['under 15 min', '15 to 30', '30 to 60', '1 to 2 hours', '2 to 4 hours', 'longer'];
   const rows = steps.map((to, i) => ({ name: name[i], n: t.filter((m) => m < to && m >= (steps[i - 1] || 0)).length }));
   return sheet('How long pieces take', 'From the first work until it is in the game, with every fix in between.', t.length ? rowsOf(rows) : none('Shown after the first finished piece.'));
 }
 function trainRuns(s) {
-  const l = list(s.stats?.trains).slice(-24);
-  if (!l.length) return sheet('The merge train', 'Shown after the first train.', '');
+  const every = list(s.stats?.trains), l = every.slice(-24), key = '<ul class="key"><li><i class="c3"></i>Arrived</li><li><i class="back"></i>Turned back</li></ul>';
+  if (!l.length) return sheet('The merge train', s.span ? 'No train ran in these days.' : 'Shown after the first train.', '');
+  if (s.span && every.length > 24) { // too many for one bar each
+    const p = periods(s, s.now), rows = p.list.map((d) => { const x = every.filter((t) => t.end >= d.from && t.end < d.to), ok = x.filter((t) => t.ok).length; return { name: d.name, ok, back: x.length - ok }; }), max = Math.max(1, ...rows.map((x) => x.ok + x.back)), step = Math.ceil(rows.length / 8), high = (n) => `height:${((n / max) * 82).toFixed(1)}%`;
+    return sheet('The merge train', `${plural(every.length, 'train')} in these days. Each bar is one ${p.long ? 'day' : 'hour'}, and its height is how many trains ran. Trains that turned back were split and tried again.`, `${key}<div class="cols short two">${rows.map((x, i) => `<div data-tip="${esc(`${x.name}: ${x.ok} arrived, ${x.back} turned back`)}"><i class="back" style="${high(x.back)}"></i><i class="c3" style="${high(x.ok)}"></i><span>${i % step === 0 ? esc(x.name) : ''}</span></div>`).join('')}</div>`);
+  }
   const max = Math.max(1, ...l.map((t) => list(t.ids).length));
-  return sheet('The merge train', 'Each bar is one train, and its height is how many pieces rode on it. Trains that turned back were split and tried again.', `<ul class="key"><li><i class="c3"></i>Arrived</li><li><i class="back"></i>Turned back</li></ul><div class="cols short">${l.map((t, i) => `<div data-tip="${esc(`${clock(t.end)}: ${plural(list(t.ids).length, 'piece')}, ${t.ok ? 'arrived' : 'turned back'}${t.start ? `, tested in ${Math.max(1, Math.round((t.end - t.start) / 6e4))} min` : ''}`)}"><i class="${t.ok ? 'c3' : 'back'}" style="height:${((list(t.ids).length / max) * 100).toFixed(1)}%"></i><span>${i === 0 || i === l.length - 1 ? esc(clock(t.end)) : ''}</span></div>`).join('')}</div>`);
+  return sheet('The merge train', 'Each bar is one train, and its height is how many pieces rode on it. Trains that turned back were split and tried again.', `${key}<div class="cols short">${l.map((t, i) => `<div data-tip="${esc(`${clock(t.end)}: ${plural(list(t.ids).length, 'piece')}, ${t.ok ? 'arrived' : 'turned back'}${t.start ? `, tested in ${Math.max(1, Math.round((t.end - t.start) / 6e4))} min` : ''}`)}"><i class="${t.ok ? 'c3' : 'back'}" style="height:calc((100% - 22px) * ${(list(t.ids).length / max).toFixed(3)})"></i><span>${i === 0 || i === l.length - 1 ? esc(clock(t.end)) : ''}</span></div>`).join('')}</div>`);
 }
 const usd = (n) => `$${n >= 10 || !n ? Math.round(n).toLocaleString('en-US') : n.toFixed(2)}`;
 /** The most that was done within any five hours, by sessions sorted by their end. */
@@ -160,15 +179,16 @@ function change(m) {
   if (!m) return '';
   const row = (name, x, cls, none) => ({ name, n: num(x.pct), say: x.n ? `${x.pct}% (${x.first} of ${x.n})` : none, cls });
   const trial = m.trials.map((t) => `<li><b>Trial of ${esc(/neon/i.test(t.name) ? 'the Neons' : modelWord(t.name))}</b> ${num(t.started)} of ${num(t.tasks)} small jobs started, ${num(t.right)} right the first time, ${num(t.wrong)} sent back. ${t.verdict === true ? 'It stays.' : t.verdict === false ? 'It gets nothing new.' : `It needs ${num(t.need)} right ones to stay.`}</li>`).join('');
-  return sheet(`Since the changes of ${esc(day(m.at))}`, `${esc(m.name)}. Only pieces that were started after ${esc(clock(m.at))} count, whatever days you choose above.`,
+  return sheet(`Since the changes of ${esc(day(m.at))}`, `${esc(m.name)}. Only pieces that were started after ${esc(clock(m.at))} count, whatever days you choose.`,
     `<h3>Right the first time</h3>${rowsOf([row(`Before, from ${day(m.before)}`, m.was, 'c0', 'none'), row('Since the changes', m.now, 'c3', 'none finished yet'), { name: 'The goal', n: m.goal, say: `${m.goal}%`, cls: 'c2' }], 100)}<p class="verdict${m.verdict ? ` ${m.verdict}` : ''}">${m.full ? VERDICT[m.verdict] : `${m.now.n} of ${m.of} pieces so far. Then it is decided, and under ${m.least}% it gets changed or taken out.`}</p>`
-    + `<ul class="plain"><li><b>Clean-ups</b> ${m.small.n ? `${m.small.first} of ${m.small.n} right the first time. They are counted apart.` : 'None finished yet. They are counted apart.'}</li><li><b>Stopped at a limit</b> ${m.stops.since === 1 ? 'Once' : `${m.stops.since} times`} since then. Before it was about ${m.stops.perDay} times a day.</li><li><b>The little extra for the last repair</b> ${m.more ? `Used ${m.more === 1 ? 'once' : `${m.more} times`}.` : 'Not needed so far.'}</li>${trial}</ul>`, 'wide');
+    + `<ul class="plain"><li><b>Clean-ups</b> ${m.small.n ? `${m.small.first} of ${m.small.n} right the first time. They are counted apart.` : 'None finished yet. They are counted apart.'}</li><li><b>Stopped at a limit</b> ${m.stops.since === 1 ? 'Once' : `${m.stops.since} times`} since then. Before it was about ${m.stops.perDay} times a day.</li><li><b>The little extra for the last repair</b> ${m.more ? `Used ${m.more === 1 ? 'once' : `${m.more} times`}.` : 'Not needed so far.'}</li>${trial}</ul>`);
 }
 /** The whole page. `width` is the room inside one sheet, `pick` the days he chose. */
 export function statsHtml(all, now, width, pick = 'all') {
-  const h = unpack(all.stats?.history), span = h && spanOf(pick, h.from, now), s = h ? inSpan(all, h, span) : all;
-  const spread = (a, b) => `<div class="spread">${a}${b}</div>`;
+  const h = unpack(all.stats?.history), span = h && spanOf(pick, h.from, now), s = h ? { ...inSpan(all, h, span), now } : all;
+  const cost = worth(s, now), since = h ? change(measured(h, all.page?.measure, now)) : '', spread = (a, b) => `<div class="spread">${a}${b}</div>`;
   return `${h ? chooser(pick, span, h.from, now) : ''}<dl class="counts">${tiles(s, now).map(([n, v, t]) => `<div><dt>${esc(n)}</dt><dd>${esc(v).replace(/ (hours|min)$/, ' <small>$1</small>')}</dd><p>${esc(t)}</p></div>`).join('')}</dl>`
-    + (h ? change(measured(h, all.page?.measure, now)) : '') + spread(sheet('Is it getting done?', 'Pieces in the game against everything planned. When the lines meet, the plan is finished.', burnUp(s, now, width) ), pace(s, now))
-    + agentsHtml(s, now) + who(s, now) + spread(stages(s), reasons(s)) + spread(best(s), better(s)) + spread(byArea(s), long(s)) + spread(worth(s, now), limits(s, now)) + trainRuns(s);
+    + spread(sheet('Is it getting done?', 'Pieces in the game against everything planned. When the lines meet, the plan is finished.', burnUp(s, now, width) ), pace(s, now))
+    + agentsHtml(s, now) + who(s, now) + spread(stages(s), reasons(s)) + spread(best(s), better(s)) + spread(byArea(s), long(s)) + (cost ? spread(cost, trainRuns(s)) : trainRuns(s))
+    + (h ? '<h2 class="s-always">Always the same, whatever days you choose</h2>' : '') + (since ? spread(limits(s, now), since) : limits(s, now));
 }

@@ -69,3 +69,11 @@ test('what the work would cost follows the chosen days, and the best five hours 
   assert.match(statsHtml(priced, now, 400), /What the work would cost[^]*\$16 in all[^]*Claude 4[^]*\$13/); assert.match(statsHtml(priced, now, 400, 'today'), /\$3\.00 in all/); assert.match(statsHtml(priced, now, 400, 'yesterday'), /Nothing was done in these days/); assert.doesNotMatch(statsHtml(s, now, 400), /would cost/);
   assert.equal(bestFive([[0, 5], [4, 5], [6, 5], [20, 9]].map(([h, usd]) => ({ end: h * H, usd }))), 10);
 });
+test('every part below the days changes with them, and what cannot says so', () => {
+  const part = (p, name) => statsHtml(s, now, 400, p).split('<section').find((x) => x.includes(`<h2>${name}`)) || '', days = ['all', 'today', 'yesterday', '2026-12-28..2026-12-28'];
+  for (const name of ['Who worked', 'Every part of it', 'How long pieces take', 'Why work comes back']) assert.ok(new Set(days.map((p) => part(p, name))).size > 1, name);
+  assert.match(part('all', 'Who worked'), /per day/); assert.match(part('today', 'Who worked'), /class="lane"/); assert.match(part('today', 'The merge train'), /Each bar is one train/); assert.match(part('yesterday', 'The merge train'), /No train ran/);
+  const html = statsHtml(s, now, 400, 'yesterday'); assert.ok(html.indexOf('whatever days you choose</h2>') < html.indexOf('What the accounts have left'));
+  const many = { ...s, stats: { history: { ...history, trains: Array.from({ length: 40 }, (_, i) => `${at(on(26 + (i % 5), 12))},6,2,${i % 4 ? 1 : 0}`).join(';') } } };
+  assert.match(statsHtml(many, now, 400), /40 trains in these days/); assert.match(statsHtml(many, now, 400, 'yesterday'), /Each bar is one train/);
+});
