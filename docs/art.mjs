@@ -1,11 +1,11 @@
 // The art page of a project: what waits for a yes, a gallery with one large picture for every entry (concepts and assets apart), and what happened.
 // An entry is a concept until its concept steps are done, then an asset.
 // Pictures are asked for one at a time, by numbers only. Every value that comes from a snapshot goes through esc().
-import { esc, icon, mins } from './draw.mjs?v=sm-49';
-import { plural } from './model.mjs?v=sm-49';
-import { pieceRow, dayName, clock } from './project.mjs?v=sm-49';
-import { asksHere, isBuilt, isLevel, slug } from './design.mjs?v=sm-49';
-import { moveList, standing, movesInShort } from './moves.mjs?v=sm-49';
+import { esc, icon, mins } from './draw.mjs?v=sm-50';
+import { plural } from './model.mjs?v=sm-50';
+import { pieceRow, dayName, clock } from './project.mjs?v=sm-50';
+import { asksHere, isBuilt, isLevel, slug } from './design.mjs?v=sm-50';
+import { moveList, standing, movesInShort } from './moves.mjs?v=sm-50';
 
 const list = (x) => (Array.isArray(x) ? x : []), num = (x) => (Number.isFinite(x) ? x : 0), last = (l) => l[l.length - 1];
 export const askedRound = (a) => last(list(a.rounds).filter((r) => r.ask)) || null;
@@ -255,14 +255,14 @@ export function gallery(l, group = '', phase = '', without = 0, plain = false) {
 /** page: { design, url } when Design and Art are two pages. In Design what is built leads to Art, and a level opens on the level page (url). */
 const builtLink = (a) => `<a class="g-built" href="#art" data-built="${a.id}">${icon('cube')}See it built</a>`;
 const levelCard = (a, url) => {
-  const says = list(a.rounds).filter((r) => list(r.pics).length).at(-1)?.says, inner = `<span class="g-pic" data-see="${a.id}"><span class="g-wait">${esc(a.title)}</span></span><span class="g-under"><b class="g-level">${esc(a.title)}</b>${says ? `<span class="g-now">${esc(says)}</span>` : ''}</span>`;
-  return `<li class="g-card level" data-card="${a.id}">${url ? `<a class="g-open" href="${esc(url)}#level-${slug(a.title)}" target="_blank" rel="noopener noreferrer">${inner}</a>` : `<button type="button" data-art="${a.id}">${inner}</button>`}${isBuilt(a) ? builtLink(a) : ''}</li>`;
+  const inner = `<span class="g-pic" data-see="${a.id}"><span class="g-wait">${esc(a.title)}</span></span><span class="g-under"><b>${esc(a.title)}</b></span>`;
+  return `<li class="g-card person thing" data-card="${a.id}">${url ? `<a class="g-open" href="${esc(url)}#level-${slug(a.title)}" target="_blank" rel="noopener noreferrer">${inner}</a>` : `<button type="button" data-art="${a.id}">${inner}</button>`}${isBuilt(a) ? builtLink(a) : ''}</li>`;
 };
 export function galleryHtml(l, group = '', phase = '', without = 0, page = null) {
   const all = gallery(l, group, phase, without, !!page);
   if (!all.length) return `<p class="muted">${phase === 'voice' ? 'No voice waits for you.' : l.length ? 'Nothing of this kind yet.' : 'No art yet.'}</p>`;
   return all.map((g) => `<section class="g-group">${g.name || all.length > 1 ? `<h2>${esc(g.name || 'Other')}</h2>` : ''}`
-    + (g.cards.length ? `<ul class="g-grid${g.cards.every(isPerson) ? ' faces' : ''}">${g.cards.map((a) => page?.design && isLevel(a) ? levelCard(a, page.url) : `<li class="g-card ${isPerson(a) ? `person${page && !page.design ? ' real' : ''}` : page ? (isBuilt(a) ? 'asset' : 'concept') : a.phase}" data-card="${a.id}"><button type="button" data-art="${a.id}"${hasModel(a) && !isPerson(a) && !page?.design ? ' data-alive' : ''}><span class="g-pic" data-see="${a.id}"><span class="g-wait">${esc(a.title)}</span></span><span class="g-under" data-tile="${a.id}"></span></button>${page?.design && isBuilt(a) ? builtLink(a) : ''}${looksOf(a).length && !page?.design ? `<div class="g-dots" role="group" aria-label="${esc(a.title)}, colours">${looksOf(a).map((x, i) => `<button type="button" data-art="${a.id}" data-dot="${i}" aria-label="${esc(a.title)} in ${esc(x.name)}" title="${esc(x.name)}" style="--c:${x.paint}"></button>`).join('')}</div>` : ''}${voicesOf(a).length ? `<div class="g-voice" data-voices="${a.id}"></div>` : ''}</li>`).join('')}</ul>` : '')
+    + (g.cards.length ? `<ul class="g-grid${g.cards.every(isPerson) ? ' faces' : ''}">${g.cards.map((a) => page?.design && isLevel(a) ? levelCard(a, page.url) : `<li class="g-card ${isPerson(a) ? `person${page && !page.design ? ' real' : ''}` : page?.design ? 'person thing' : page ? (isBuilt(a) ? 'asset' : 'concept') : a.phase}" data-card="${a.id}"><button type="button" data-art="${a.id}"${hasModel(a) && !isPerson(a) && !page?.design ? ' data-alive' : ''}><span class="g-pic" data-see="${a.id}"><span class="g-wait">${esc(a.title)}</span></span><span class="g-under" data-tile="${a.id}"></span></button>${page?.design && isBuilt(a) ? builtLink(a) : ''}${looksOf(a).length && !page?.design ? `<div class="g-dots" role="group" aria-label="${esc(a.title)}, colours">${looksOf(a).map((x, i) => `<button type="button" data-art="${a.id}" data-dot="${i}" aria-label="${esc(a.title)} in ${esc(x.name)}" title="${esc(x.name)}" style="--c:${x.paint}"></button>`).join('')}</div>` : ''}${voicesOf(a).length ? `<div class="g-voice" data-voices="${a.id}"></div>` : ''}</li>`).join('')}</ul>` : '')
     + (g.bare.length ? `<div class="g-bare"><h3>Still without a picture</h3><ul>${g.bare.map((a) => `<li><button type="button" class="${a.phase}${!page && stateOf(a)[2] === 'you' ? ' you' : ''}" data-art="${a.id}">${!page && stateOf(a)[2] === 'you' ? icon('eye') : ''}${esc(a.title)}<span class="sr">, ${PHASES[a.phase][1]}, ${shortState(a)[0]}</span></button>${page?.design && isBuilt(a) ? builtLink(a) : ''}</li>`).join('')}</ul></div>` : '')
     + '</section>').join('');
 }
@@ -271,6 +271,7 @@ export function galleryHtml(l, group = '', phase = '', without = 0, page = null)
 export function underHtml(a, page = null) {
   const quiet = page && !page.asks;
   if (isPerson(a)) { const v = voiceState(a), [w, c] = shortState(a), needs = a.state === 'no' ? 'New face coming' : v === 'asks' ? 'Needs a voice' : v === 'other' ? 'Waits for other voices' : c === 'you' ? w : ''; const rough = page && !page.design && !list(a.track).every((k) => k.st === 'done'); return `<b>${esc(a.title)}</b>${rough ? '<span>Not finished yet</span>' : needs && !quiet ? `<span>${esc(needs)}</span>` : ''}`; }
+  if (page?.design) { const [w, c] = shortState(a); return `<b>${esc(a.title)}</b>${page.asks && c === 'you' ? `<span>${esc(w)}</span>` : ''}`; }
   const [words, cls] = shortState(a), n = picturesOf(a).filter((x) => !x.t).length;
   return `<span class="g-top"><b>${esc(a.title)}</b>${page ? '' : isA(a)}</span>${trackHtml(a, true)}<span class="g-now${cls ? ` ${cls}` : ''}">${quiet && cls === 'you' ? '' : words}${n > 1 ? `<span class="g-many">${n} pictures</span>` : ''}</span>`;
 }
@@ -306,7 +307,11 @@ export const bodyOf = (a) => setsOf(a).find((g) => g.name === 'Body')?.l[0].x ||
 export const isPerson = (a) => a.state !== 'asks' && list(a.rounds).some((r) => r.pics.length) && list(a.card?.details).some((d) => d.name === 'Face') && !['read', 'choose', 'go'].includes(wordsState(a));
 const SEEN = new Set('Age Height Build Face Hair'.split(' ')); // what a picture shows, or what stands at the top. The words stay in the swarm for whoever builds the model.
 /** open: the notes of a person are unfolded. */
-export function cardHtml(a, editing = false, line = '', live = true, open = false) {
+export function cardHtml(a, editing = false, line = '', live = true, open = false, design = false) {
+  if (design && !isPerson(a) && !editing && a.card && a.state !== 'asks' && !['read', 'choose', 'go'].includes(wordsState(a))) {
+    const fold = `<button type="button" class="p-notes" data-notes="${a.id}" aria-expanded="${open}"><span>Notes</span>${icon('right')}</button>`;
+    return fold + (open || line ? cardHtml({ ...a, card: { ...a.card, role: '' } }, false, line, live) : '');
+  }
   if (isPerson(a) && !editing) {
     const l = a.card.details.filter((d) => !SEEN.has(d.name)), say = line || (a.card.sent ? 'Saved.' : ''), foot = say ? `<p class="ans" role="status">${esc(say)}</p>` : '';
     if (!l.length) return foot;
@@ -383,13 +388,29 @@ function portraitHtml(s, a, look, src) {
   const tile = ({ x, name }, set, alone) => `<li><button type="button" data-look="${esc(x.key)}" aria-pressed="${x.key === on.key}" aria-label="${esc(set)}${name ? `, ${esc(name)}` : ''}">${src(x) ? `<img src="${esc(src(x))}" alt="">` : '<span class="p-wait"></span>'}${name && !alone ? `<span>${esc(up(name))}</span>` : ''}</button></li>`;
   const work = [...new Set([...a.from, ...a.holds, ...a.track.flatMap((k) => k.ts)])], [i, words, cls] = stateOf(a);
   return `<header class="p-top"><h2 id="piece-title">${esc(a.title)}</h2>${age ? `<span>${/^\d+$/.test(age) ? `${age} years old` : esc(age)}</span>` : ''}${a.card.role ? `<p class="p-role">${esc(a.card.role)}</p>` : ''}<button type="button" class="p-x" data-close aria-label="Close">${icon('close')}</button></header>`
-    + `<div class="p-cols${!sets.length && !turns ? ' single' : face ? '' : ' whole'}${tall.length || turns ? ' tall' : ''}" style="${face ? '' : `--big:${wideOf(sets.find((g) => g.name === where.set)).toFixed(3)};`}--sum:${strips.reduce((n, g) => n + 1 / wideOf(g), 0).toFixed(3)}"><figure class="p-big">${big ? `<img src="${esc(big)}" alt="${esc(`${a.title}: ${title}`)}">` : '<span class="muted">The picture is on its way.</span>'}</figure>`
+    + `<div class="p-cols${!sets.length && !turns ? ' single' : face ? '' : ' whole'}${tall.length || turns ? ' tall' : ''}${tall.length && !turns ? ' sides' : ''}" style="${face ? '' : `--big:${wideOf(sets.find((g) => g.name === where.set)).toFixed(3)};`}--sum:${strips.reduce((n, g) => n + 1 / wideOf(g), 0).toFixed(3)}"><figure class="p-big">${big ? `<img src="${esc(big)}" alt="${esc(`${a.title}: ${title}`)}">` : '<span class="muted">The picture is on its way.</span>'}</figure>`
     + `<div class="p-sets">${row(strips)}</div>${turns ? `<div class="p-sets p-body p-3d" data-3d><h3>3D</h3><div class="p-about">${lacks ? `<p>${esc(lacks)}</p>` : ''}${sheet ? `<button type="button" data-look="${esc(sheet.key)}">Picture</button>` : ''}</div></div>` : tall.length ? `<div class="p-sets p-body">${row(tall)}</div>` : ''}</div>`
     + `<div class="p-bar"><div class="voices" data-part="voices"></div><div class="e-words" data-part="words"></div><div class="p-way">${trackHtml(a, true)}<p class="a-state ${cls}">${icon(i)}${esc(words)}</p></div></div>${work.length ? `<ul class="in-room">${work.map((t) => pieceRow(t, s)).join('')}</ul>` : ''}`;
 }
+/** A design that is no person: every picture of it at once, as large as fits, and nothing else until he unfolds the notes. A tap shows one picture large, another tap all of them. */
+function allHtml(s, a, look, src) {
+  const all = picturesOf(a).filter((x) => !x.t), first = face(a), front = (x) => first && x.r.n === first.round && x.k === first.pic, l = [...all.filter(front), ...all.filter((x) => !front(x))], on = l.find((x) => x.key === look), shown = on ? [on] : l;
+  const big = (x) => (on || l.length < 7 ? src(x, true) : src(x)), work = [...new Set([...a.from, ...a.holds, ...a.track.flatMap((k) => k.ts)])], [i, words, cls] = stateOf(a);
+  return `<header class="p-top"><h2 id="piece-title">${esc(a.title)}</h2>${a.card?.role ? `<p class="p-role">${esc(a.card.role)}</p>` : ''}<button type="button" class="p-x" data-close aria-label="Close">${icon('close')}</button></header>`
+    + (shown.length ? `<div class="p-all">${shown.map((x) => `<button type="button" data-look="${on ? '' : esc(x.key)}" aria-label="${on ? 'All pictures' : `${esc(named(x) || a.title)}, larger`}"${l.length < 2 ? ' disabled' : ''}>${big(x) ? `<img src="${esc(big(x))}" alt="">` : '<span class="p-wait"></span>'}${named(x) ? `<span>${esc(named(x))}</span>` : ''}</button>`).join('')}</div>` : '<p class="muted">No concept picture yet.</p>')
+    + `<div class="p-bar"><div class="voices" data-part="voices"></div><div class="e-words" data-part="words"></div><div class="p-way">${trackHtml(a, true)}<p class="a-state ${cls}">${icon(i)}${esc(words)}</p></div></div>${work.length ? `<ul class="in-room">${work.map((t) => pieceRow(t, s)).join('')}</ul>` : ''}`;
+}
+/** How high the pictures can be so that all of them fit into a space. ratios: width by height of each. They stand in rows, in their order. */
+export function fitRows(ratios, width, height, gap = 10, least = 96) {
+  const used = (h) => { let rows = 1, x = 0, most = 0; for (const r of ratios) { const w = Math.min(width, r * h); if (x && x + gap + w > width + .5) { rows += 1; x = 0; } x += (x ? gap : 0) + w; most = Math.max(most, x); } return { high: rows * h + (rows - 1) * gap, most }; };
+  let h = Math.floor(height);
+  while (h > least && (used(h).high > height || ratios.some((r) => r * h > width))) h -= 2;
+  return { h: Math.max(h, least), width: Math.ceil(used(Math.max(h, least)).most) + 1 };
+}
 /** One entry in the window: its newest picture large, the concept and asset pictures apart, and every step with its pieces. */
-export function entryHtml(s, a, look, src, now) {
+export function entryHtml(s, a, look, src, now, design = false) {
   if (isPerson(a)) return portraitHtml(s, a, look, src);
+  if (design) return allHtml(s, a, look, src);
   const [i, words, cls] = stateOf(a), model = hasModel(a);
   const tasks = [...new Set([...a.from, ...a.holds, ...a.track.flatMap((k) => k.ts)])];
   const all = picturesOf(a), on = all.find((x) => x.key === look) || null, big = on && !model && src(on, true);

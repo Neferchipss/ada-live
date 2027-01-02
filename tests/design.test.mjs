@@ -47,3 +47,8 @@ test('a person in Art whose steps are not all done says so', () => {
   const p = A.items({ id: 'p', tasks: [], art: [{ id: 4, title: 'Babuji', group: 'People', state: 'yes', from: [], holds: [], card: { n: 1, at: 1, role: '', details: [{ name: 'Face', text: 'old' }], looks: 0, credits: 0, choices: [] }, rounds: [round(1, 'concept'), round(2, 'asset')], model: { v: '1' }, steps: [{ name: 'Hair', side: 'asset', done: false }] }] })[0];
   assert.match(A.underHtml(asArt(p), art), /Not finished yet/); assert.doesNotMatch(A.underHtml(asDesign(p), design), /Not finished/);
 });
+test('a design opens with all its pictures at once, and they fit', () => {
+  const a = A.items({ id: 'p', tasks: [], art: [{ id: 5, title: 'Cow', group: 'Animals', state: 'yes', from: [], holds: [], steps: [], rounds: [round(1, 'concept'), round(2, 'concept'), round(3, 'concept')] }] })[0], win = (look) => A.entryHtml({ tasks: [], workersNow: [], merging: [] }, asDesign(a), look, (x) => `p${x.key}`, 9, true);
+  assert.equal(win('').match(/<img/g).length, 3); assert.equal(win('2.1').match(/<img/g).length, 1); assert.match(win('2.1'), /data-look=""/);
+  for (const n of [1, 2, 5, 13]) for (const [w, h] of [[1474, 535], [1000, 500]]) { const f = A.fitRows(Array(n).fill(1.5), w, h), each = Math.floor((w + 10) / (f.h * 1.5 + 10)); assert.ok(Math.ceil(n / each) * (f.h + 10) - 10 <= h, `${n} in ${w}x${h}`); }
+});
