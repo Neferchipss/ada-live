@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { claudePlan, codexHomes, codexWindows, googleHomes, oneEach } from '../collector/lib/accounts.mjs';
+import { claudePlan, codexHomes, codexWindows, extraLogins, googleHomes, oneEach } from '../collector/lib/accounts.mjs';
 import { logins, limitWarnings, loginWord } from '../docs/model.mjs';
 
 const now = Date.parse('2027-01-02T17:00:00Z'), later = now / 1000 + 3600;
@@ -55,4 +55,9 @@ test('Google accounts get rings with their plan, after Claude and ChatGPT', () =
   assert.deepEqual(l.map((x) => [x.name, x.plan]), [['claude', 'Max 5x'], ['ChatGPT', 'Plus'], ['gemini', 'AI Pro'], ['gemini2', 'AI Pro']]);
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ghomes-'));
   try { fs.mkdirSync(path.join(home, '.agy-acct2', '.gemini'), { recursive: true }); fs.mkdirSync(path.join(home, '.agy-acct3')); assert.deepEqual(googleHomes(home).map((h) => path.basename(h.env.HOME)), ['.agy-acct2']); } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('a Claude login he gave up is left out', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'chomes-'));
+  try { for (const n of [2, 5]) fs.mkdirSync(path.join(home, `.claude-acct${n}`)); assert.deepEqual(extraLogins([], [5], home).map((a) => a.label), ['Claude · 2']); } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });

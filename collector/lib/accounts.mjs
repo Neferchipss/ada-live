@@ -108,8 +108,8 @@ export function claudeFailure(status, last, message = '') {
 function localAccounts() {
   try {
     const cfg = JSON.parse(fs.readFileSync(path.join(HOME, '.ada-viewer', 'config.json'), 'utf8'));
-    return { claude: Array.isArray(cfg.claudeAccounts) ? cfg.claudeAccounts : [], google: Array.isArray(cfg.googleAccounts) ? cfg.googleAccounts : [] };
-  } catch { return { claude: [], google: [] }; }
+    return { claude: Array.isArray(cfg.claudeAccounts) ? cfg.claudeAccounts : [], google: Array.isArray(cfg.googleAccounts) ? cfg.googleAccounts : [], hidden: Array.isArray(cfg.hiddenClaude) ? cfg.hiddenClaude : [] };
+  } catch { return { claude: [], google: [], hidden: [] }; }
 }
 
 /** "max 5x", "pro" … The profile is renewed while the login is in use; what the login itself says can be from before an upgrade. */
@@ -346,8 +346,9 @@ async function higgsfieldAccount() {
 }
 
 // Detected logins first, then any extra folder from the config that detection did not find.
-function extraLogins(configured) {
-  const found = claudeHomes(HOME).filter((h) => h.n > 1).map((h) => ({ label: `Claude · ${h.n}`, configDir: h.dir }));
+// hidden: numbers of logins he doesn't use any more ("hiddenClaude": [5] in the local config); their folders stay.
+export function extraLogins(configured, hidden = [], home = HOME) {
+  const found = claudeHomes(home).filter((h) => h.n > 1 && !hidden.includes(h.n)).map((h) => ({ label: `Claude · ${h.n}`, configDir: h.dir }));
   const have = new Set(found.map((a) => path.resolve(a.configDir).toLowerCase()));
   return [...found, ...configured.filter((a) => a?.configDir && !have.has(path.resolve(a.configDir).toLowerCase()))];
 }
@@ -356,7 +357,7 @@ export async function collectAccounts() {
   const local = localAccounts();
   const [claude, higgsfield, ...more] = await Promise.all([
     claudeAccount(), higgsfieldAccount(),
-    ...extraLogins(local.claude).map((a, i) => claudeAccount({ configDir: a.configDir, label: a.label || `Claude · ${i + 2}`, service: `claude:${a.label || i + 2}` })),
+    ...extraLogins(local.claude, local.hidden).map((a, i) => claudeAccount({ configDir: a.configDir, label: a.label || `Claude · ${i + 2}`, service: `claude:${a.label || i + 2}` })),
   ]);
   const codex = oneEach(codexHomes().map((home) => { try { return codexAccount(home); } catch (e) { return { service: 'chatgpt', name: 'ChatGPT', error: e.message }; } }));
   const google = [...local.google, ...googleHomes().filter((h) => !local.google.some((g) => g.env?.USERPROFILE && path.resolve(g.env.USERPROFILE) === h.env.USERPROFILE))];
