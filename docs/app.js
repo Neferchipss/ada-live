@@ -2,11 +2,11 @@
 // It can send five things, each sealed with the same key: read a chat, answer a swarm's note, pause or resume a swarm,
 // star a folder,
 // and start an orchestrator (which also needs the PIN). The laptop refuses everything else.
-import * as M from './model.mjs?v=sm-42';
-import * as D from './draw.mjs?v=sm-42';
-import { researchHtml } from './research.mjs?v=sm-42';
-import { approvalMessage, noteKey } from './approvals.mjs?v=sm-42';
-import { launchJobFor, launchRefusal } from './launch.mjs?v=sm-42';
+import * as M from './model.mjs?v=sm-43';
+import * as D from './draw.mjs?v=sm-43';
+import { researchHtml } from './research.mjs?v=sm-43';
+import { approvalMessage, noteKey } from './approvals.mjs?v=sm-43';
+import { launchJobFor, launchRefusal } from './launch.mjs?v=sm-43';
 
 const { esc, icon, mins } = D;
 const $ = (s) => document.querySelector(s);
@@ -744,6 +744,19 @@ function enterApp() {
   guarded('the live connection', connectRelay);
 }
 
+/* A page left open loads newer code by itself, but never while he reads, types or would have to log in again. */
+const MY_VERSION = new URL(import.meta.url).searchParams.get('v');
+async function newerPage() {
+  try {
+    const live = /app\.js\?v=([\w-]+)/.exec(await (await fetch('./', { cache: 'no-store' })).text())?.[1];
+    if (!live || !MY_VERSION || live === MY_VERSION || sessionStorage.getItem('tried') === live) return;
+    const busy = rd || $('#read').open || $('#start-dlg').open || [...drafts.values()].some(Boolean) || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
+    if (busy || !localStorage.getItem(STORE_KEY)) return;
+    sessionStorage.setItem('tried', live); // once per version, so a slow server can't make it reload in circles
+    location.reload();
+  } catch {}
+}
+
 let configReady;
 async function boot() {
   // Hook the form first so an early submit never falls through to a page reload.
@@ -777,12 +790,14 @@ async function boot() {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { clearTimeout(rd?.timer); hideTimer = setTimeout(() => { paused = true; clearTimeout(timer); disconnectRelay(); }, 60e3); return; }
     clearTimeout(hideTimer);
+    newerPage();
     if (!keyCache.key || !data) return;
     if (paused) { paused = false; connectRelay(); }
     if (rd) readMore();
     poll();
   });
   setInterval(render, 5000);
+  setInterval(newerPage, 5 * 60e3);
 
   if (!crypto.subtle) { $('#login-error').textContent = 'This page needs a secure address (https) to open the feed.'; return; }
   if (await restoreKey()) {
