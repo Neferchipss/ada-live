@@ -1,10 +1,10 @@
 // The stats page of one project, drawn as the pages of an account book. All numbers come from the swarm's own records:
 // the tasks with their times, and `stats` with the counts. Colours were checked on the paper colour for colour-blind eyes.
-import { esc, mins } from './draw.mjs?v=sm-57';
-import { plural, loginWord, modelWord } from './model.mjs?v=sm-57';
-import { areas, clock } from './project.mjs?v=sm-57';
-import { agentsHtml } from './agents.mjs?v=sm-57';
-import { SPANS, dayOf, inSpan, measured, spanOf, unpack } from './span.mjs?v=sm-57';
+import { esc, mins } from './draw.mjs?v=sm-58';
+import { plural, loginWord, modelWord } from './model.mjs?v=sm-58';
+import { areas, clock } from './project.mjs?v=sm-58';
+import { agentsHtml } from './agents.mjs?v=sm-58';
+import { SPANS, dayOf, inSpan, measured, spanOf, unpack } from './span.mjs?v=sm-58';
 
 const HOUR = 36e5, list = (x) => (Array.isArray(x) ? x : []), num = (x) => (Number.isFinite(x) ? x : 0);
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
@@ -90,14 +90,15 @@ function slide(rows, s, from, now) {
 }
 function who(s, now) {
   const upTo = s.span && !s.span.now ? s.span.to : now, old = upTo !== now; now = upTo;
-  const other = [...new Set(list(s.crew?.logins).map((l) => l.label).filter(Boolean))].join(' or ') || 'Another model';
-  const all = list(s.stats?.sessions).filter((x) => Array.isArray(x) && x.length === 6 && x.slice(3).every(Number.isFinite)), live = s.workersNow.filter((w) => w.since && w.login).map((w) => [w.login, { Opus: 'o', Sonnet: 's' }[modelWord(w.model)] || 'n', w.phase === 'reviewing' ? 'r' : 'b', w.id, Math.round(w.since / 1e3), Math.round(now / 1e3)]);
-  const every = [...all, ...live];
+  const all = list(s.stats?.sessions).filter((x) => Array.isArray(x) && x.length === 6 && x.slice(3).every(Number.isFinite)), live = s.workersNow.filter((w) => w.since && w.login).map((w) => [w.login, { Opus: 'o', Sonnet: 's' }[modelWord(w.model)] || w.model, w.phase === 'reviewing' ? 'r' : 'b', w.id, Math.round(w.since / 1e3), Math.round(now / 1e3)]);
+  const every = [...all, ...live], label = new Map(list(s.crew?.logins).filter((l) => l.label).map((l) => [l.name, l.label]));
+  // 'n' comes from a swarm that doesn't say which model it was: then it is the one that account has now
+  const word = (x) => MODEL[x[1]]?.[1] || (x[1] === 'n' ? (label.has(x[0]) ? modelWord(label.get(x[0])) : 'Another model') : modelWord(x[1]));
   if (!every.length) return sheet('Who worked on what, and when', 'Shown after the first session.', '', 'wide');
-  const from = Math.max(s.span ? s.span.from : now - 9 * HOUR, Math.min(...every.map((x) => x[4] * 1e3))), at = (t) => Math.max(0, Math.min(100, ((t - from) / (now - from)) * 100)), names1 = new Map([...(s.live?.tasks || []), ...s.tasks].map((t) => [t.id, t.title])), title = (id) => names1.get(id) || 'A piece', by = lanes(every, from), long = now - from > 36 * HOUR, least = long ? 0 : 0.25, when = (t) => (long ? `${day(t)}, ${clock(t)}` : clock(t));
-  const row = (name) => `<div class="who"><h3>${esc(loginWord(name))}</h3><div>${by[name].map((l) => `<div class="lane">${l.map((x) => { const a = at(x[4] * 1e3), b = at(x[5] * 1e3); return `<i class="${MODEL[x[1]]?.[0] || 'c3'}${x[2] === 'b' ? '' : ' thin'}" style="left:${a.toFixed(3)}%;width:${Math.max(least, b - a).toFixed(3)}%" data-tip="${esc(`${title(x[3])}: ${x[2] === 'b' ? 'built' : 'checked'} by ${MODEL[x[1]]?.[1] || other}, ${when(x[4] * 1e3)}, ${mins((x[5] - x[4]) * 1e3) === 'now' ? 'under a minute' : mins((x[5] - x[4]) * 1e3)}`)}"></i>`; }).join('')}</div>`).join('')}</div></div>`;
+  const from = Math.max(s.span ? s.span.from : now - 9 * HOUR, Math.min(...every.map((x) => x[4] * 1e3))), at = (t) => Math.max(0, Math.min(100, ((t - from) / (now - from)) * 100)), names1 = new Map([...(s.live?.tasks || []), ...s.tasks].map((t) => [t.id, t.title])), title = (id) => names1.get(id) || 'A piece', by = lanes(every, from), others = [...new Set(Object.values(by).flat(2).map(word))].filter((w) => !['Opus', 'Sonnet'].includes(w)).sort((a, b) => a.startsWith('GPT') - b.startsWith('GPT') || a.localeCompare(b)), paint = (x) => MODEL[x[1]]?.[0] || `c${3 + (others.indexOf(word(x)) % 5)}`, long = now - from > 36 * HOUR, least = long ? 0 : 0.25, when = (t) => (long ? `${day(t)}, ${clock(t)}` : clock(t));
+  const row = (name) => `<div class="who"><h3>${esc(loginWord(name))}</h3><div>${by[name].map((l) => `<div class="lane">${l.map((x) => { const a = at(x[4] * 1e3), b = at(x[5] * 1e3); return `<i class="${paint(x)}${x[2] === 'b' ? '' : ' thin'}" style="left:${a.toFixed(3)}%;width:${Math.max(least, b - a).toFixed(3)}%" data-tip="${esc(`${title(x[3])}: ${x[2] === 'b' ? 'built' : 'checked'} by ${word(x)}, ${when(x[4] * 1e3)}, ${mins((x[5] - x[4]) * 1e3) === 'now' ? 'under a minute' : mins((x[5] - x[4]) * 1e3)}`)}"></i>`; }).join('')}</div>`).join('')}</div></div>`;
   const names = Object.keys(by).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-  return sheet('Who worked on what, and when', 'Each bar is one session. Thick bars build, thin ones check. Point at a bar, or tap it, to see the piece.' + (long ? ' Slide sideways, or press Earlier, for the days before.' : ''), `<ul class="key"><li><i class="c1"></i>Opus</li><li><i class="c2"></i>Sonnet</li>${every.some((x) => x[1] === 'n') ? `<li><i class="c3"></i>${esc(other)}</li>` : ''}</ul>${long ? slide(names.map(row).join(''), s, from, now) : `${names.map(row).join('')}<div class="hours"><span>${esc(clock(from))}</span><span>${esc(clock(from + (now - from) / 2))}</span><span>${old ? esc(clock(now - 1)) : 'now'}</span></div>`}${long ? whoByDay(s, now, every) : ''}`, 'wide');
+  return sheet('Who worked on what, and when', 'Each bar is one session. Thick bars build, thin ones check. Point at a bar, or tap it, to see the piece.' + (long ? ' Slide sideways, or press Earlier, for the days before.' : ''), `<ul class="key"><li><i class="c1"></i>Opus</li><li><i class="c2"></i>Sonnet</li>${others.map((w, i) => `<li><i class="c${3 + (i % 5)}"></i>${esc(w)}</li>`).join('')}</ul>${long ? slide(names.map(row).join(''), s, from, now) : `${names.map(row).join('')}<div class="hours"><span>${esc(clock(from))}</span><span>${esc(clock(from + (now - from) / 2))}</span><span>${old ? esc(clock(now - 1)) : 'now'}</span></div>`}${long ? whoByDay(s, now, every) : ''}`, 'wide');
 }
 const REASON = { tests: 'A test failed', together: 'Didn’t fit with newer pieces', files: 'Touched another worker’s files', review: 'The check found mistakes', owner: 'Changes were asked for', other: 'Something else' };
 function reasons(s) {

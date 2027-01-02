@@ -54,7 +54,7 @@ export function inSpan(s, h, span) {
     stats: {
       ...s.stats, sent: many(back.map((b) => b.why)), faults: many(h.faults.filter((f) => here(f.at)).map((f) => f.type)), faultsFrom: h.faults[0]?.at ?? null, models: group('model'), accounts: group('login'),
       stages: { of: full.length, wait: mins(full.map((t) => t.started - t.created)), build: mins(full.map((t) => use(t).build)), check: mins(full.map((t) => use(t).check)), going: mins(full.filter((t) => t.queued).map((t) => t.finished - t.queued)), between: mins(full.map((t) => Math.max(0, (t.queued || t.finished) - t.started - use(t).build - use(t).check))) },
-      sessions: runs.filter((r) => r.task != null && r.login).map((r) => [r.login, r.model === 'opus' ? 'o' : r.model === 'sonnet' ? 's' : 'n', r.build ? 'b' : 'r', r.task, Math.round(r.start / 1e3), Math.round(r.end / 1e3)]),
+      sessions: runs.filter((r) => r.task != null && r.login).map((r) => [r.login, r.model === 'opus' ? 'o' : r.model === 'sonnet' ? 's' : r.model || 'n', r.build ? 'b' : 'r', r.task, Math.round(r.start / 1e3), Math.round(r.end / 1e3)]),
       trains: h.trains.filter((t) => here(t.end)).map((t) => ({ start: t.start, end: t.end, ids: Array(t.n).fill(0), ok: t.ok })),
     },
   };

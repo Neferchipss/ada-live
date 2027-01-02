@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { claudePlan, codexHomes, codexWindows, extraLogins, googleHomes, oneEach } from '../collector/lib/accounts.mjs';
-import { logins, limitWarnings, loginWord } from '../docs/model.mjs';
+import { logins, limitWarnings, loginWord, modelWord } from '../docs/model.mjs';
 
 const now = Date.parse('2027-01-02T17:00:00Z'), later = now / 1000 + 3600;
 
@@ -60,4 +60,8 @@ test('Google accounts get rings with their plan, after Claude and ChatGPT', () =
 test('a Claude login he gave up is left out', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'chomes-'));
   try { for (const n of [2, 5]) fs.mkdirSync(path.join(home, `.claude-acct${n}`)); assert.deepEqual(extraLogins([], [5], home).map((a) => a.label), ['Claude · 2']); } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('ChatGPT’s models go by their own names', () => {
+  assert.deepEqual(['sol', 'terra', 'Sol-6.2', 'astra-6.3', 'neon', 'sonnet', 'opus', undefined].map(modelWord), ['GPT 6.1 Sol', 'GPT 6.1 Terra', 'GPT 6.2 Sol', 'GPT 6.3 Astra', 'Neon', 'Sonnet', 'Opus', 'Sonnet']);
 });

@@ -1,8 +1,8 @@
 // One project's own page: a map of its areas with the workers in them, the team by account, and what is new.
 // The swarm sends the areas, the map and the colours (`page` in the project's ada-swarm.json); nothing about a project is written here.
 // Every value that comes from a snapshot goes through esc(), and names used in styles are checked.
-import { esc, icon, mins } from './draw.mjs?v=sm-57';
-import { plural, loginWord, modelWord } from './model.mjs?v=sm-57';
+import { esc, icon, mins } from './draw.mjs?v=sm-58';
+import { plural, loginWord, modelWord } from './model.mjs?v=sm-58';
 
 const list = (x) => (Array.isArray(x) ? x : []);
 const WORD = /^[a-z][a-z0-9-]{0,30}$/, COLOUR = /^#[0-9a-f]{6}$/i, FONT = /^[A-Za-z][A-Za-z0-9 ]{0,40}$/;
@@ -76,7 +76,7 @@ export function team(s, now = Date.now()) {
   return names.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).map((name) => {
     const mine = s.workersNow.filter((w) => w.login === name).map((w) => ({ ...w, words: s.page?.words })), want = seats[name] || { opus: 0, sonnet: 0 }, l = info.get(name), did = s.stats?.accounts?.[name];
     const free = Object.fromEntries(['opus', 'sonnet'].map((k) => [k, Math.max(0, (Number(want[k]) || 0) - mine.filter((w) => (w.model === 'opus') === (k === 'opus')).length)]));
-    const n = free.opus + free.sonnet, kinds = [free.opus && `${free.opus} Opus`, free.sonnet && `${free.sonnet} ${l?.label || 'Sonnet'}`].filter(Boolean).join(' and ');
+    const n = free.opus + free.sonnet, kinds = [free.opus && `${free.opus} Opus`, free.sonnet && `${free.sonnet} ${modelWord(l?.label)}`].filter(Boolean).join(' and ');
     const why = !n || !s.running ? '' : l && !l.free ? ` Its limit is reached${l.full > now ? `, full again at ${clock(l.full)}` : ''}.` : ' No piece is ready for them right now.';
     return { name, title: loginWord(name), workers: mine, free: n ? `${n === 1 ? 'One place is' : `${n} places are`} free: ${kinds}.${why}` : '',
       note: [did && `${plural(did.done, 'piece')} finished, ${share(did.first, did.done)} right the first time`, Number.isFinite(l?.session) && `${l.session}% of its 5 hours used`, Number.isFinite(l?.week) && `${l.week}% of its week`].filter(Boolean).join(' · ').replaceAll(' · ', ', ') };

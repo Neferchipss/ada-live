@@ -94,8 +94,9 @@ export function swarmLine(s) {
 
 /** claude2 -> Claude 2, the way he says it. */
 export const loginWord = (n) => String(n || '').replace(/^codex(?=\d*$)/, 'ChatGPT ').trim().replace(/^(claude|gemini)(\d*)$/, (_, n, d) => `${n} ${d || 1}`).replace(/^[a-z]/, (c) => c.toUpperCase());
-/** Opus, Sonnet, or another maker's model by its own name. */
-export const modelWord = (m) => (m === 'opus' ? 'Opus' : !m || ['sonnet', 'haiku'].includes(m) ? 'Sonnet' : String(m).replace(/^[a-z]/, (c) => c.toUpperCase()));
+const GPT = /^(sol|terra|astra|luna)(?:-(\d+(?:\.\d+)?))?$/i;
+/** Opus, Sonnet, or another maker's model by its own name. ChatGPT's come with their number: sol-6.2 -> GPT 6.2 Sol. Without one it is 6.1, the first we had. */
+export const modelWord = (m) => GPT.test(m || '') ? String(m).replace(GPT, (_, n, v) => `GPT ${v || '6.1'} ${n.charAt(0).toUpperCase()}${n.slice(1).toLowerCase()}`) : (m === 'opus' ? 'Opus' : !m || ['sonnet', 'haiku'].includes(m) ? 'Sonnet' : String(m).replace(/^[a-z]/, (c) => c.toUpperCase()));
 
 // ---------- limits ----------
 export const HIGH = 70;
