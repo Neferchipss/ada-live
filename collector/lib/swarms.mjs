@@ -37,7 +37,7 @@ export function readSwarms({ home = SWARM_HOME, now = Date.now() } = {}) {
       const running = v.running === true && now - v.at < FRESH_MS;
       if (!running && now - last > KEEP_MS) continue;
       const kept = v.art?.length ? artKept(path.join(root, d.name, 'state.db')) : [];
-      withCards(kept, v.art); withSteps(kept, v.art, v.tasks); if (v.dir) withModels(v.art || [], kept, { dir: v.dir, root: path.join(root, d.name) }); withVoices(v.art || [], kept, path.join(root, d.name));
+      withCards(kept, v.art); withSteps(kept, v.art, v.tasks); withOpen(v.art || [], v.tasks, openTasks(path.join(root, d.name, 'state.db'))); if (v.dir) withModels(v.art || [], kept, { dir: v.dir, root: path.join(root, d.name) }); withVoices(v.art || [], kept, path.join(root, d.name));
       const agents = agentWork(path.join(root, d.name, 'state.db')); // what each agent did so far
       const { at, ...rest } = v; // `at` moves every 2 s and would make every snapshot look new
       out.push({ ...rest, ...(agents ? { agents } : {}), running, last });
@@ -50,6 +50,15 @@ export function readSwarms({ home = SWARM_HOME, now = Date.now() } = {}) {
 function artKept(file) {
   if (!fs.existsSync(file)) return [];
   try { const db = new DatabaseSync(file, { readOnly: true }); try { return JSON.parse(db.prepare("SELECT v FROM kv WHERE k='art'").get()?.v || '[]'); } finally { db.close(); } } catch { return []; /* busy: the next look has them */ }
+}
+/** The tasks that are not finished, also those the page doesn't get, such as the ones on hold. */
+function openTasks(file) {
+  try { const db = new DatabaseSync(file, { readOnly: true }); try { return new Set(db.prepare("SELECT id FROM tasks WHERE status NOT IN ('done','replaced','cancelled')").all().map((r) => r.id)); } finally { db.close(); } } catch { return new Set(); }
+}
+/** open: how many tasks of a step are unfinished and not in the page's list. Without it they would look finished. */
+export function withOpen(art, tasks, open) {
+  const here = new Set(tasks.map((t) => t.id));
+  for (const a of art) if (Array.isArray(a.steps)) a.steps = a.steps.map((s) => { const n = (s.tasks || []).filter((id) => open.has(id) && !here.has(id)).length; return n ? { ...s, open: n } : s; });
 }
 /** A team that was started before cards existed doesn't hand them on yet. */
 function withCards(kept, art) {

@@ -1,19 +1,19 @@
 // One project's own page. It opens the same sealed feed as the main dashboard and shows the project that has a page.
-import * as M from '../model.mjs?v=sm-47';
-import * as D from '../draw.mjs?v=sm-47';
-import * as P from '../project.mjs?v=sm-47';
-import * as S from '../stats.mjs?v=sm-47';
-import * as A from '../art.mjs?v=sm-47';
-import * as L from '../devlog.mjs?v=sm-47';
-import { isBuilt, levelPage } from '../design.mjs?v=sm-47';
-import { researchHtml } from '../research.mjs?v=sm-47';
-import { filmStore } from './films.mjs?v=sm-47';
-import { openFeed } from './feed.mjs?v=sm-47';
-import { modelStore } from './models.mjs?v=sm-47';
-import { thumbStore } from './thumbs.mjs?v=sm-47';
-import { viewer } from './viewer.mjs?v=sm-47';
-import { voicePlayer } from './voices.mjs?v=sm-47';
-import { standing, travels } from '../moves.mjs?v=sm-47';
+import * as M from '../model.mjs?v=sm-48';
+import * as D from '../draw.mjs?v=sm-48';
+import * as P from '../project.mjs?v=sm-48';
+import * as S from '../stats.mjs?v=sm-48';
+import * as A from '../art.mjs?v=sm-48';
+import * as L from '../devlog.mjs?v=sm-48';
+import { asArt, asDesign, isBuilt, levelPage } from '../design.mjs?v=sm-48';
+import { researchHtml } from '../research.mjs?v=sm-48';
+import { filmStore } from './films.mjs?v=sm-48';
+import { openFeed } from './feed.mjs?v=sm-48';
+import { modelStore } from './models.mjs?v=sm-48';
+import { thumbStore } from './thumbs.mjs?v=sm-48';
+import { viewer } from './viewer.mjs?v=sm-48';
+import { voicePlayer } from './voices.mjs?v=sm-48';
+import { standing, travels } from '../moves.mjs?v=sm-48';
 
 const { esc, icon, mins } = D, $ = (s) => document.querySelector(s);
 let feed = null, models = null, thumbs = null, view3d = null, voices = null, films = null, data = null, now = 0, newsShown = 8, peek = null, replying = '', busy = '', picBusy = false, dressed = '', area = '', allNotes = false, drawnAt = 0, kind = '', phase = '', screen = 0, editing = 0, goBuilt = 0;
@@ -32,10 +32,11 @@ function put(el, html) {
 const text = (el, s) => { if (el && el.textContent !== s) el.textContent = s; };
 const ago = (t) => { const m = mins(Date.now() - t); return m === 'now' ? 'just now' : `${m} ago`; };
 
-/** The entries of the art page, with what he has just answered here. A chosen voice is taken from the laptop again a little after it was saved. */
+/** The entries as the open page shows them: concepts in Design, the real thing in Art. With what he has just answered here. A chosen voice is taken from the laptop again a little after it was saved. */
 function itemsOf(s) {
   for (const [k, x] of voiced) if (x.sure && Date.now() - x.sure > 20e3) voiced.delete(k);
-  return A.items(s, answered, changed, voiced);
+  const l = A.items(s, answered, changed, voiced), { design, art } = where();
+  return design ? l.map(asDesign) : art ? l.map(asArt) : l;
 }
 /** #art, #design, #devlog, #research, #stats, #name and #name/stats: which project, and which of its pages. */
 export function where(hash = location.hash) {
@@ -120,10 +121,10 @@ function render() {
   $('.line')?.classList.toggle('off', old);
   if (!s) { dress(null); text($('title'), 'Project'); put(root, '<p class="muted">No project with its own page is running on the laptop.</p>'); return; }
   dress(s); text($('title'), `${s.name}: ${s.counts.done} of ${s.counts.total}`);
-  const every = itemsOf(s), arts = every.filter(isBuilt), askArt = A.waitingOn(arts, { design: false }).length, asks = A.waiting(every).length, reads = A.toRead(every).length, hear = A.toHear(every).length, todo = asks + reads + hear, on = art ? 'art' : design ? 'design' : stats ? 'stats' : devlog ? 'devlog' : research ? 'research' : '';
-  put($('#pages'), [['', 'Overview'], ...(Array.isArray(s.devlog) ? [['devlog', 'Devlog']] : []), ...(Array.isArray(s.art) ? [['design', 'Design'], ['art', 'Art']] : []),  ...(papers.length ? [['research', 'Research']] : []), ['stats', 'Stats']].map(([v, name]) => `<a href="#${esc(v ? (where().name ? `${where().name}/${v}` : v) : where().name)}"${on === v ? ' aria-current="page"' : ''}>${name}${v === 'design' && todo - askArt ? `<b class="n" aria-label="${todo - askArt} waiting for you">${todo - askArt}</b>` : v === 'art' && askArt ? `<b class="n" aria-label="${askArt} waiting for you">${askArt}</b>` : ''}</a>`).join(''));
-  if (art) { if ($('#piece').open) drawPiece(s); renderArt(s, root, arts, { design: false }); flushWants(); return; }
-  if (design) { if ($('#piece').open) drawPiece(s); renderArt(s, root, every, { design: true, url: levelPage(data.research, s.name) }); flushWants(); return; }
+  const every = itemsOf(s), arts = every.filter(isBuilt), askArt = A.askedOn(every, { design: false }).length, asks = A.waiting(every).length, reads = A.toRead(every).length, hear = A.toHear(every).length, todo = asks + reads + hear, on = art ? 'art' : design ? 'design' : stats ? 'stats' : devlog ? 'devlog' : research ? 'research' : '';
+  put($('#pages'), [['', 'Overview'], ...(Array.isArray(s.devlog) ? [['devlog', 'Devlog']] : []), ...(Array.isArray(s.art) ? [['design', 'Design'], ['art', 'Art']] : []),  ...(papers.length ? [['research', 'Research']] : []), ['stats', 'Stats']].map(([v, name]) => `<a href="#${esc(v ? (where().name ? `${where().name}/${v}` : v) : where().name)}"${on === v ? ' aria-current="page"' : ''}>${name}</a>`).join(''));
+  if (art) { if ($('#piece').open) drawPiece(s); renderArt(s, root, arts, { design: false, asks: phase === 'asks' }); flushWants(); return; }
+  if (design) { if ($('#piece').open) drawPiece(s); renderArt(s, root, every, { design: true, asks: phase === 'asks', url: levelPage(data.research, s.name) }); flushWants(); return; }
   if (devlog) { if ($('#piece').open) drawPiece(s); renderDevlog(s, root); flushWants(); return; }
   if (research) { if ($('#piece').open) drawPiece(s); put(root, `<header class="s-head"><h1>Research</h1><p>Everything looked up for ${esc(s.name)}, the newest first. Each one opens as its own page.</p></header>${researchHtml(papers, '', { heads: false, arrow: 'right' })}`); return; }
   if (stats) { renderStats(s, root); if ($('#piece').open) drawPiece(s); return; }
@@ -161,7 +162,7 @@ function render() {
   if (part('strip')) { if (put(part('strip'), P.stripHtml(strip, now))) watchStrip(part('strip')); drawStrip(s); }
   put(part('coach'), P.coachHtml(s, now)); put(part('feed'), feedHtml(s));
   const open = [...part('notes').querySelectorAll('details[open]')].map((d) => d.dataset.why);
-  const look = todo ? `<article class="note"><div class="kind look">${icon('eye')}${todo > askArt ? 'Design' : 'Art'}</div><p>${[asks ? `${asks === 1 ? 'One picture waits' : `${asks} pictures wait`} for your yes.` : '', reads ? `${reads === 1 ? 'One card waits' : `${reads} cards wait`} for you.` : '', needVoice(hear)].filter(Boolean).join(' ')}</p><div class="acts"><a class="b" href="#${esc(`${where().name ? `${where().name}/` : ''}${todo > askArt ? 'design' : 'art'}`)}">Look at ${todo === 1 ? 'it' : 'them'}</a></div></article>` : '';
+  const look = todo ? `<article class="note"><div class="kind look">${icon('eye')}${todo > askArt ? 'Design' : 'Art'}</div><p>${[asks ? `${asks === 1 ? 'One picture waits' : `${asks} pictures wait`} for your yes.` : '', reads ? `${reads === 1 ? 'One card waits' : `${reads} cards wait`} for you.` : '', needVoice(hear)].filter(Boolean).join(' ')}</p><div class="acts"><a class="b" data-asks href="#${esc(`${where().name ? `${where().name}/` : ''}${todo > askArt ? 'design' : 'art'}`)}">Look at ${todo === 1 ? 'it' : 'them'}</a></div></article>` : '';
   if (put(part('notes'), look + (look && !mine.length ? '' : notesHtml(mine)))) { for (const t of part('notes').querySelectorAll('textarea')) t.value = drafts.get(t.dataset.draft) || ''; for (const d of part('notes').querySelectorAll('details')) d.open = open.includes(d.dataset.why); }
   if (part('blocks')) { put(part('blocks'), s.blocks.map(blockHtml).join('')); for (const el of part('blocks').querySelectorAll('[data-bars]')) put(el, D.bars(s.blocks[el.dataset.bars].bars, el.clientWidth || 220, '', 90, false)); }
   if ($('#piece').open) drawPiece(s);
@@ -188,8 +189,8 @@ function renderArt(s, root, l, page) {
   const w = A.waitingOn(l, page), on = w.find((a) => a.id === screen) || w[0] || null, live = feed.isLive(), key = on && `a${on.id}`;
   put(root, `<!--${esc(JSON.stringify([s.id, A.shape(l, on, page)]))}-->${A.pageHtml(s, l, kind, on, page)}`);
   const part = (n) => root.querySelector(`[data-part="${n}"]`);
-  text(part('sum'), A.sumLine(l, page)); put(part('hear'), hear && page.design ? `<b>${hear}</b> ` : '');
-  put(part('kinds'), A.kindsHtml(l, kind)); put(part('phases'), A.phasesHtml(phase, heard && page.design, page));
+  text(part('sum'), A.sumLine(l, page)); put(part('hear'), page.asks && hear && page.design ? `<b>${hear}</b> ` : '');
+  put(part('kinds'), A.kindsHtml(l, kind)); put(part('phases'), A.phasesHtml(phase, heard && page.design, page, A.askedOn(l, page).length + (page.design ? A.toRead(l).length : 0)));
   if (put(part('gallery'), A.galleryHtml(l, kind, phase, on?.id, page))) {
     wallWatch?.disconnect(); onWall.clear();
     wallWatch = new IntersectionObserver((es) => { for (const x of es) onWall[x.isIntersecting ? 'add' : 'delete'](x.target); }, { rootMargin: '200px 0px' });
@@ -205,23 +206,23 @@ function renderArt(s, root, l, page) {
     put(part('voices'), voiceRow(s, on));
   }
   put(part('happened'), A.storyHtml(l, now));
-  for (const a of l) { const el = root.querySelector(`[data-tile="${a.id}"]`); if (el) put(el, A.underHtml(a)); const v = root.querySelector(`[data-voices="${a.id}"]`); if (v) put(v, voiceRow(s, a)); }
+  for (const a of l) { const el = root.querySelector(`[data-tile="${a.id}"]`); if (el) put(el, A.underHtml(a, page)); const v = root.querySelector(`[data-voices="${a.id}"]`); if (v) put(v, voiceRow(s, a)); }
   paintVoices();
   // every entry's picture is asked for, those on the screen first
   const places = [...root.querySelectorAll('[data-see]')].sort((x, y) => onWall.has(y) - onWall.has(x)), models3d = [];
   for (const el of places) {
     const a = l.find((x) => x.id === Number(el.dataset.see));
     if (!a) continue;
-    const f = A.faceOn(a, page);
+    const f = A.face(a);
     let src = f ? artPicture(s, f) : '';
     // where there is a model, the model itself is the picture
-    if (!page.design && A.fromModel(a)) { models3d.push(a); src = thumbs.src(`${s.id}:m${a.id}`) || src; }
+    if (A.fromModel(a)) { models3d.push(a); src = thumbs.src(`${s.id}:m${a.id}`) || src; }
     setPicture(el, src);
   }
   if (alive && !alive.place.isConnected) stopAlive();
   if (l.some(A.hasModel)) {
     models?.fill(s, l.filter(A.hasModel)); // the missing models come in quietly, so that they open at once
-    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-47').catch(() => { warm = false; }), 1500); }
+    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-48').catch(() => { warm = false; }), 1500); }
   }
   takePictures(s, models3d);
 }
@@ -268,7 +269,7 @@ let alive = null, soon = 0, middle = 0, card3d = null;
 const mouse = () => matchMedia('(hover:hover) and (pointer:fine)').matches, calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 async function cardStudio(room) {
   if (card3d) return card3d;
-  const { makeStudio } = await import('./turntable.mjs?v=sm-47');
+  const { makeStudio } = await import('./turntable.mjs?v=sm-48');
   if (card3d) return card3d;
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden', 'true'); room.append(canvas);
@@ -471,9 +472,10 @@ function tap(e) {
   else if ((b = hit('model'))) show({ art: Number(b.dataset.model) });
   else if ((b = hit('look'))) { peek.look = b.dataset.look; render(); }
   else if ((b = hit('pick'))) { const on = itemsOf(s).find((x) => x.id === Number($('#own [data-part="big"]').dataset.art)); if (on) picks.set(`${on.id}:${on.q.n}`, Number(b.dataset.pick)); render(); }
-  else if ((b = hit('screen'))) { const up = 'up' in b.dataset; screen = Number(b.dataset.screen); if ($('#piece').open) $('#piece').close(); render(); if (up) document.querySelector('.screen')?.scrollIntoView({ block: 'start' }); }
+  else if ((b = hit('screen'))) { const up = 'up' in b.dataset; screen = Number(b.dataset.screen); phase = 'asks'; kind = ''; if ($('#piece').open) $('#piece').close(); render(); if (up) document.querySelector('.screen')?.scrollIntoView({ block: 'start' }); }
   else if ((b = hit('kind'))) { kind = b.dataset.kind; render(); }
   else if ((b = hit('phase'))) { phase = b.dataset.phase; render(); }
+  else if (hit('asks')) { phase = 'asks'; kind = ''; }
   else if ((b = hit('built'))) { e.preventDefault(); goBuilt = Number(b.dataset.built); kind = ''; phase = ''; location.hash = `#${where().name ? `${where().name}/` : ''}art`; }
   else if ((b = hit('art'))) show({ art: Number(b.dataset.art), dot: Number(b.dataset.dot) || 0 });
   else if ((b = hit('piece'))) show({ task: Number(b.dataset.piece) });

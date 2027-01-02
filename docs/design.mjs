@@ -7,11 +7,11 @@ export const isLevel = (a) => /^level design$/i.test(a?.group || '');
 export const isDesignLink = (r) => / design$/i.test(r?.group || '');
 export const levelPage = (research, name) => list(research).find((r) => r.group === `${name} design` && r.url)?.url || '';
 export const slug = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-/** There is a real thing to look at: a 3D model, or every step is done. */
-export const isBuilt = (a) => typeof a?.model?.v === 'string' || (list(a?.track).length > 0 && a.track.every((k) => k.st === 'done'));
-/** An entry as Design shows it: the pictures of the real thing are left out, so that its concept stands for it. */
-export const asDesign = (a) => ({ ...a, rounds: list(a.rounds).filter((r) => r.kind !== 'asset') });
-/** An entry as Art shows it: a picture of the real thing, when there is one. */
-export const asArt = (a) => { const real = list(a.rounds).filter((r) => r.kind === 'asset' && list(r.pics).length); return real.length ? { ...a, rounds: real, state: a.q?.kind === 'asset' ? a.state : 'made' } : a; };
+/** There is a real thing to look at: a 3D model, or every step is done. built: what was known before a page took the model away. */
+export const isBuilt = (a) => a?.built ?? (typeof a?.model?.v === 'string' || (list(a?.track).length > 0 && a.track.every((k) => k.st === 'done')));
+/** An entry as Design shows it, on its card and in its window: no model and no picture of the real thing, only its concept. */
+export const asDesign = (a) => ({ ...a, built: isBuilt(a), model: null, rounds: list(a.rounds).filter((r) => r.kind !== 'asset') });
+/** An entry as Art shows it: its model and the pictures of the real thing, never a concept. */
+export const asArt = (a) => ({ ...a, built: isBuilt(a), rounds: list(a.rounds).filter((r) => r.kind === 'asset') });
 /** Which questions belong on a page: about a concept in Design, about the real thing in Art. */
 export const asksHere = (a, design) => (a.q?.kind === 'asset' && isBuilt(a)) !== design;
