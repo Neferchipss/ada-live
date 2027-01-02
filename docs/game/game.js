@@ -1,25 +1,29 @@
 // One project's own page. It opens the same sealed feed as the main dashboard and shows the project that has a page.
-import * as M from '../model.mjs?v=sm-65';
-import * as D from '../draw.mjs?v=sm-65';
-import * as P from '../project.mjs?v=sm-65';
-import * as S from '../stats.mjs?v=sm-65';
-import * as A from '../art.mjs?v=sm-65';
-import * as L from '../devlog.mjs?v=sm-65';
-import { asArt, asDesign, isBuilt, isShown, levelPage } from '../design.mjs?v=sm-65';
-import { researchHtml } from '../research.mjs?v=sm-65';
-import { filmStore } from './films.mjs?v=sm-65';
-import { openFeed } from './feed.mjs?v=sm-65';
-import { modelStore } from './models.mjs?v=sm-65';
-import { thumbStore } from './thumbs.mjs?v=sm-65';
-import { viewer } from './viewer.mjs?v=sm-65';
-import { voicePlayer } from './voices.mjs?v=sm-65';
-import { standing, travels } from '../moves.mjs?v=sm-65';
+import * as M from '../model.mjs?v=sm-66';
+import * as D from '../draw.mjs?v=sm-66';
+import * as P from '../project.mjs?v=sm-66';
+import * as S from '../stats.mjs?v=sm-66';
+import * as A from '../art.mjs?v=sm-66';
+import * as L from '../devlog.mjs?v=sm-66';
+import { asArt, asDesign, isBuilt, isShown, levelPage } from '../design.mjs?v=sm-66';
+import { researchHtml } from '../research.mjs?v=sm-66';
+import { filmStore } from './films.mjs?v=sm-66';
+import { openFeed } from './feed.mjs?v=sm-66';
+import { modelStore } from './models.mjs?v=sm-66';
+import { thumbStore } from './thumbs.mjs?v=sm-66';
+import { viewer } from './viewer.mjs?v=sm-66';
+import { voicePlayer } from './voices.mjs?v=sm-66';
+import { standing, travels } from '../moves.mjs?v=sm-66';
 
 const { esc, icon, mins } = D, $ = (s) => document.querySelector(s);
 let feed = null, models = null, thumbs = null, view3d = null, voices = null, films = null, data = null, now = 0, newsShown = 8, peek = null, replying = '', busy = '', picBusy = false, dressed = '', area = '', drawnAt = 0, kind = '', phase = '', screen = 0, editing = 0, goBuilt = 0;
 const drafts = new Map(), said = new Map(), pics = new Map(), picks = new Map(), answered = new Map(), changed = new Map(), voiced = new Map(), shown = new Map(); // shown: day -> what is large there, pics: picture -> { at, src, asked }, answered: art and version -> yes or no, changed: art -> its card as he sent it, voiced: art -> the voice he chose here
 const inView = new Set(); // tasks whose picture in the long row can be seen right now
 
+const unfoldedParts = new Set(); // what he unfolded on the first page stays open when it is drawn again
+const roomsOf = (l) => l.map((a) => `<button type="button" class="room" data-area="${a.id}"></button>`).join('');
+const plan = (l, map) => `<div class="plan${map ? '' : ' loose'}">${roomsOf(l)}</div>`;
+const fold = (a) => `<details data-fold="${a.id}"><summary data-sum="${a.id}"></summary><div data-list="${a.id}"></div></details>`;
 function put(el, html) {
   if (!el || el.drawn === html) return false;
   let back = null;
@@ -120,33 +124,34 @@ function render() {
   if (devlog) { if ($('#piece').open) drawPiece(s); renderDevlog(s, root); flushWants(); return; }
   if (research) { if ($('#piece').open) drawPiece(s); put(root, `<header class="s-head"><h1>Research</h1><p>Everything looked up for ${esc(s.name)}, the newest first. Each one opens as its own page.</p></header>${researchHtml(papers, '', { heads: false, arrow: 'right' })}`); return; }
   if (stats) { renderStats(s, root); if ($('#piece').open) drawPiece(s); return; }
-  const rooms = P.areas(s), wide = P.rows(s.page.map?.wide), tall = P.rows(s.page.map?.tall), crew = P.team(s, now);
+  const rooms = P.areas(s), near = P.parts(s), shown = near.length ? near : rooms, folded = near.length ? rooms : [], awake = (c) => !c.off, wide = P.rows(s.page.map?.wide), tall = P.rows(s.page.map?.tall), crew = P.team(s, now);
   const all = [...s.merging, ...s.finishedTasks], news = all.slice(0, newsShown), groups = P.newsGroups(news, now), strip = P.pictured(s);
-  const shape = ['overview', P.dotWords(s), s.id, rooms.map((a) => a.id), wide, tall, crew.map((c) => [c.name, c.workers.map((w) => w.id)]), groups.map((g) => [g.name, g.tasks.map((t) => t.id)]), !!s.blocks.length, strip.length > 0];
+  const shape = ['overview', P.dotWords(s), s.id, shown.map((a) => a.id), rooms.map((a) => a.id), wide, tall, crew.map((c) => [c.name, c.off, c.workers.map((w) => w.id)]), groups.map((g) => [g.name, g.tasks.map((t) => t.id)]), !!s.blocks.length, strip.length > 0];
   put(root, `<!--${esc(JSON.stringify(shape))}--><div class="hero"><div class="h-text"><h1>${esc(s.name)}</h1><p class="h-line">${esc(s.page.line || '')}</p><p class="h-n" data-part="count"></p><p class="h-now" data-part="now"></p><dl class="tally" data-part="tally"></dl><div class="acts" data-part="acts"></div></div>`
-    + `<figure class="yard"><div class="plan${wide && tall ? '' : ' loose'}">${rooms.map((a) => `<button type="button" class="room" data-area="${a.id}"></button>`).join('')}</div><figcaption>${icon('spark')}A room gets brighter as its pieces go in. ${esc(P.dotWords(s))} Press a room to look inside.</figcaption></figure></div>`
+    + `<figure class="yard">${near.length ? `<h2>${esc(s.focus.name)}</h2><div class="plan near">${roomsOf(near)}</div>` : plan(rooms, wide && tall)}<figcaption>${icon('spark')}A room gets brighter as its pieces go in. ${esc(P.dotWords(s))} Press a room to look inside.</figcaption>${near.length ? `<details class="whole" data-fold="map"><summary>The whole game</summary>${plan(rooms, wide && tall)}</details>` : ''}</figure></div>`
     + `<div class="stitch halves"><section class="book"><h2>New in the game</h2>${groups.length ? groups.map((g) => `<h3>${esc(g.name)}</h3>${g.tasks.map((t) => `<div data-news="${t.id}"></div>`).join('')}`).join('') : '<p class="none">Nothing is in yet. The first pieces show up here with a picture.</p>'}${all.length > newsShown ? '<button type="button" class="b" data-more>Show more</button>' : ''}</section>`
     + `<div class="h-side"><section><h2>Just happened</h2><div data-part="feed"></div></section></div></div>`
-    + `<section class="stitch"><h2>The team, live</h2>${crew.map((c) => `<div class="acc${c.rests ? ' rests' : ''}"><div class="acc-h" data-acc="${esc(c.name)}"></div>${c.workers.length ? `<div class="seats">${c.workers.map((w) => `<div data-seat="${Number(w.id)}"></div>`).join('')}</div>` : ''}</div>`).join('')}<div class="coach" data-part="coach"></div></section>`
+    + `<section class="stitch"><h2>The team, live</h2>${crew.some((c) => c.off) ? `<h3 class="sub">Active<span>${crew.filter((c) => awake(c) && c.name !== 'handed in').length}</span></h3>` : ''}${crew.filter(awake).map((c) => `<div class="acc${c.rests ? ' rests' : ''}"><div class="acc-h" data-acc="${esc(c.name)}"></div>${c.workers.length ? `<div class="seats">${c.workers.map((w) => `<div data-seat="${Number(w.id)}"></div>`).join('')}</div>` : ''}</div>`).join('') || '<p class="none-on">No account is working right now.</p>'}${crew.some((c) => c.off) ? `<h3 class="sub">Inactive<span>${crew.filter((c) => c.off).length}</span></h3><div class="offs">${crew.filter((c) => c.off).map((c) => `<div data-acc="${esc(c.name)}"></div>`).join('')}</div>` : ''}<div class="coach" data-part="coach"></div></section>`
     + `<section class="stitch"><h2>The merge train</h2><p class="lede">Finished pieces go into the game together. Every test runs on the whole train. If one fails, the train turns back and is split, until the piece that doesn’t fit is found.</p><div class="train" data-part="train"></div></section>`
     + `<section class="stitch"><h2>The task board</h2><div class="chips" role="group" aria-label="Show one part of the game" data-part="filter"></div><div class="board" data-part="board"></div></section>`
     + (strip.length ? '<section class="stitch"><h2>How it came together</h2><p class="lede">One picture of every finished piece, the newest first. Swipe or scroll sideways.</p><ol class="strip" data-part="strip" tabindex="0" aria-label="Pictures of finished pieces"></ol></section>' : '')
-    + `<section class="stitch"><h2>Every piece</h2><div class="pieces">${rooms.map((a) => `<div data-list="${a.id}"></div>`).join('')}</div></section>${s.blocks.length ? '<section class="stitch"><h2>Good to know</h2><div class="blocks" data-part="blocks"></div></section>' : ''}`);
-  const part = (n) => root.querySelector(`[data-part="${n}"]`), plan = root.querySelector('.plan');
-  plan.style.setProperty('--wide', wide || 'none'); plan.style.setProperty('--tall', tall || 'none');
+    + `<section class="stitch"><h2>Every piece</h2><div class="pieces">${shown.map(fold).join('')}</div>${folded.length ? `<details class="whole" data-fold="all"><summary>The whole game</summary><div class="pieces">${folded.map(fold).join('')}</div></details>` : ''}</section>${s.blocks.length ? '<section class="stitch"><h2>Good to know</h2><div class="blocks" data-part="blocks"></div></section>' : ''}`);
+  const part = (n) => root.querySelector(`[data-part="${n}"]`), map = root.querySelector('.plan:not(.near)');
+  map?.style.setProperty('--wide', wide || 'none'); map?.style.setProperty('--tall', tall || 'none');
   put(part('count'), `<b>${s.counts.done}</b><span>of ${s.counts.total} pieces are in the game</span>`);
   text(part('now'), P.sentence(s)); put(part('tally'), P.tally(s));
   const line = said.get(`p${s.id}`);
   put(part('acts'), `${s.running ? `<button type="button" class="b" data-pause="${esc(s.id)}" data-to="${s.paused ? 'resume' : 'pause'}">${icon(s.paused ? 'play' : 'pause')}${s.paused ? 'Resume the team' : 'Pause the team'}</button>` : ''}${line ? `<p class="fine" role="status">${esc(line)}</p>` : ''}`);
-  for (const a of rooms) {
+  for (const a of [...rooms, ...near]) {
     const el = root.querySelector(`.room[data-area="${a.id}"]`);
     if (!el) continue;
-    if (wide && tall) el.style.gridArea = a.id;
+    if (wide && tall && !near.includes(a)) el.style.gridArea = a.id;
     el.style.setProperty('--lit', a.share.toFixed(2)); el.classList.toggle('full', a.share === 1);
-    put(el, P.roomHtml(a)); put(root.querySelector(`[data-list="${a.id}"]`), P.areaList(a, s));
+    put(el, P.roomHtml(a)); put(root.querySelector(`[data-sum="${a.id}"]`), P.foldHtml(a)); put(root.querySelector(`[data-list="${a.id}"]`), P.foldList(a, s));
   }
+  for (const d of root.querySelectorAll('details[data-fold]')) if (d.open !== unfoldedParts.has(d.dataset.fold)) d.open = !d.open;
   for (const c of crew) {
-    put(root.querySelector(`[data-acc="${CSS.escape(c.name)}"]`), P.accountHtml(c));
+    put(root.querySelector(`[data-acc="${CSS.escape(c.name)}"]`), c.off ? P.offHtml(c) : P.accountHtml(c));
     for (const w of c.workers) put(root.querySelector(`[data-seat="${Number(w.id)}"]`), P.placeHtml(w, now, picture(s, w)));
   }
   tick();
@@ -212,7 +217,7 @@ function renderArt(s, root, l, page) {
   if (alive && !alive.place.isConnected) stopAlive();
   if (l.some(A.hasModel)) {
     models?.fill(s, l.filter(A.hasModel)); // the missing models come in quietly, so that they open at once
-    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-65').catch(() => { warm = false; }), 1500); }
+    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-66').catch(() => { warm = false; }), 1500); }
   }
   takePictures(s, models3d);
 }
@@ -259,7 +264,7 @@ let alive = null, soon = 0, middle = 0, card3d = null;
 const mouse = () => matchMedia('(hover:hover) and (pointer:fine)').matches, calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 async function cardStudio(room) {
   if (card3d) return card3d;
-  const { makeStudio } = await import('./turntable.mjs?v=sm-65');
+  const { makeStudio } = await import('./turntable.mjs?v=sm-66');
   if (card3d) return card3d;
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden', 'true'); room.append(canvas);
@@ -433,7 +438,7 @@ function drawPiece(s) {
     if (model && person) { const place = body.querySelector('[data-3d]'); if (place) { view3d.into(place); view3d.draw(s, a, '', src, now, peek.dot); } else view3d.close(); }
     answerBox($('#piece-body').querySelector('[data-part="entry"]'), a.state === 'yes' && (!(A.isPerson(a) || flat) || replying === key || said.get(key) || unfolded === `notes ${a.id}`) ? A.answerHtml(a, 1, replying === key, said.get(key), feed.isLive()) : ''); if (!apart) drawVoices(body.querySelector('[data-part="voices"]'), s, a); const words = body.querySelector('[data-part="words"]'); if (put(words, A.cardHtml(a, editing === a.id, said.get(`c${a.id}`), feed.isLive(), unfolded === `notes ${a.id}`, flat))) for (const t of words.querySelectorAll('textarea')) if (drafts.has(t.dataset.draft)) t.value = drafts.get(t.dataset.draft); body.scrollTop = top; fitAll(); return; }
   view3d.close(); $('#piece').setAttribute('aria-labelledby', 'piece-title');
-  if (peek.area) { const a = P.areas(s).find((x) => x.id === peek.area); if (a) putBody(`<h2 id="piece-title">${esc(a.name)}</h2><p>${esc(a.about || '')}</p><ul class="in-room">${a.tasks.map((t) => P.pieceRow(t, s)).join('') || '<li>Nothing planned here yet.</li>'}</ul>`); return; }
+  if (peek.area) { const a = [...P.areas(s), ...P.parts(s)].find((x) => x.id === peek.area); if (a) putBody(`<h2 id="piece-title">${esc(a.name)}</h2><p>${esc(a.about || '')}</p><ul class="in-room">${a.tasks.map((t) => P.pieceRow(t, s)).join('') || '<li>Nothing planned here yet.</li>'}</ul>`); return; }
   const t = s.tasks.find((x) => x.id === peek.task), w = s.workersNow.find((x) => x.id === peek.task), src = picture(s, t);
   if (t) putBody(`<h2 id="piece-title">${esc(t.title)}</h2><p>${esc([P.stateWord(t, s), w ? P.saying({ ...w, words: s.page?.words }) : '', t.finished ? ago(t.finished) : '', t.sent ? `sent back ${t.sent === 1 ? 'once' : `${t.sent} times`}` : ''].filter(Boolean).join(', '))}</p>${t.video ? '<div data-part="film"></div>' : src ? `<img src="${src}" alt="The newest picture of it">` : ''}${P.newsText(t) ? `<p>${esc(P.newsText(t))}</p>` : ''}${t.waits?.length ? `<p>Waits for:</p><ul class="in-room">${t.waits.map((id) => s.tasks.find((x) => x.id === id)).filter(Boolean).map((x) => P.pieceRow(x, s)).join('')}</ul>` : ''}${t.why ? `<p>${esc(t.why)}</p>` : ''}`);
   if (t?.video) { drawFilm($('#piece-body').querySelector('[data-part="film"]'), s, pieceFilm(t)); flushWants(); }
@@ -522,6 +527,7 @@ async function boot() {
   $('#lock').addEventListener('click', () => lock());
   // one film at a time
   document.addEventListener('play', (e) => { if (e.target.tagName === 'VIDEO') { voices?.leave(); for (const v of document.querySelectorAll('video')) if (v !== e.target) v.pause(); } }, true);
+  $('#own').addEventListener('toggle', (e) => { const k = e.target.dataset?.fold; if (k) unfoldedParts[e.target.open ? 'add' : 'delete'](k); }, true);
   $('#own').addEventListener('click', tap); $('#own').addEventListener('change', ownDay); $('#own').addEventListener('input', (e) => { if (e.target.dataset?.draft) drafts.set(e.target.dataset.draft, e.target.value); });
   $('#piece').addEventListener('click', (e) => { if (e.target === $('#piece') || e.target.closest('[data-close]')) $('#piece').close(); else if (peek?.art && view3d.tap(e)) return; else if (e.target.closest('[data-film],[data-voice],[data-voice-pick],[data-voice-none],[data-piece],[data-model],[data-look],[data-change],[data-cancel],[data-art-no],[data-card-go],[data-card-make],[data-card-way],[data-card-save],[data-card-cancel],[data-card-edit],[data-screen]')) tap(e); }); $('#piece').addEventListener('keydown', (e) => { if (peek?.art && view3d.key(e)) e.preventDefault(); });
   $('#piece').addEventListener('close', () => { view3d?.close(); voices?.leave(); peek = null; });

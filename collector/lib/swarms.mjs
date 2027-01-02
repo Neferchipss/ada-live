@@ -38,13 +38,28 @@ export function readSwarms({ home = SWARM_HOME, now = Date.now() } = {}) {
       if (!running && now - last > KEEP_MS) continue;
       const kept = v.art?.length ? artKept(path.join(root, d.name, 'state.db')) : [];
       withCards(kept, v.art); withSteps(kept, v.art, v.tasks); withOpen(v.art || [], v.tasks, openTasks(path.join(root, d.name, 'state.db'))); if (v.dir) withModels(v.art || [], kept, { dir: v.dir, root: path.join(root, d.name) }); withVoices(v.art || [], kept, path.join(root, d.name));
-      stepTimes(v, now);
+      stepTimes(v, now); withFocus(v, path.join(root, d.name));
       const agents = agentWork(path.join(root, d.name, 'state.db')); // what each agent did so far
       const { at, ...rest } = v; // `at` moves every 2 s and would make every snapshot look new
       out.push({ ...rest, ...(agents ? { agents } : {}), running, last });
     } catch { /* being written, or not ours */ }
   }
   return out.sort((a, b) => b.running - a.running || b.last - a.last).slice(0, MAX_SWARMS);
+}
+
+/** What the owner looks at for now, such as one chapter: focus.json beside the project names its parts by folder. Every piece that was planned for it gets its part, by the first of its files that lies in one. */
+export function withFocus(v, dir, rows = focusRows) {
+  let f; try { f = JSON.parse(fs.readFileSync(path.join(dir, 'focus.json'), 'utf8')); } catch { return; }
+  if (!Array.isArray(f?.parts) || !f.parts.length || !Array.isArray(f.ideas)) return;
+  const at = new Map(rows(path.join(dir, 'state.db')).filter((r) => f.ideas.some((x) => String(r.idea || '').startsWith(x))).map((r) => [r.id, (r.touches || []).map((t) => f.parts.find((p) => (p.paths || []).some((x) => String(t).startsWith(x)))).find(Boolean) || f.parts.at(-1)]));
+  if (!at.size) return;
+  for (const t of v.tasks) if (at.has(t.id)) t.part = `f-${at.get(t.id).id}`;
+  v.focus = { name: String(f.name || ''), parts: f.parts.map((p) => ({ id: `f-${p.id}`, name: String(p.name), about: String(p.about || '') })) };
+}
+const rowsOf = new Map();
+function focusRows(file) { // plans change rarely: read once a minute
+  const had = rowsOf.get(file); if (had && Date.now() - had.at < 60e3) return had.rows;
+  try { const db = new DatabaseSync(file, { readOnly: true }); try { const rows = db.prepare("SELECT id, json_extract(data,'$.idea') idea, json_extract(data,'$.touches') touches FROM tasks WHERE status NOT IN ('replaced','cancelled')").all().map((r) => ({ id: r.id, idea: r.idea, touches: JSON.parse(r.touches || '[]') })); rowsOf.set(file, { at: Date.now(), rows }); return rows; } finally { db.close(); } } catch { return had?.rows || []; }
 }
 
 const steps = new Map(); // swarm and piece -> the step it is in, and since when

@@ -1,8 +1,8 @@
 // One project's own page: a map of its areas with the workers in them, the team by account, and what is new.
 // The swarm sends the areas, the map and the colours (`page` in the project's ada-swarm.json); nothing about a project is written here.
 // Every value that comes from a snapshot goes through esc(), and names used in styles are checked.
-import { esc, icon, mins } from './draw.mjs?v=sm-65';
-import { plural, loginWord, modelWord } from './model.mjs?v=sm-65';
+import { esc, icon, mins } from './draw.mjs?v=sm-66';
+import { plural, loginWord, modelWord } from './model.mjs?v=sm-66';
 
 const list = (x) => (Array.isArray(x) ? x : []);
 const WORD = /^[a-z][a-z0-9-]{0,30}$/, COLOUR = /^#[0-9a-f]{6}$/i, FONT = /^[A-Za-z][A-Za-z0-9 ]{0,40}$/;
@@ -43,6 +43,8 @@ const dot = (w) => { if (w.inLine) return '<i class="lamp test" title="Handed in
 /** What the dots on the plan mean, for the models that sit there. */
 export function dotWords(s) { const typing = s.workersNow.filter((w) => !w.inLine), other = [...new Set(typing.map((w) => modelWord(w.model)))].filter((m) => !['Opus', 'Sonnet'].includes(m)); return `Each dot is a worker: the big orange ones are Opus, the small white ones Sonnet${other.length ? `, the green ones ${other.join(' and ')}` : ''}.${typing.length < s.workersNow.length ? ' A ring is a piece that is handed in and waits for its test or its check.' : ''}`; }
 
+/** The parts of what is looked at for now, in the same shape as the areas. Empty without a focus. */
+export const parts = (s) => areas({ ...s, page: { ...s.page, areas: list(s.focus?.parts) }, tasks: s.tasks.map((t) => ({ ...t, area: t.part })), workersNow: s.workersNow.map((w) => ({ ...w, area: w.part })) });
 /** The areas with their tasks and workers. A task without an area is left to the list at the end. */
 export function areas(s) {
   return list(s.page?.areas).filter((a) => WORD.test(a?.id || '')).map((a) => {
@@ -78,11 +80,13 @@ export function team(s, now = Date.now()) {
     const workers = s.workersNow.filter((w) => w.login === name).map((w) => ({ ...w, words: s.page?.words })), want = seats[name] || { opus: 0, sonnet: 0 }, l = info.get(name);
     const free = ['opus', 'sonnet'].reduce((n, k) => n + Math.max(0, (Number(want[k]) || 0) - workers.filter((w) => (w.model === 'opus') === (k === 'opus')).length), 0);
     const rests = !!l && !l.free && !workers.length, state = !s.running ? '' : rests ? (l.full > now ? `Back ${back(l.full, now)}` : 'Limit reached') : [workers.length && `${workers.length} working`, free && `${free} free`].filter(Boolean).join(', ');
-    return { name, title: loginWord(name), workers, rests, state, use: [['5 hours', l?.session], ['Week', l?.week]].filter(([, n]) => Number.isFinite(n)) };
-  }).concat(line.length ? [{ name: 'handed in', title: 'Waiting', workers: line, rests: false, state: 'Use no account', use: [] }] : []);
+    return { name, title: loginWord(name), workers, rests, off: !workers.length, state, use: [['5 hours', l?.session], ['Week', l?.week]].filter(([, n]) => Number.isFinite(n)) };
+  }).concat(line.length ? [{ name: 'handed in', title: 'Waiting', workers: line, rests: false, off: false, state: 'Use no account', use: [] }] : []);
 }
 /** One line per account: its name, a bar for each limit, and how it stands. */
 export const accountHtml = (c) => `<h3>${accountTag(c.title)}</h3><div class="use">${c.use.map(([name, n]) => `<div class="bar${n >= 90 ? ' high' : ''}" role="img" aria-label="${name}: ${n}% used"><span>${name}</span><i><b style="width:${Math.max(0, Math.min(100, n))}%"></b></i><span>${n}%</span></div>`).join('')}</div><p class="state">${esc(c.state)}</p>`;
+/** An account nobody works on: its name, when it is back and what is left of its week, on one short line. */
+export const offHtml = (c) => { const week = c.use.find(([name]) => name === 'Week')?.[1]; return `<h3>${accountTag(c.title)}</h3><b>${esc(c.state || 'Resting')}</b>${Number.isFinite(week) ? `<span>${week}% of its week used</span>` : ''}`; };
 /** Each maker's models from the smallest to the largest. The bars on a tag are the place in this list, so they compare within one family only. The owner's own order, 3 January: Opus is the highest Claude, and GPT goes Astra, Sol, Terra. */
 export const RANKS = { claude: ['Haiku', 'Sonnet', 'Opus'], gpt: ['Terra', 'Sol', 'Astra'], gemini: ['Helium', 'Carbon', 'Neon'] };
 const FAMILY = { claude: 'Claude', gpt: 'GPT', gemini: 'Gemini' };
@@ -137,31 +141,37 @@ export function happened(s, e) {
 
 // ---------- the board, the train and the row of pictures ----------
 const BUILD = ['starting', 'building', 'fixing', null, undefined];
+const inPart = (area) => (t) => !area || t.area === area || t.part === area;
 export function board(s, area = '') {
-  const mine = (l) => l.filter((t) => !area || t.area === area), open = mine(s.tasks.filter((t) => ['ready', 'proposed', 'asking', 'replan', 'stuck'].includes(t.status))), at = mine(s.tasks.filter((t) => t.status === 'working'));
-  const stop = (t) => list(t.waits).length || list(t.needs).length || t.held || t.status !== 'ready';
+  const mine = (l) => l.filter(inPart(area)).filter((t) => !s.focus || t.part || area), open = mine(s.tasks.filter((t) => ['ready', 'proposed', 'asking', 'replan', 'stuck'].includes(t.status)));
+  const stop = (t) => list(t.waits).length || list(t.needs).length || t.status !== 'ready', go = open.filter((t) => !t.held), rank = (t) => (BUILD.includes(t.phase) ? 1 : 0);
   return [
-    { id: 'next', name: 'Up next', none: 'Nothing is ready to start.', tasks: open.filter((t) => !stop(t)) }, { id: 'wait', name: 'Waiting', none: 'Nothing waits for another piece.', tasks: open.filter(stop) },
-    { id: 'build', name: 'Being built', none: 'Nobody is building right now.', tasks: at.filter((t) => BUILD.includes(t.phase)) },
-    { id: 'check', name: 'Being checked', none: 'Nothing is being checked.', tasks: [...at.filter((t) => !BUILD.includes(t.phase)), ...mine(s.tasks.filter((t) => ['owner', 'queued', 'merging'].includes(t.status)))] },
+    { id: 'build', name: 'Working on', none: 'Nobody is on a piece here right now.', tasks: [...mine(s.tasks.filter((t) => ['owner', 'queued', 'merging'].includes(t.status))), ...mine(s.tasks.filter((t) => t.status === 'working')).sort((a, b) => rank(a) - rank(b))] },
+    { id: 'next', name: 'Up next', none: 'Nothing is left to start.', tasks: [...go.filter((t) => !stop(t)), ...go.filter(stop).sort((a, b) => list(a.waits).length - list(b.waits).length)], held: open.length - go.length },
     { id: 'done', name: 'In the game', none: 'Nothing is in yet.', tasks: mine(s.finishedTasks) },
   ];
 }
-function cardNote(t, s, now) {
-  if (t.status === 'done') return t.finished ? `${mins(now - t.finished) === 'now' ? 'just now' : `${mins(now - t.finished)} ago`}` : '';
-  if (list(t.waits).length) { const n = t.waits.map((id) => s.tasks.find((x) => x.id === id)?.title).filter(Boolean); return !n.length ? 'Waits for another piece' : `Waits for ${n.length > 2 ? `“${n[0]}”, “${n[1]}” and ${n.length - 2} more` : n.map((x) => `“${x}”`).join(' and ')}`; }
-  if (list(t.needs).length) return 'Waits for your yes on its picture';
-  if (t.held) return 'On hold for now';
-  if (t.status === 'working') return `${stateWord(t, s)}${t.since ? `, ${mins(now - t.since)}` : ''}`;
-  return t.status === 'ready' ? `Needs ${modelWord(t.model)}` : stateWord(t, s);
+/** One tag says how a piece stands, and a few words say the rest. */
+function cardState(t, s, now) {
+  if (t.status === 'done') return ['in', '', t.finished ? (mins(now - t.finished) === 'now' ? 'just now' : `${mins(now - t.finished)} ago`) : ''];
+  if (list(t.needs).length) return ['wait', 'Needs your yes', 'on its picture'];
+  if (list(t.waits).length) { const first = t.waits.map((id) => s.tasks.find((x) => x.id === id)?.title).find(Boolean); return ['wait', 'Waits', t.waits.length > 1 ? `for ${t.waits.length} pieces` : first ? `for “${first}”` : 'for another piece']; }
+  if (t.status === 'working') return [BUILD.includes(t.phase) ? 'on' : 'check', stateWord(t, s), t.since ? mins(now - t.since) : ''];
+  return t.status === 'ready' ? ['go', 'Ready', ''] : ['wait', stateWord(t, s), ''];
 }
-export function boardHtml(s, area, now, max = 7) {
-  return board(s, area).map((c) => `<section class="col ${c.id}"><h3>${c.name}<span>${c.tasks.length}</span></h3>${c.tasks.length ? `<ul>${c.tasks.slice(0, max).map((t) => `<li><button type="button" data-piece="${Number(t.id)}"><b>${esc(t.title)}</b><span>${esc(cardNote(t, s, now))}</span></button></li>`).join('')}</ul>${c.tasks.length > max ? `<p>and ${c.tasks.length - max} more below</p>` : ''}` : `<p>${c.none}</p>`}</section>`).join('');
+const cardHtml = (t, s, now) => { const [kind, word, more] = cardState(t, s, now); return `<li><button type="button" data-piece="${Number(t.id)}"><b>${esc(t.title)}</b><span>${word ? `<i class="st ${kind}">${esc(word)}</i>` : ''}${more ? `<em>${esc(more)}</em>` : ''}</span></button></li>`; };
+export function boardHtml(s, area, now, max = 8) {
+  return board(s, area).map((c) => `<section class="col ${c.id}"><h3>${c.name}<span>${c.tasks.length}</span></h3>${c.tasks.length ? `<ul>${c.tasks.slice(0, max).map((t) => cardHtml(t, s, now)).join('')}</ul>` : `<p>${c.none}</p>`}${c.tasks.length > max || c.held ? `<p>${[c.tasks.length > max && `${c.tasks.length - max} more`, c.held && `${c.held} on hold`].filter(Boolean).join(', ')}</p>` : ''}</section>`).join('');
 }
 export function filterHtml(s, area) {
-  const chip = (id, name, n) => `<button type="button" data-filter="${esc(id)}" aria-pressed="${id === area}">${esc(name)}<span>${n}</span></button>`;
-  return chip('', 'Everything', s.tasks.length) + areas(s).filter((a) => a.tasks.length).map((a) => chip(a.id, a.name, a.tasks.length)).join('');
+  const chip = (id, name) => `<button type="button" data-filter="${esc(id)}" aria-pressed="${id === area}">${esc(name)}</button>`, l = s.focus ? parts(s) : areas(s);
+  return chip('', s.focus ? `All of ${s.focus.name}` : 'Everything') + l.filter((a) => a.tasks.length).map((a) => chip(a.id, a.name)).join('');
 }
+/** One line for a part of the game: how far it is. What is in it unfolds. */
+export const foldHtml = (a) => `<b>${esc(a.name)}</b><i class="far" aria-hidden="true"><i style="width:${Math.round(a.share * 100)}%"></i></i><span>${a.tasks.length ? `${a.done} of ${a.tasks.length}` : 'Nothing yet'}</span>`;
+/** The pieces of one part: what is being worked on, what comes, and last what is in. */
+const PLACE = (t) => (t.status === 'working' ? 0 : t.status === 'done' ? 3 : t.held ? 2 : 1);
+export const foldList = (a, s) => a.tasks.length ? `<ul>${[...a.tasks].sort((x, y) => PLACE(x) - PLACE(y)).map((t) => pieceRow(t, s)).join('')}</ul>` : '<p>Nothing is planned here.</p>';
 export function trainHtml(s) {
   const title = (id) => s.tasks.find((t) => t.id === id)?.title || 'A repair', on = s.tasks.filter((t) => t.status === 'merging'), next = s.tasks.filter((t) => t.status === 'queued').sort((a, b) => (a.queued || 0) - (b.queued || 0));
   const wagon = (t) => `<li><button type="button" data-piece="${Number(t.id)}">${esc(t.title)}</button></li>`;
@@ -177,4 +187,3 @@ export const stripHtml = (l, now) => l.map((t) => `<li><button type="button" dat
 const STATE = { done: 'In', working: 'Being built', queued: 'Going in', merging: 'Going in', ready: 'Waiting', proposed: 'Waiting for the plan', asking: 'Has a question', replan: 'Being planned again', owner: 'Needs a look', stuck: 'Stuck' };
 export const stateWord = (t, s) => (t.status === 'working' && !s.running ? 'Saved' : t.status === 'working' ? PHASE[t.phase] || 'Being built' : STATE[t.status] || 'Waiting');
 export const pieceRow = (t, s) => `<li class="${t.status === 'done' ? 'in' : t.status === 'working' ? 'on' : ['owner', 'stuck'].includes(t.status) ? 'you' : ''}"><button type="button" data-piece="${Number(t.id)}">${esc(t.title)}</button><span>${esc(stateWord(t, s))}</span></li>`;
-export const areaList = (a, s) => `<h3>${esc(a.name)}</h3><p>${a.tasks.length ? `${a.done} of ${a.tasks.length} in` : 'Nothing planned'}</p><ul>${a.tasks.map((t) => pieceRow(t, s)).join('')}</ul>`;

@@ -136,7 +136,7 @@ test('a project with its own page: rooms, seats and words, and nothing from the 
   const [room, ...more] = P.areas(s); assert.equal(more.length, 0); assert.deepEqual([room.done, room.tasks.length, room.workers.length, room.share], [1, 2, 1, 0.5]);
   const crew = P.team(s, now); assert.deepEqual(crew.map((c) => [c.title, c.workers.map((w) => w.id), c.state]), [['Claude 1', [], '3 free'], ['Claude 4', [2], '1 working, 1 free']]);
   for (const c of crew) assert.doesNotMatch(P.accountHtml(c), /<img|undefined|NaN/); assert.match(P.accountHtml(crew[1]), /aria-label="Week: 7% used"/);
-  for (const h of [P.roomHtml(room), P.newsHtml(s.finishedTasks[0], now, ''), P.placeHtml(crew[1].workers[0], now), P.areaList(room, s), P.coachHtml(s, now), P.tally(s), P.sentence(s), P.boardHtml(s, '', now), P.filterHtml(s, 'guns'), P.trainHtml(s), P.stripHtml(s.finishedTasks, now)]) { assert.doesNotMatch(h, /<img|undefined|NaN/); }
+  for (const h of [P.roomHtml(room), P.newsHtml(s.finishedTasks[0], now, ''), P.placeHtml(crew[1].workers[0], now), P.foldHtml(room), P.foldList(room, s), P.coachHtml(s, now), P.tally(s), P.sentence(s), P.boardHtml(s, '', now), P.filterHtml(s, 'guns'), P.trainHtml(s), P.stripHtml(s.finishedTasks, now)]) { assert.doesNotMatch(h, /<img|undefined|NaN/); }
 });
 test('workers, notes and news speak in simple words, never in commands, file names or numbers of tasks', async () => {
   const P = await import('../docs/project.mjs'), words = [['make.py match', 'Comparing it with the photo']];
@@ -148,14 +148,25 @@ test('workers, notes and news speak in simple words, never in commands, file nam
   assert.equal(P.newsText({ news: 'You can open doors.', said: 'x' }), 'You can open doors.'); assert.equal(P.newsText({ said: 'Fixed `open()` in door.gd' }), ''); assert.equal(P.newsText({ said: 'The door opens.' }), 'The door opens.');
   assert.equal(P.short('Coach: **The door** goes first. Because of the many reasons that follow here.'), 'The door goes first.');
 });
+test('a chapter in focus: only its pieces on the board, its own parts, and accounts at rest apart', async () => {
+  const P = await import('../docs/project.mjs'), W = await import('../collector/lib/swarms.mjs'), fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'focus-')); fs.writeFileSync(path.join(dir, 'focus.json'), JSON.stringify({ name: 'Chapter 1', ideas: ['One'], parts: [{ id: 'hall', name: 'The hall', paths: ['places/hall'] }, { id: 'rest', name: 'The rest', paths: [] }] }));
+  const v = { tasks: [task(1, 'done', { title: 'Arch', finished: now }), task(2, 'ready', { title: 'Dogs', held: true }), task(3, 'ready', { title: 'Words' }), task(4, 'ready', { title: 'Lamp', held: true }), task(5, 'working', { title: 'Cow', login: 'claude', model: 'sonnet', phase: 'building', since: now })], page: { areas: [{ id: 'hall', name: 'Whole hall' }] } };
+  W.withFocus(v, dir, () => [{ id: 1, idea: 'One: a', touches: ['docs/a.md', 'places/hall/x.gd'] }, { id: 2, idea: 'Two', touches: ['places/hall/y.gd'] }, { id: 3, idea: 'One: b', touches: [] }, { id: 4, idea: 'One: c', touches: ['places/hall/z'] }]);
+  const [s] = M.swarms({ swarms: [swarm({ ...v, crew: { seats: { claude: { opus: 0, sonnet: 2 }, claude2: { opus: 0, sonnet: 0 } }, logins: [] } })] });
+  assert.deepEqual(P.parts(s).map((a) => [a.id, a.done, a.tasks.map((t) => t.id)]), [['f-hall', 1, [1, 4]], ['f-rest', 0, [3]]]);
+  assert.deepEqual(P.board(s).map((c) => c.tasks.map((t) => t.id)), [[], [3], [1]]); assert.match(P.boardHtml(s, '', now), /1 on hold/); assert.match(P.filterHtml(s, 'f-hall'), /All of Chapter 1[^]*data-filter="f-hall" aria-pressed="true"/);
+  assert.deepEqual(P.team(s, now).map((c) => c.off), [false, true]); assert.match(P.offHtml(P.team(s, now)[1]), /Resting/); assert.equal(P.boardHtml(s, '', now).includes('Cow'), false);
+  const plain = { tasks: [], page: {} }; W.withFocus(plain, path.join(dir, 'none')); assert.equal(plain.focus, undefined); fs.rmSync(dir, { recursive: true });
+});
 test('the board, the train and the row of pictures', async () => {
   const P = await import('../docs/project.mjs'), page = { areas: [{ id: 'guns', name: 'Guns' }, { id: 'yard', name: 'The yard' }] };
   const [s] = M.swarms({ swarms: [swarm({ page, stats: { trains: [{ start: now - 3e5, end: now - 6e4, ids: [1], ok: true }, { start: null, end: now, ids: [1, 6], ok: false }] }, tasks: [
     task(1, 'done', { area: 'guns', title: 'The pistol', finished: now - 6e5, picture: 5 }), task(2, 'working', { area: 'guns', title: 'The shotgun', phase: 'building', since: now - 6e4 }), task(3, 'working', { area: 'yard', title: 'The wall', phase: 'reviewing', since: now }),
     task(4, 'ready', { area: 'yard', title: 'The gate', waits: [3] }), task(5, 'ready', { area: 'yard', title: 'The lamp', model: 'opus', waits: [] }), task(6, 'queued', { area: 'guns', title: 'The katta', queued: now })] })] });
   const at = (area) => P.board(s, area).map((c) => c.tasks.map((t) => t.id));
-  assert.deepEqual(at(''), [[5], [4], [2], [3, 6], [1]]); assert.deepEqual(at('guns'), [[], [], [2], [6], [1]]);
-  const h = P.boardHtml(s, '', now); assert.match(h, /Waits for “The wall”/); assert.match(h, /Needs Opus/); assert.match(h, /10 min ago/); assert.match(P.boardHtml(s, 'guns', now), /Nothing is ready to start/);
+  assert.deepEqual(at(''), [[6, 3, 2], [5, 4], [1]]); assert.deepEqual(at('guns'), [[6, 2], [], [1]]);
+  const h = P.boardHtml(s, '', now); assert.match(h, /Waits<\/i><em>for “The wall”/); assert.match(h, /Ready<\/i>/); assert.match(h, /10 min ago/); assert.match(P.boardHtml(s, 'guns', now), /Nothing is left to start/);
   const tr = P.trainHtml(s); assert.match(tr, /On the next train<\/h3><ol><li><button type="button" data-piece="6">The katta/); assert.match(tr, /<b>Arrived<\/b> with The pistol, tested in 4 min/); assert.match(tr, /<b>Turned back<\/b> with 2 pieces: The pistol, The katta/);
   assert.deepEqual(P.pictured(s).map((t) => t.id), [1]); assert.match(P.stripHtml(P.pictured(s), now), /data-pic="1"/);
   assert.deepEqual(P.newsGroups([{ finished: now - 6e4 }, { finished: now - 12e4 }, { finished: now - 3 * 864e5 }], now).map((g) => g.tasks.length), [2, 1]);
@@ -213,7 +224,7 @@ test('the art page: what waits, which picture stands for it, what happened, and 
   assert.deepEqual([copy({}), copy({ state: 'asks', q: { at: 900 } }), copy({ state: 'asks', q: { at: 100 } })], [true, false, true], 'only a newer picture that waits for him hides the model'); assert.equal(A.stateOf(by(1))[1], 'In the game'); assert.equal(A.stateOf(by(3))[1], 'Pictures: being worked on'); assert.equal(A.stateOf(by(4))[1], 'Not started yet');
   assert.equal(A.items(s, new Map([['2:2', 'yes']]))[1].state, 'yes', 'his own answer shows at once'); assert.equal(A.items(s, new Map([['2:1', 'yes']]))[1].state, 'asks', 'an answer to an older version does not count');
   assert.match(A.answerHtml(by(2), 2, false, '', true), /data-art-yes="2"[\s\S]*Yes, build number 2/); assert.doesNotMatch(A.answerHtml(by(1), 1, false, '', true), /data-art-yes/); assert.match(A.answerHtml(by(2), 1, false, '', false), /isn’t connected/);
-  assert.equal(A.story(l).length, 6); assert.match(A.storyHtml(l, now), /You said yes to/); assert.match(P.boardHtml(s, '', now), /Waits for your yes on its picture/);
+  assert.equal(A.story(l).length, 6); assert.match(A.storyHtml(l, now), /You said yes to/); assert.match(P.boardHtml(s, '', now), /Needs your yes<\/i><em>on its picture/);
   for (const h of [A.pageHtml(s, l, '', by(2)), A.pageHtml(s, l, '', null), A.pageHtml(s, [], '', null), A.kindsHtml(l, ''), A.moreHtml(l, by(2)), A.factsHtml(by(2)), A.pickHtml(by(2), 1, () => BAD), A.answerHtml(by(2), 1, true, BAD, true), A.storyHtml(l, now), ...l.flatMap((a) => [A.cardHtml(a), A.cardHtml(a, true, BAD, false), A.entryHtml(s, a, A.firstLook(a), () => BAD, now)])]) assert.ok(!h.includes(BAD), h.slice(0, 200));
   const html = read('game/index.html'); for (const m of read('art.mjs').matchAll(/icon(?:\(|: |: r\.\w+(?:\.\w+)? \? )'([\w-]+)'|\['(\w+)', '[A-Z]/g)) assert.ok(html.includes(`id="i-${m[1] || m[2]}"`), m[1] || m[2]);
 });
