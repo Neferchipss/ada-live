@@ -1,5 +1,5 @@
 // The Research page: every research that became an artifact, grouped by what it's for.
-import { esc, icon } from './draw.mjs?v=sm-52';
+import { esc, icon } from './draw.mjs?v=sm-53';
 
 const day = (d) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 
