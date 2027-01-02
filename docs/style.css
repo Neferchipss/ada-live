@@ -5,7 +5,7 @@ body{background:var(--bg);color:var(--text);font:400 16px/1.45 'Space Grotesk',s
 button,input,textarea,select{font:inherit;color:inherit}button{cursor:pointer}:focus-visible{outline:2px solid var(--text);outline-offset:3px;border-radius:6px}
 .app{max-width:1120px;margin:0 auto;padding:18px 18px 110px}
 .top{display:flex;align-items:center;gap:16px;min-height:44px}.brand{font-weight:700;font-size:19px;letter-spacing:.14em}.brand i{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--green);margin-left:10px;vertical-align:2px}
-.tabs{position:fixed;inset:auto 0 0;display:grid;grid-template-columns:repeat(5,1fr);background:#0f0d11;border-top:1px solid var(--line);padding:4px 8px calc(6px + env(safe-area-inset-bottom));z-index:3}
+.tabs{position:fixed;inset:auto 0 0;display:grid;grid-template-columns:repeat(6,1fr);background:#0f0d11;border-top:1px solid var(--line);padding:4px 8px calc(6px + env(safe-area-inset-bottom));z-index:3}
 .tabs button{background:none;border:0;min-height:50px;color:var(--muted);font-size:15px;position:relative}.tabs .on{color:var(--text);font-weight:600}.tabs .on::before{content:'';position:absolute;top:-5px;left:50%;width:28px;height:3px;margin-left:-14px;background:var(--red);border-radius:0 0 3px 3px}
 .say{font-size:clamp(27px,7.6vw,42px);line-height:1.12;font-weight:600;letter-spacing:-.025em;margin:26px 0 30px;max-width:17em;text-wrap:balance}
 h2{font-size:18px;font-weight:600;letter-spacing:-.01em}.muted{color:var(--muted)}.small{font-size:14px}
@@ -57,7 +57,7 @@ dialog{background:var(--up);color:var(--text);border:1px solid var(--line);borde
 .day{font-size:14px;font-weight:600;color:var(--muted);margin:20px 0 0}.rd{display:grid;gap:14px}.rd p{margin:0}.ln{border-top:1px solid var(--line);padding:11px 0;font-size:15px;line-height:1.5}.ln>b{display:block;font-size:13px;color:var(--muted);font-weight:500}
 .row{cursor:pointer}.det{padding:4px 0 18px 54px;border-bottom:1px solid var(--line);display:grid;gap:10px;font-size:15px}.det .i{width:17px;height:17px;color:var(--muted)}.det div{display:grid;grid-template-columns:17px 1fr auto;gap:12px;align-items:center}.det time{color:var(--muted);font-size:13px}.det a{color:var(--text);text-underline-offset:4px}.row[aria-expanded=true]{border-bottom-color:transparent}
 .map .am{fill:var(--amber)}#pick,#tf{scrollbar-width:none}
-@media(max-width:400px){.tabs button{font-size:12px}}
+@media(max-width:430px){.tabs{padding-inline:2px}.tabs button{font-size:12px;padding:0}}
 
 /* ---- added for the real page ---- */
 .brand i{background:#6e6674;transition:background .3s}.brand i.live{background:var(--green)}.brand i.old{background:var(--amber)}.brand i.off{background:var(--red)}
@@ -88,3 +88,4 @@ body.locked{overflow:hidden}
 .tm{width:100%;border-collapse:collapse;table-layout:fixed}.tm th{font-weight:500;font-size:14px;color:var(--muted);text-align:right;padding:4px 0 8px}.tm th:first-child,.tm td:first-child{text-align:left;width:auto}.tm th,.tm td{width:96px}.tm td{padding:11px 0;border-top:1px solid var(--line);text-align:right;vertical-align:top;color:var(--muted);font-variant-numeric:tabular-nums}.tm b{font-weight:500;color:var(--text);display:block;overflow-wrap:anywhere}.tm small{display:block;font-size:13px;color:var(--muted)}.tm .on{color:var(--text)}.tm td.on{font-weight:600}.tm .meter{height:4px;border-radius:2px;background:#2c2830;margin-top:7px;overflow:hidden}.tm .meter i{display:block;height:100%;background:var(--text)}
 @media(max-width:700px){.tm thead,.tm td:not(:first-child):not(.on){display:none}#af{gap:0}#af button{padding:0 11px}}
 #laptop section{margin-top:34px}
+.papers{display:grid;gap:0 48px}.paper{display:grid;grid-template-columns:1fr 20px;gap:14px;align-items:center;padding:15px 0;border-bottom:1px solid var(--line);color:var(--text);text-decoration:none}.paper b{display:block;font-size:17px;line-height:1.3}.paper span{display:block;color:var(--muted);font-size:15px;line-height:1.45;margin-top:3px}.paper small{display:block;color:var(--muted);font-size:13px;margin-top:5px}.paper .i{color:var(--muted)}.paper.wait small{color:var(--amber)}a.paper:hover b{text-decoration:underline}a.paper:focus-visible{outline:2px solid var(--text);outline-offset:3px;border-radius:6px}@media(min-width:860px){.papers{grid-template-columns:1fr 1fr}}

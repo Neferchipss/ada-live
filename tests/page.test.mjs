@@ -119,7 +119,7 @@ test('the real page unlocks, draws every tab and forgets everything when locked'
   await until(() => !d.els.get('app').hidden);
   assert.equal(d.els.get('say').textContent, 'One worker on Alpha. Two things for you.');
   assert.ok(d.els.get('notes').innerHTML.includes('&lt;img') && !d.els.get('notes').innerHTML.includes('<img'));
-  for (const tab of ['swarm', 'activity', 'projects', 'laptop', 'home']) { location.hash = `#/${tab}`; await d.els.get('tabs').fire('click', { target: { closest: () => ({ dataset: { tab } }) } }); assert.equal(d.els.get(tab).hidden, false, tab); }
+  for (const tab of ['swarm', 'activity', 'projects', 'research', 'laptop', 'home']) { location.hash = `#/${tab}`; await d.els.get('tabs').fire('click', { target: { closest: () => ({ dataset: { tab } }) } }); assert.equal(d.els.get(tab).hidden, false, tab); }
   assert.ok(d.els.get('swarm-main').innerHTML.includes('8 ms')); assert.ok(d.els.get('plist').innerHTML.includes('Alpha'));
   assert.deepEqual(d.logged, []);
   await d.els.get('lock').fire('click');

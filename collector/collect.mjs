@@ -29,6 +29,7 @@ import { FeedPublisher } from './lib/feed.mjs';
 import { buildGitActivity, unpushedList } from './lib/gitactivity.mjs';
 import { Journal, activeMap, attribute, sessionState } from './lib/journal.mjs';
 import { readPins, setPin } from './lib/pins.mjs';
+import { readResearch } from './lib/research.mjs';
 import { readSwarms, swarmAct, swarmPicture, inSwarmCopy, SWARM_HOME } from './lib/swarms.mjs';
 import { knownPart } from './lib/models3d.mjs';
 import { aheadPictures, knownPictures } from './lib/pictures.mjs';
@@ -146,6 +147,7 @@ function snapshot() {
     chat: chatPart(),
     swarms: ((l) => (rememberFilms(l), aheadPictures(l, { home: SWARM_HOME }), l))(readSwarms()),
     pins: readPins(),
+    research: readResearch(),
     // Who is working where, per project folder (terminal sessions, Ada jobs, tasks), and what recently changed in the projects.
     activeMap: activeMap({ projects, workRoot: cfg.workRoot, sessions: ext.sessions, jobs: hub?.state.jobs || [], tasks, own: hub?.ownSessions() || new Set() }),
     journal: journal?.recent(50) || [],

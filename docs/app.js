@@ -2,10 +2,11 @@
 // It can send five things, each sealed with the same key: read a chat, answer a swarm's note, pause or resume a swarm,
 // star a folder,
 // and start an orchestrator (which also needs the PIN). The laptop refuses everything else.
-import * as M from './model.mjs?v=sm-41';
-import * as D from './draw.mjs?v=sm-41';
-import { approvalMessage, noteKey } from './approvals.mjs?v=sm-41';
-import { launchJobFor, launchRefusal } from './launch.mjs?v=sm-41';
+import * as M from './model.mjs?v=sm-42';
+import * as D from './draw.mjs?v=sm-42';
+import { researchHtml } from './research.mjs?v=sm-42';
+import { approvalMessage, noteKey } from './approvals.mjs?v=sm-42';
+import { launchJobFor, launchRefusal } from './launch.mjs?v=sm-42';
 
 const { esc, icon, mins } = D;
 const $ = (s) => document.querySelector(s);
@@ -276,7 +277,7 @@ function showError(label, err) {
 const guarded = (name, fn) => { try { return fn(); } catch (err) { showError(`Could not show ${name}`, err); } };
 
 /* ---------------- where we are: #/home, #/swarm, #/swarm/<project>, … ---------------- */
-const TABS = ['home', 'swarm', 'activity', 'projects', 'laptop'];
+const TABS = ['home', 'swarm', 'activity', 'projects', 'research', 'laptop'];
 let page = 'home', swarmId = '';
 function readAddress() {
   const [, tab, id] = /^#\/([a-z]+)(?:\/(.+))?$/.exec(location.hash || '') || [];
@@ -309,7 +310,7 @@ function render() {
   for (const [k, t] of gone) if (now - t > 60e3) gone.delete(k);
   S = { now, sw, ch, you: M.forYou(sw, ch, now).filter((x) => !gone.has(x.key)) };
   guarded('the connection', drawConnection);
-  guarded(`the ${page} page`, { home: drawHome, swarm: drawSwarm, activity: drawActivity, projects: drawProjects, laptop: drawLaptop }[page]);
+  guarded(`the ${page} page`, { home: drawHome, swarm: drawSwarm, activity: drawActivity, projects: drawProjects, research: drawResearch, laptop: drawLaptop }[page]);
   guarded('the start window', syncStart);
 }
 
@@ -469,6 +470,9 @@ async function pin(path, on) {
   try { const r = await ask({ type: 'pin', path, on }); if (!r?.ok) throw new Error(r?.err || 'the laptop refused it'); }
   catch (e) { if (pinTries.get(k) === mine) pinTries.delete(k); pinSaid = `The star was not saved. ${e.message}`; render(); }
 }
+
+/* ---- research ---- */
+function drawResearch() { put($('#rlist'), researchHtml(data.research, $('#rq').value)); }
 
 /* ---- laptop ---- */
 let tempPoints = null, appsBy = 'ram';
@@ -698,7 +702,7 @@ function lock(msg = '') {
   for (const m of [gone, drafts, said, openRows, openFolders, pinTries, open]) m.clear();
   pinSaid = '';
   // Nothing that was readable stays in the page.
-  for (const id of ['#notes', '#sw', '#mych', '#lim', '#pick', '#swarm-main', '#swarm-side', '#cmap', '#tl', '#plist', '#stats', '#temp', '#accts', '#read-log', '#start-project', '#err-bar']) { const el = $(id); el.drawn = null; el.innerHTML = ''; }
+  for (const id of ['#notes', '#sw', '#mych', '#lim', '#pick', '#swarm-main', '#swarm-side', '#cmap', '#tl', '#plist', '#rlist', '#stats', '#temp', '#accts', '#read-log', '#start-project', '#err-bar']) { const el = $(id); el.drawn = null; el.innerHTML = ''; }
   for (const id of ['#say', '#swarm-say', '#act-say', '#lap-say', '#read-title', '#read-sub', '#stale']) $(id).textContent = '';
   shownErrors.clear();
   try { localStorage.removeItem(STORE_KEY); } catch {}
@@ -760,6 +764,7 @@ async function boot() {
   $('#app').addEventListener('input', (e) => { if (e.target.dataset?.draft) drafts.set(e.target.dataset.draft, e.target.value); });
   $('#app').addEventListener('toggle', (e) => { const k = e.target.dataset?.keep; if (k) e.target.open ? open.add(k) : open.delete(k); }, true);
   $('#q').addEventListener('input', () => { openFolders.clear(); render(); });
+  $('#rq').addEventListener('input', render);
   chooseIn($('#tf'), (f) => { timeFilter = f; timeShown = 12; });
   chooseIn($('#pf'), (f) => { projFilter = f; });
   chooseIn($('#af'), (f) => { appsBy = f; });
