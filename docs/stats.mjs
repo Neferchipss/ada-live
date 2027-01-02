@@ -1,10 +1,10 @@
 // The stats page of one project, drawn as the pages of an account book. All numbers come from the swarm's own records:
 // the tasks with their times, and `stats` with the counts. Colours were checked on the paper colour for colour-blind eyes.
-import { esc, mins } from './draw.mjs?v=sm-45';
-import { plural, loginWord, modelWord } from './model.mjs?v=sm-45';
-import { areas, clock } from './project.mjs?v=sm-45';
-import { agentsHtml } from './agents.mjs?v=sm-45';
-import { SPANS, dayOf, inSpan, measured, spanOf, unpack } from './span.mjs?v=sm-45';
+import { esc, mins } from './draw.mjs?v=sm-46';
+import { plural, loginWord, modelWord } from './model.mjs?v=sm-46';
+import { areas, clock } from './project.mjs?v=sm-46';
+import { agentsHtml } from './agents.mjs?v=sm-46';
+import { SPANS, dayOf, inSpan, measured, spanOf, unpack } from './span.mjs?v=sm-46';
 
 const HOUR = 36e5, list = (x) => (Array.isArray(x) ? x : []), num = (x) => (Number.isFinite(x) ? x : 0);
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
@@ -75,13 +75,18 @@ export function lanes(sessions, from) {
   return by;
 }
 const MODEL = { o: ['c1', 'Opus'], s: ['c2', 'Sonnet'] };
-/** More than a day and a half is too much for single sessions: then it is the hours of work per day, every account on the same scale. */
+/** Hours of work per day, every account on the same scale. It stands above the sessions when more than a day and a half is shown. */
 function whoByDay(s, now, every) {
   const p = periods(s, now), names = [...new Set(every.map((x) => x[0]))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   const rows = names.map((name) => ({ name, days: p.list.map((d) => { const n = every.reduce((h, x) => h + (x[0] === name ? Math.max(0, Math.min(x[5] * 1e3, d.to, now) - Math.max(x[4] * 1e3, d.from, s.span.from)) : 0), 0) / HOUR, say = n && n < 10 ? n.toFixed(1).replace('.0', '') : `${Math.round(n)}`; return { name: d.name, n, say, tip: `${d.name}: ${dur(n * 60).replace('none yet', 'nothing')}` }; }) })).filter((x) => x.days.some((d) => d.n));
-  if (!rows.length) return sheet('Who worked, and how much', 'Nobody worked in these days.', '', 'wide');
+  if (!rows.length) return '';
   const max = Math.max(...rows.flatMap((x) => x.days.map((d) => d.n)));
-  return sheet('Who worked, and how much', 'Hours of work per day, added up over all workers of an account. Choose one day to see every session.', `<div class="by-day">${rows.map((x) => `<div><h3>${esc(loginWord(x.name))}<small>${esc(dur(x.days.reduce((n, d) => n + d.n, 0) * 60))}</small></h3>${columns(x.days, 'c1', max)}</div>`).join('')}</div>`, 'wide');
+  return `<h3>Hours per day<small>added up over all workers of an account</small></h3><div class="by-day">${rows.map((x) => `<div><h3>${esc(loginWord(x.name))}<small>${esc(dur(x.days.reduce((n, d) => n + d.n, 0) * 60))}</small></h3>${columns(x.days, 'c1', max)}</div>`).join('')}</div>`;
+}
+/** Many days of sessions on one long strip: 40 dots wide for an hour, with a line where each day begins. */
+function slide(rows, s, from, now) {
+  const days = periods(s, now).list.filter((d) => d.to > from), at = (t) => Math.max(0, ((t - from) / (now - from)) * 100).toFixed(3);
+  return `<div class="slide-by"><button type="button" data-slide-by="-1">Earlier</button><button type="button" data-slide-by="1">Later</button></div><div class="slide" data-slide tabindex="0" role="region" aria-label="All sessions, slide sideways"><div style="width:${Math.round(((now - from) / HOUR) * 40)}px"><div class="marks">${days.flatMap((d) => [0, 6, 12, 18].map((h) => d.from + h * HOUR).filter((t) => t < now && (t >= from || t === d.from)).map((t) => `<span style="left:${at(t)}%">${esc(t === d.from ? d.name : clock(t).replace(':00', ''))}</span>`)).join('')}</div>${rows}</div></div>`;
 }
 function who(s, now) {
   const upTo = s.span && !s.span.now ? s.span.to : now, old = upTo !== now; now = upTo;
@@ -89,11 +94,10 @@ function who(s, now) {
   const all = list(s.stats?.sessions).filter((x) => Array.isArray(x) && x.length === 6 && x.slice(3).every(Number.isFinite)), live = s.workersNow.filter((w) => w.since && w.login).map((w) => [w.login, { Opus: 'o', Sonnet: 's' }[modelWord(w.model)] || 'n', w.phase === 'reviewing' ? 'r' : 'b', w.id, Math.round(w.since / 1e3), Math.round(now / 1e3)]);
   const every = [...all, ...live];
   if (!every.length) return sheet('Who worked on what, and when', 'Shown after the first session.', '', 'wide');
-  if (s.span && now - s.span.from > 36 * HOUR) return whoByDay(s, now, every);
-  const from = Math.max(s.span ? s.span.from : now - 9 * HOUR, Math.min(...every.map((x) => x[4] * 1e3))), at = (t) => Math.max(0, Math.min(100, ((t - from) / (now - from)) * 100)), title = (id) => s.tasks.find((t) => t.id === id)?.title || 'A piece', by = lanes(every, from);
-  const row = (name) => `<div class="who"><h3>${esc(loginWord(name))}</h3><div>${by[name].map((l) => `<div class="lane">${l.map((x) => { const a = at(x[4] * 1e3), b = at(x[5] * 1e3); return `<i class="${MODEL[x[1]]?.[0] || 'c3'}${x[2] === 'b' ? '' : ' thin'}" style="left:${a.toFixed(2)}%;width:${Math.max(0.25, b - a).toFixed(2)}%" data-tip="${esc(`${title(x[3])}: ${x[2] === 'b' ? 'built' : 'checked'} by ${MODEL[x[1]]?.[1] || other}, ${clock(x[4] * 1e3)}, ${mins((x[5] - x[4]) * 1e3) === 'now' ? 'under a minute' : mins((x[5] - x[4]) * 1e3)}`)}"></i>`; }).join('')}</div>`).join('')}</div></div>`;
+  const from = Math.max(s.span ? s.span.from : now - 9 * HOUR, Math.min(...every.map((x) => x[4] * 1e3))), at = (t) => Math.max(0, Math.min(100, ((t - from) / (now - from)) * 100)), names1 = new Map([...(s.live?.tasks || []), ...s.tasks].map((t) => [t.id, t.title])), title = (id) => names1.get(id) || 'A piece', by = lanes(every, from), long = now - from > 36 * HOUR, least = long ? 0 : 0.25, when = (t) => (long ? `${day(t)}, ${clock(t)}` : clock(t));
+  const row = (name) => `<div class="who"><h3>${esc(loginWord(name))}</h3><div>${by[name].map((l) => `<div class="lane">${l.map((x) => { const a = at(x[4] * 1e3), b = at(x[5] * 1e3); return `<i class="${MODEL[x[1]]?.[0] || 'c3'}${x[2] === 'b' ? '' : ' thin'}" style="left:${a.toFixed(3)}%;width:${Math.max(least, b - a).toFixed(3)}%" data-tip="${esc(`${title(x[3])}: ${x[2] === 'b' ? 'built' : 'checked'} by ${MODEL[x[1]]?.[1] || other}, ${when(x[4] * 1e3)}, ${mins((x[5] - x[4]) * 1e3) === 'now' ? 'under a minute' : mins((x[5] - x[4]) * 1e3)}`)}"></i>`; }).join('')}</div>`).join('')}</div></div>`;
   const names = Object.keys(by).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-  return sheet('Who worked on what, and when', 'Each bar is one session. Thick bars build, thin ones check. Point at a bar, or tap it, to see the piece.', `<ul class="key"><li><i class="c1"></i>Opus</li><li><i class="c2"></i>Sonnet</li>${every.some((x) => x[1] === 'n') ? `<li><i class="c3"></i>${esc(other)}</li>` : ''}</ul>${names.map(row).join('')}<div class="hours"><span>${esc(clock(from))}</span><span>${esc(clock(from + (now - from) / 2))}</span><span>${old ? esc(clock(now - 1)) : 'now'}</span></div>`, 'wide');
+  return sheet('Who worked on what, and when', 'Each bar is one session. Thick bars build, thin ones check. Point at a bar, or tap it, to see the piece.' + (long ? ' Slide sideways, or press Earlier, for the days before.' : ''), `<ul class="key"><li><i class="c1"></i>Opus</li><li><i class="c2"></i>Sonnet</li>${every.some((x) => x[1] === 'n') ? `<li><i class="c3"></i>${esc(other)}</li>` : ''}</ul>${long ? slide(names.map(row).join(''), s, from, now) : `${names.map(row).join('')}<div class="hours"><span>${esc(clock(from))}</span><span>${esc(clock(from + (now - from) / 2))}</span><span>${old ? esc(clock(now - 1)) : 'now'}</span></div>`}${long ? whoByDay(s, now, every) : ''}`, 'wide');
 }
 const REASON = { tests: 'A test failed', together: 'Didn’t fit with newer pieces', files: 'Touched another worker’s files', review: 'The check found mistakes', owner: 'Changes were asked for', other: 'Something else' };
 function reasons(s) {

@@ -1,18 +1,18 @@
 // One project's own page. It opens the same sealed feed as the main dashboard and shows the project that has a page.
-import * as M from '../model.mjs?v=sm-45';
-import * as D from '../draw.mjs?v=sm-45';
-import * as P from '../project.mjs?v=sm-45';
-import * as S from '../stats.mjs?v=sm-45';
-import * as A from '../art.mjs?v=sm-45';
-import * as L from '../devlog.mjs?v=sm-45';
-import { researchHtml } from '../research.mjs?v=sm-45';
-import { filmStore } from './films.mjs?v=sm-45';
-import { openFeed } from './feed.mjs?v=sm-45';
-import { modelStore } from './models.mjs?v=sm-45';
-import { thumbStore } from './thumbs.mjs?v=sm-45';
-import { viewer } from './viewer.mjs?v=sm-45';
-import { voicePlayer } from './voices.mjs?v=sm-45';
-import { standing, travels } from '../moves.mjs?v=sm-45';
+import * as M from '../model.mjs?v=sm-46';
+import * as D from '../draw.mjs?v=sm-46';
+import * as P from '../project.mjs?v=sm-46';
+import * as S from '../stats.mjs?v=sm-46';
+import * as A from '../art.mjs?v=sm-46';
+import * as L from '../devlog.mjs?v=sm-46';
+import { researchHtml } from '../research.mjs?v=sm-46';
+import { filmStore } from './films.mjs?v=sm-46';
+import { openFeed } from './feed.mjs?v=sm-46';
+import { modelStore } from './models.mjs?v=sm-46';
+import { thumbStore } from './thumbs.mjs?v=sm-46';
+import { viewer } from './viewer.mjs?v=sm-46';
+import { voicePlayer } from './voices.mjs?v=sm-46';
+import { standing, travels } from '../moves.mjs?v=sm-46';
 
 const { esc, icon, mins } = D, $ = (s) => document.querySelector(s);
 let feed = null, models = null, thumbs = null, view3d = null, voices = null, films = null, data = null, now = 0, newsShown = 8, peek = null, replying = '', busy = '', picBusy = false, dressed = '', area = '', allNotes = false, drawnAt = 0, kind = '', phase = '', screen = 0, editing = 0;
@@ -219,7 +219,7 @@ function renderArt(s, root, l) {
   if (alive && !alive.place.isConnected) stopAlive();
   if (l.some(A.hasModel)) {
     models?.fill(s, l.filter(A.hasModel)); // the missing models come in quietly, so that they open at once
-    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-45').catch(() => { warm = false; }), 1500); }
+    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-46').catch(() => { warm = false; }), 1500); }
   }
   takePictures(s, models3d);
 }
@@ -266,7 +266,7 @@ let alive = null, soon = 0, middle = 0, card3d = null;
 const mouse = () => matchMedia('(hover:hover) and (pointer:fine)').matches, calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 async function cardStudio(room) {
   if (card3d) return card3d;
-  const { makeStudio } = await import('./turntable.mjs?v=sm-45');
+  const { makeStudio } = await import('./turntable.mjs?v=sm-46');
   if (card3d) return card3d;
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden', 'true'); room.append(canvas);
@@ -370,9 +370,9 @@ function ownDay(e) { if (!e.target.dataset?.day) return; const v = (k) => docume
 function renderStats(s, root) {
   const pad = window.innerWidth < 700 ? 82 : 116, app = Math.min(1440, window.innerWidth) - 36, width = Math.max(240, Math.round((window.innerWidth >= 1000 ? app / 2 : app) - pad)), key = `stats ${s.id} ${width} ${s.counts.done} ${s.workersNow.length} ${s.stats?.sessions?.length} ${s.stats?.history?.runs?.length} ${days}`;
   if (root.key === key && root.querySelector('.counts') && (Date.now() - drawnAt < 30e3 || document.activeElement?.dataset?.day)) return; // not while he picks a day
-  const open = [...root.querySelectorAll('details')].map((d) => d.open);
+  const open = [...root.querySelectorAll('details')].map((d) => d.open), strip = root.querySelector('[data-slide]'), back = strip ? strip.scrollWidth - strip.clientWidth - strip.scrollLeft : 0; // how far he slid back from now
   root.key = key; drawnAt = Date.now();
-  if (put(root, `<header class="s-head"><h1>${esc(s.name)}</h1><p>How fast it is being built, and where the time goes.</p></header>${S.statsHtml(s, now, width, days)}`)) root.querySelectorAll('details').forEach((d, i) => { d.open = !!open[i]; });
+  if (put(root, `<header class="s-head"><h1>${esc(s.name)}</h1><p>How fast it is being built, and where the time goes.</p></header>${S.statsHtml(s, now, width, days)}`)) { root.querySelectorAll('details').forEach((d, i) => { d.open = !!open[i]; }); const now2 = root.querySelector('[data-slide]'); if (now2) now2.scrollLeft = now2.scrollWidth - now2.clientWidth - back; }
 }
 /* a small label at the mark under the mouse, the finger or the keyboard */
 function tip(e) {
@@ -454,6 +454,7 @@ function tap(e) {
   else if ((b = hit('notes'))) { const k = `notes ${b.dataset.notes}`; unfolded = unfolded === k ? '' : k; render(); }
   else if ((b = hit('voices-all'))) { unfolded = `voices ${b.dataset.voicesAll}`; render(); }
   else if ((b = hit('span'))) chooseDays(b.dataset.span);
+  else if ((b = hit('slide-by'))) { const el = document.querySelector('#own [data-slide]'); el?.scrollBy({ left: b.dataset.slideBy * el.clientWidth * .8, behavior: 'smooth' }); }
   else if ((b = hit('film'))) playFilm(s, b.dataset.film, b.closest('#piece'));
   else if ((b = hit('show'))) { const [day, id] = b.dataset.show.split('|'); shown.set(day, id); render(); }
   else if ((b = hit('voice-pick'))) { const { a, x } = voiceOf(s, b.dataset.voicePick); if (x) chooseVoice(s, a.id, x.id); }
