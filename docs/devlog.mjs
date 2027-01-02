@@ -1,6 +1,6 @@
 // The devlog of a project's own page: one entry a day, the newest first, with a large picture or film and the others below it.
 // The days come from the swarm (`devlog`); every word from them goes through esc().
-import { esc, icon } from './draw.mjs?v=sm-63';
+import { esc, icon } from './draw.mjs?v=sm-65';
 
 const list = (x) => (Array.isArray(x) ? x : []);
 const ID = /^[td]\d{1,6}$/, DAY = /^\d{4}-\d\d-\d\d$/;

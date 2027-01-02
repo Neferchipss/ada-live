@@ -1,8 +1,8 @@
 // One project's own page: a map of its areas with the workers in them, the team by account, and what is new.
 // The swarm sends the areas, the map and the colours (`page` in the project's ada-swarm.json); nothing about a project is written here.
 // Every value that comes from a snapshot goes through esc(), and names used in styles are checked.
-import { esc, icon, mins } from './draw.mjs?v=sm-63';
-import { plural, loginWord, modelWord } from './model.mjs?v=sm-63';
+import { esc, icon, mins } from './draw.mjs?v=sm-65';
+import { plural, loginWord, modelWord } from './model.mjs?v=sm-65';
 
 const list = (x) => (Array.isArray(x) ? x : []);
 const WORD = /^[a-z][a-z0-9-]{0,30}$/, COLOUR = /^#[0-9a-f]{6}$/i, FONT = /^[A-Za-z][A-Za-z0-9 ]{0,40}$/;
@@ -83,8 +83,8 @@ export function team(s, now = Date.now()) {
 }
 /** One line per account: its name, a bar for each limit, and how it stands. */
 export const accountHtml = (c) => `<h3>${accountTag(c.title)}</h3><div class="use">${c.use.map(([name, n]) => `<div class="bar${n >= 90 ? ' high' : ''}" role="img" aria-label="${name}: ${n}% used"><span>${name}</span><i><b style="width:${Math.max(0, Math.min(100, n))}%"></b></i><span>${n}%</span></div>`).join('')}</div><p class="state">${esc(c.state)}</p>`;
-/** Each maker's models from the smallest to the largest. The bars on a tag are the place in this list, so they compare within one family only. */
-export const RANKS = { claude: ['Haiku', 'Sonnet', 'Opus', 'Fable'], gpt: ['Luna', 'Terra', 'Sol', 'Astra'], gemini: ['Hydrogen', 'Helium', 'Carbon', 'Neon'] };
+/** Each maker's models from the smallest to the largest. The bars on a tag are the place in this list, so they compare within one family only. The owner's own order, 3 January: Opus is the highest Claude, and GPT goes Astra, Sol, Terra. */
+export const RANKS = { claude: ['Haiku', 'Sonnet', 'Opus'], gpt: ['Terra', 'Sol', 'Astra'], gemini: ['Helium', 'Carbon', 'Neon'] };
 const FAMILY = { claude: 'Claude', gpt: 'GPT', gemini: 'Gemini' };
 export function modelTag(model) {
   const word = model === 'haiku' ? 'Haiku' : modelWord(model), [family, l] = Object.entries(RANKS).find(([, names]) => names.some((n) => word.includes(n))) || ['', []], rank = l.findIndex((n) => word.includes(n)) + 1, name = word.replace(/^GPT /, '');
@@ -100,7 +100,7 @@ export const running = (ms) => { const s = Math.max(0, Math.floor(ms / 1e3)), tw
 /** pic: the picture's address, or '' while there is none. */
 export function placeHtml(w, now, pic = '') {
   const step = w.inLine && w.phase !== 'testing' ? (w.phase === 'reviewing' ? 'Needs a check' : 'Needs a builder') : PHASE[w.phase] || 'Building';
-  return `<button type="button" class="seat" data-piece="${Number(w.id)}"><span class="shot">${pic ? `<img src="${esc(pic)}" alt="">` : icon('build')}${w.since ? `<time class="run" data-since="${Number(w.since)}"></time>` : ''}</span><span class="s-t">${esc(w.title)}</span><span class="s-d">${dot(w)}${esc(saying(w))}</span><span class="s-m">${w.inLine ? '' : modelTag(w.model)}<span class="tag step">${esc(step)}</span>${w.sent ? `<span class="tag back${w.sent > 2 ? ' much' : ''}" title="Sent back ${w.sent === 1 ? 'once' : `${Number(w.sent)} times`}">↩ ${Number(w.sent)}</span>` : ''}</span></button>`;
+  return `<button type="button" class="seat" data-piece="${Number(w.id)}"><span class="shot">${pic ? `<img src="${esc(pic)}" alt="">` : icon('build')}${w.since ? `<time class="run" data-since="${Number(w.since)}"></time>` : ''}</span><span class="s-t">${esc(w.title)}</span><span class="s-m">${w.inLine ? '' : modelTag(w.model)}<span class="tag step">${esc(step)}</span>${w.sent ? `<span class="tag back${w.sent > 2 ? ' much' : ''}" title="Sent back ${w.sent === 1 ? 'once' : `${Number(w.sent)} times`}">↩ ${Number(w.sent)}</span>` : ''}</span><span class="s-d">${dot(w)}${esc(saying(w))}</span></button>`;
 }
 export function coachHtml(s, now) {
   const c = s.crew ? s.coach : null;

@@ -164,7 +164,7 @@ test("another maker's workers carry their own name, and their free places too", 
   const P = await import('../docs/project.mjs'), S = await import('../docs/stats.mjs'), page = { areas: [{ id: 'guns', name: 'Guns' }] };
   const [s] = M.swarms({ swarms: [swarm({ page, crew: { seats: { claude4: { opus: 1, sonnet: 0 }, gemini: { opus: 0, sonnet: 3 } }, logins: [{ name: 'claude4', free: 30 }, { name: 'gemini', free: 80, label: 'Neon' }] }, stats: { sessions: [['gemini', 'n', 'b', 1, now / 1e3 - 900, now / 1e3 - 300]] },
     tasks: [task(1, 'working', { area: 'guns', model: 'neon', login: 'gemini', phase: 'building', doing: 'running godot', since: now - 6e4 }), task(2, 'working', { area: 'guns', model: 'opus', login: 'claude4', phase: 'building', since: now })] })] });
-  const [, g] = P.team(s, now); assert.equal(g.title, 'Gemini 1'); assert.equal(M.loginWord('gemini2'), 'Gemini 2'); assert.equal(g.state, '1 working, 2 free'); assert.match(P.placeHtml(g.workers[0], now), /title="Neon"[\s\S]*Neon<\/span><span class="tag step">Building/); assert.match(P.dotWords(s), /the green ones Neon/);
+  const [, g] = P.team(s, now); assert.equal(g.title, 'Gemini 1'); assert.equal(M.loginWord('gemini2'), 'Gemini 2'); assert.equal(g.state, '1 working, 2 free'); assert.match(P.placeHtml(g.workers[0], now), /Neon<\/span><span class="tag step">Building[\s\S]*title="Neon"/); assert.match(P.dotWords(s), /the green ones Neon/);
   assert.match(S.statsHtml(s, now, 400), /<i class="c3"><\/i>Neon/);
 });
 test('a piece that is handed in sits at no account and names no model', async () => {
@@ -332,7 +332,7 @@ test('a worker has a running clock, and its markup does not change with the time
 
 test('tags: a colour per family, more bars the larger the model is in it', async () => {
   const P = await import('../docs/project.mjs'), bars = (m) => (P.modelTag(m).match(/class="on"/g) || []).length, fam = (m) => /class="tag (\w+)/.exec(P.modelTag(m))[1];
-  assert.deepEqual(['haiku', 'sonnet', 'opus', 'fable'].map(bars), [1, 2, 3, 4]); assert.deepEqual(['luna-6.2', 'terra-6.1', 'sol-6.2', 'astra-6.3'].map(bars), [1, 2, 3, 4]);
+  assert.deepEqual(['haiku', 'sonnet', 'opus'].map(bars), [1, 2, 3]); assert.deepEqual(['terra-6.1', 'sol-6.2', 'astra-6.3'].map(bars), [1, 2, 3]);
   assert.deepEqual(['opus', 'sol-6.2', 'neon', BAD].map(fam), ['claude', 'gpt', 'gemini', 'plain']); assert.match(P.modelTag('sol-6.2'), />6\.2 Sol</); assert.doesNotMatch(P.modelTag(BAD), /<img/);
   assert.match(P.accountTag('Claude 3'), /tag fam claude">Claude<\/span><span class="num">3/); assert.match(P.accountTag('ChatGPT'), /gpt">GPT<[^]*>1</); assert.equal(P.accountTag('Waiting'), 'Waiting');
 });
