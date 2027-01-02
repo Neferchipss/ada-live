@@ -9,7 +9,7 @@ button,input,textarea,select{font:inherit;color:inherit}button{cursor:pointer}:f
 .tabs button{background:none;border:0;min-height:50px;color:var(--muted);font-size:15px;position:relative}.tabs .on{color:var(--text);font-weight:600}.tabs .on::before{content:'';position:absolute;top:-5px;left:50%;width:28px;height:3px;margin-left:-14px;background:var(--red);border-radius:0 0 3px 3px}
 .say{font-size:clamp(27px,7.6vw,42px);line-height:1.12;font-weight:600;letter-spacing:-.025em;margin:26px 0 30px;max-width:17em;text-wrap:balance}
 h2{font-size:18px;font-weight:600;letter-spacing:-.01em}.muted{color:var(--muted)}.small{font-size:14px}
-.home{display:grid;gap:38px}.home>*{min-width:0}
+.home{display:grid;gap:38px}.home>*{min-width:0}@media(max-width:859px){.home .limits{order:-1}}.note .whole{border:0;padding:0;margin:0}.whole p{color:var(--muted);font-size:14.5px;margin-top:8px}
 /* notes */
 .note{padding:16px 0;border-bottom:1px solid var(--line);display:grid;gap:6px}.note:first-of-type{padding-top:12px}.kind{font-size:14px;font-weight:600;color:var(--muted)}.kind.look{color:var(--amber)}
 .note p{max-width:56ch}.acts{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}

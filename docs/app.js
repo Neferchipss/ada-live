@@ -2,10 +2,10 @@
 // It can send five things, each sealed with the same key: read a chat, answer a swarm's note, pause or resume a swarm,
 // star a folder,
 // and start an orchestrator (which also needs the PIN). The laptop refuses everything else.
-import * as M from './model.mjs?v=sm-40';
-import * as D from './draw.mjs?v=sm-40';
-import { approvalMessage, noteKey } from './approvals.mjs?v=sm-40';
-import { launchJobFor, launchRefusal } from './launch.mjs?v=sm-40';
+import * as M from './model.mjs?v=sm-41';
+import * as D from './draw.mjs?v=sm-41';
+import { approvalMessage, noteKey } from './approvals.mjs?v=sm-41';
+import { launchJobFor, launchRefusal } from './launch.mjs?v=sm-41';
 
 const { esc, icon, mins } = D;
 const $ = (s) => document.querySelector(s);
@@ -329,10 +329,13 @@ function noteHtml(x) {
     : x.type === 'guard' ? `<div class="acts"><button type="button" class="b" data-swarm="${esc(x.swarm)}">${icon('web')}Open swarm</button></div>`
     : replying === x.key ? `<div class="reply"><textarea data-draft="${esc(x.key)}" aria-label="What should change?" placeholder="What should change?" maxlength="4000"></textarea><div class="acts"><button type="button" class="b go" data-send="${esc(x.key)}">Send</button><button type="button" class="b quiet" data-cancel="${esc(x.key)}">Cancel</button></div></div>`
     : `<div class="acts"><button type="button" class="b" data-ok="${esc(x.key)}">${icon('check')}Got it</button><button type="button" class="b quiet" data-change="${esc(x.key)}">${icon('edit')}Change this</button></div>`;
-  return `<article class="note"><div class="kind${x.amber ? ' look' : ''}">${icon(chat ? 'chat' : x.amber ? 'eye' : 'choice')}${esc(head)}</div><p>${esc(x.text)}</p>${acts}${line ? `<p class="ans" role="status">${esc(line)}</p>` : ''}</article>`;
+  return `<article class="note"><div class="kind${x.amber ? ' look' : ''}">${icon(chat ? 'chat' : x.amber ? 'eye' : 'choice')}${esc(head)}</div><p>${esc(x.text)}</p>${x.more ? `<details class="rest whole" data-keep="w${esc(x.key)}"${open.has(`w${x.key}`) ? ' open' : ''}><summary>The details</summary><p>${esc(x.more)}</p></details>` : ''}${acts}${line ? `<p class="ans" role="status">${esc(line)}</p>` : ''}</article>`;
 }
+/** What needs him stands open. Of what was only decided, the two newest do, and the rest waits behind one line. */
 function drawNotes(el, list, empty) {
-  if (put(el, list.length ? list.map(noteHtml).join('') : `<p class="muted note">${esc(empty)}</p>`)) for (const t of el.querySelectorAll('textarea')) t.value = drafts.get(t.dataset.draft) || '';
+  const first = list.filter((x) => x.amber || x.key === replying), calm = list.filter((x) => !first.includes(x)), rest = calm.slice(2), keep = `more-${el?.id}`;
+  const html = first.concat(calm.slice(0, 2)).map(noteHtml).join('') + (rest.length ? `<details class="rest" data-keep="${keep}"${open.has(keep) ? ' open' : ''}><summary>${rest.length} more</summary>${rest.map(noteHtml).join('')}</details>` : '');
+  if (put(el, list.length ? html : `<p class="muted note">${esc(empty)}</p>`)) for (const t of el.querySelectorAll('textarea')) t.value = drafts.get(t.dataset.draft) || '';
 }
 const chatRow = (c) => `<button type="button" class="sw" data-chat="${esc(c.agent)}|${esc(c.session)}"><span class="dot ${c.state}">${icon(D.chatIcon(c.state))}</span><span><b>${esc(c.title)}</b><span class="${c.state === 'wait' ? 'am' : ''}">${esc([c.project, { work: 'working', wait: 'waiting for you', idle: `quiet ${mins(S.now - c.lastAt)}`, done: 'finished' }[c.state]].filter(Boolean).join(', '))}</span></span>${icon('next')}</button>`;
 
@@ -341,7 +344,7 @@ function limitsHtml() {
   if (!l.length) return '<p class="muted note">No Claude logins found on the laptop.</p>';
   return M.limitWarnings(data, S.now).map((w) => `<p class="warnl">${icon('gauge')}<span>${esc(w.text)}${w.resetsAt ? ` It resets in ${esc(until(w.resetsAt).replace(/ h (\d+)$/, ' h $1 min'))}.` : ''}</span></p>`).join('')
     + `<div class="rings">${l.map((x) => `<div class="ring${x.hot ? ' hot' : ''}${x.known ? '' : ' out'}">${D.loginRing(x)}${esc(x.name)}<small>${x.out ? 'signed out' : !x.known ? 'not known' : x.noSession ? 'weekly only' : `week ${x.weekly ? `${x.weekly.pct}%` : '–'}`}</small><small>${esc(left(x.session || x.weekly) || (x.known ? 'just reset' : ''))}</small></div>`).join('')}</div>`
-    + '<p class="fine">Outer ring and number: 5-hour. Inner ring: weekly. The last line is when it resets.</p>';
+    + '<p class="fine">Inner ring and number: 5 hours. Outer ring: the week. The last line is when it resets.</p>';
 }
 function drawHome() {
   text($('#say'), M.headline(S.sw, S.ch, S.you));
@@ -391,14 +394,14 @@ function drawOne(s, main, side) {
   const seg = total && total <= 60 ? `<div class="seg11" role="img" aria-label="${done} of ${total} tasks done, ${active} in progress, ${wait} waiting">${'<i class="d"></i>'.repeat(done)}${'<i class="n"></i>'.repeat(active)}${'<i></i>'.repeat(wait)}</div>` : total ? `<div class="meter" role="img" aria-label="${done} of ${total} tasks done"><i style="width:${(done / total) * 100}%"></i></div>` : '';
   const li = (t, right) => `<li><span>${esc(t.title)}${t.why ? `<small>${esc(t.why)}</small>` : ''}</span><span>${esc(right)}</span></li>`;
   const act = s.running && ['running', 'held', 'paused'].includes(s.state) ? `<div class="acts"><button type="button" class="b" data-pause="${esc(s.id)}" data-to="${s.paused ? 'resume' : 'pause'}">${icon(s.paused ? 'play' : 'pause')}${s.paused ? 'Resume' : 'Pause'}</button></div>` : '';
-  const line = said.get(`p${s.id}`), mine = S.you.filter((x) => x.swarm === s.id), old = s.posts.filter((p) => p.seen || p.reply);
+  const line = said.get(`p${s.id}`), mine = S.you.filter((x) => x.swarm === s.id), old = s.posts.filter((p) => p.seen || p.reply || p.late);
   put(main, `<div class="swarm"><div class="sh"><span class="muted">${esc(M.swarmLine(s))}</span></div>${seg}${total && s.state !== 'finished' ? '<div class="key"><span style="--c:var(--text)">Done</span><span style="--c:var(--fill)">In progress</span><span style="--c:#4b4451">Waiting</span></div>' : ''}${work}${quiet}`
     + `${picked ? `<p class="fine" role="status">${esc([picked.title, picked.login, picked.doing].filter(Boolean).join('. '))}</p>` : ''}${act}${line ? `<p class="fine" role="status">${esc(line)}</p>` : ''}`
     + `${s.rest.length ? `<details class="rest" data-keep="wait"${open.has('wait') ? ' open' : ''}><summary>${s.rest.length} waiting</summary><ul>${s.rest.map((t) => li(t, WAIT[t.status] || '')).join('')}</ul></details>` : ''}`
     + `${s.finishedTasks.length ? `<details class="rest" data-keep="done"${open.has('done') ? ' open' : ''}><summary>${s.finishedTasks.length} done</summary><ul>${s.finishedTasks.map((t) => li(t, t.finished ? ago(t.finished) : '')).join('')}</ul></details>` : ''}</div>`
     + `${s.blocks.length ? `<div class="act"><h2>This project</h2><div class="blocks">${s.blocks.map(blockHtml).join('')}</div></div>` : ''}`);
   for (const el of main.querySelectorAll('[data-bars]')) put(el, D.bars(s.blocks[el.dataset.bars].bars, width(el) || 220, '', 90, false));
-  put(side, `<div class="sec"><h2>From the orchestrator</h2><div id="one-notes"></div>${old.length ? `<details class="rest" data-keep="old"${open.has('old') ? ' open' : ''}><summary>Earlier notes</summary>${old.map((p) => `<article class="note"><div class="kind">${icon('choice')}${esc(M.noteLabel(p.kind))}, ${esc(ago(p.at))}</div><p>${esc(p.text)}</p>${p.reply ? `<p class="ans">You: ${esc(p.reply)}</p><p class="ans">${p.handled ? 'Done by the orchestrator.' : 'The orchestrator will pick it up.'}</p>` : ''}</article>`).join('')}</details>` : ''}</div><div class="sec"><h2>Just happened</h2>${feedOf([s], false)}</div><div class="sec"><h2>Tasks finished this week</h2><div class="chart" id="week"></div></div>`);
+  put(side, `<div class="sec"><h2>From the orchestrator</h2><div id="one-notes"></div>${old.length ? `<details class="rest" data-keep="old"${open.has('old') ? ' open' : ''}><summary>Earlier notes</summary>${old.map((p) => `<article class="note"><div class="kind">${icon('choice')}${esc(M.noteLabel(p.kind))}, ${esc(ago(p.at))}</div><p>${esc(M.brief(p))}</p>${p.reply ? `<p class="ans">You: ${esc(p.reply)}</p><p class="ans">${p.handled ? 'Done by the orchestrator.' : 'The orchestrator will pick it up.'}</p>` : ''}</article>`).join('')}</details>` : ''}</div><div class="sec"><h2>Just happened</h2>${feedOf([s], false)}</div><div class="sec"><h2>Tasks finished this week</h2><div class="chart" id="week"></div></div>`);
   drawNotes($('#one-notes'), mine, 'Nothing new.');
 }
 const open = new Set(); // which "waiting", "done" and "earlier" lists are unfolded

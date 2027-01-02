@@ -1,7 +1,7 @@
 // Listening to the voices of a character. One plays at a time, on one player for the whole page. A sample is fetched when he
 // presses play or opens the entry, and kept on the device like the pictures: sealed, and gone when the page is locked.
-import { deviceShelf } from './models.mjs?v=sm-40';
-import { thumbStore } from './thumbs.mjs?v=sm-40';
+import { deviceShelf } from './models.mjs?v=sm-41';
+import { thumbStore } from './thumbs.mjs?v=sm-41';
 
 const PER_MINUTE = 26, AGAIN = 30e3, JOIN = 6000; // the relay drops the 31st request of a minute; after a lost answer the quiet work waits. JOIN: a phone that was just woken needs a moment to reach the laptop
 const B64 = /^[A-Za-z0-9+/=]+$/;

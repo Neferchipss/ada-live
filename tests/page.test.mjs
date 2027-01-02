@@ -311,3 +311,8 @@ test('the colours of a model: dots on its card, a row under the model, and names
   assert.match(row, /data-paint="1" aria-pressed="true"[\s\S]*class="v-cname">Red<[\s\S]*data-lineup aria-pressed="false"/); assert.ok(!row.includes(BAD));
   assert.match(A.paintRowHtml(A.looksOf(l[0]), 1, true), /All colours/); assert.equal(A.paintRowHtml([], 0, false), '');
 });
+test('notes for him are short, what is settled is gone, and the week is the outer ring', async () => {
+  const M = await import('../docs/model.mjs'), D = await import('../docs/draw.mjs'), s = { id: 'x', name: 'P', posts: [{ id: 1, kind: 'decision', text: 'long '.repeat(100), plain: 'Short.', at: 1 }, { id: 2, kind: 'decision', text: 'old', late: true, at: 2 }, { id: 3, kind: 'decision', text: 'word '.repeat(100), at: 3 }] };
+  const you = M.forYou([s], [], 9); assert.deepEqual(you.map((x) => x.note), [3, 1]); assert.equal(you[1].text, 'Short.'); assert.ok(you[1].more); assert.ok(you[0].text.length < 181);
+  assert.match(D.loginRing({ name: 'c', known: true, session: { pct: 10 }, weekly: { pct: 90 } }), /class="a"[^>]*r="21\.5"[^]*class="w"[^>]*r="29"/);
+});

@@ -61,12 +61,14 @@ export const openChats = (c) => c.filter((s) => s.state !== 'done');
 // ---------- for you ----------
 const NOTE = { attention: 'Worth a look', decision: 'Decided for you', info: 'Good to know' };
 export const noteLabel = (kind) => NOTE[kind] || NOTE.info;
+/** A note in one look: the plain sentence when there is one, otherwise how it begins. */
+export const brief = (p) => { const t = String(p.plain || p.text || '').trim(); return p.plain || t.length <= 180 ? t : `${t.slice(0, 170).replace(/\s+\S*$/, '')}…`; };
 /** Everything that may want him: held swarms, chats waiting for an answer, unread notes. Amber ones first. */
 export function forYou(sw, ch, now) {
   const out = [];
   for (const s of sw) {
     if (s.running && s.guard) out.push({ type: 'guard', key: `g${s.id}`, amber: true, swarm: s.id, where: s.name, text: s.guard, at: s.last });
-    for (const p of s.posts) if (!p.seen && !p.reply) out.push({ type: 'note', key: `n${s.id}:${p.id}`, amber: p.kind === 'attention', swarm: s.id, note: p.id, kind: p.kind, where: s.name, text: p.text, at: p.at });
+    for (const p of s.posts) if (!p.seen && !p.reply && !p.late) out.push({ type: 'note', key: `n${s.id}:${p.id}`, amber: p.kind === 'attention', swarm: s.id, note: p.id, kind: p.kind, where: s.name, text: brief(p), more: brief(p) === String(p.text || '').trim() ? '' : p.text, at: p.at });
   }
   for (const c of ch) if (c.state === 'wait') out.push({ type: 'chat', key: `c${c.session}`, amber: true, agent: c.agent, session: c.session, where: c.project, text: c.status === 'blocked' ? 'It has been waiting on one step. It may need your OK on the laptop.' : 'It has answered and is waiting for you.', title: c.title, at: c.lastAt });
   const order = { guard: 0, chat: 1, note: 2 };

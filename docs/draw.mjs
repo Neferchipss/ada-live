@@ -1,6 +1,6 @@
 // Drawings as SVG text: the swarm map, one project's workers, the chats map, rings, bars and the temperature line.
 // Every value that comes from a snapshot goes through esc().
-import { STAGES } from './model.mjs?v=sm-40';
+import { STAGES } from './model.mjs?v=sm-41';
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const icon = (n) => `<svg class="i" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 const at = (n, x, y, s, color = '') => `<svg class="i" x="${x - s / 2}" y="${y - s / 2}" width="${s}" height="${s}" style="width:${s}px;height:${s}px${color ? `;color:${color}` : ''}"><use href="#i-${n}"/></svg>`;
@@ -86,7 +86,7 @@ export const progressRing = (share, name, quiet) => `<svg class="r" viewBox="0 0
 export function loginRing(l) {
   const c = (r, w, cls) => (w ? `<circle cx="32" cy="32" r="${r}"/>${ring(32, 32, r, w.pct / 100, cls)}` : '');
   const main = l.session || l.weekly;
-  return `<svg viewBox="0 0 64 64" role="img" aria-label="${esc(l.name)}: ${l.session ? `5-hour ${l.session.pct}%, ` : ''}${l.weekly ? `weekly ${l.weekly.pct}%` : 'not known'}">${l.known ? c(29, l.session, 'a') + c(21.5, l.weekly, 'w') : '<circle cx="32" cy="32" r="29"/>'}<text x="32" y="37">${main ? `${main.pct}%` : '–'}</text></svg>`;
+  return `<svg viewBox="0 0 64 64" role="img" aria-label="${esc(l.name)}: ${l.session ? `5-hour ${l.session.pct}%, ` : ''}${l.weekly ? `weekly ${l.weekly.pct}%` : 'not known'}">${l.known ? c(21.5, l.session, 'a') + c(29, l.weekly, 'w') : '<circle cx="32" cy="32" r="29"/>'}<text x="32" y="37">${main ? `${main.pct}%` : '–'}</text></svg>`;
 }
 
 /** Bars with a name under each. The highest and the last one carry their number; the rest show it on touch. */
