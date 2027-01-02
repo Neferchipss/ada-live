@@ -1,21 +1,22 @@
 // One project's own page. It opens the same sealed feed as the main dashboard and shows the project that has a page.
-import * as M from '../model.mjs?v=sm-46';
-import * as D from '../draw.mjs?v=sm-46';
-import * as P from '../project.mjs?v=sm-46';
-import * as S from '../stats.mjs?v=sm-46';
-import * as A from '../art.mjs?v=sm-46';
-import * as L from '../devlog.mjs?v=sm-46';
-import { researchHtml } from '../research.mjs?v=sm-46';
-import { filmStore } from './films.mjs?v=sm-46';
-import { openFeed } from './feed.mjs?v=sm-46';
-import { modelStore } from './models.mjs?v=sm-46';
-import { thumbStore } from './thumbs.mjs?v=sm-46';
-import { viewer } from './viewer.mjs?v=sm-46';
-import { voicePlayer } from './voices.mjs?v=sm-46';
-import { standing, travels } from '../moves.mjs?v=sm-46';
+import * as M from '../model.mjs?v=sm-47';
+import * as D from '../draw.mjs?v=sm-47';
+import * as P from '../project.mjs?v=sm-47';
+import * as S from '../stats.mjs?v=sm-47';
+import * as A from '../art.mjs?v=sm-47';
+import * as L from '../devlog.mjs?v=sm-47';
+import { isBuilt, levelPage } from '../design.mjs?v=sm-47';
+import { researchHtml } from '../research.mjs?v=sm-47';
+import { filmStore } from './films.mjs?v=sm-47';
+import { openFeed } from './feed.mjs?v=sm-47';
+import { modelStore } from './models.mjs?v=sm-47';
+import { thumbStore } from './thumbs.mjs?v=sm-47';
+import { viewer } from './viewer.mjs?v=sm-47';
+import { voicePlayer } from './voices.mjs?v=sm-47';
+import { standing, travels } from '../moves.mjs?v=sm-47';
 
 const { esc, icon, mins } = D, $ = (s) => document.querySelector(s);
-let feed = null, models = null, thumbs = null, view3d = null, voices = null, films = null, data = null, now = 0, newsShown = 8, peek = null, replying = '', busy = '', picBusy = false, dressed = '', area = '', allNotes = false, drawnAt = 0, kind = '', phase = '', screen = 0, editing = 0;
+let feed = null, models = null, thumbs = null, view3d = null, voices = null, films = null, data = null, now = 0, newsShown = 8, peek = null, replying = '', busy = '', picBusy = false, dressed = '', area = '', allNotes = false, drawnAt = 0, kind = '', phase = '', screen = 0, editing = 0, goBuilt = 0;
 const gone = new Map(), drafts = new Map(), said = new Map(), pics = new Map(), picks = new Map(), answered = new Map(), changed = new Map(), voiced = new Map(), shown = new Map(); // shown: day -> what is large there, pics: picture -> { at, src, asked }, answered: art and version -> yes or no, changed: art -> its card as he sent it, voiced: art -> the voice he chose here
 const inView = new Set(); // tasks whose picture in the long row can be seen right now
 
@@ -36,11 +37,11 @@ function itemsOf(s) {
   for (const [k, x] of voiced) if (x.sure && Date.now() - x.sure > 20e3) voiced.delete(k);
   return A.items(s, answered, changed, voiced);
 }
-/** #art, #devlog, #research, #stats, #name and #name/stats: which project, and which of its pages. */
+/** #art, #design, #devlog, #research, #stats, #name and #name/stats: which project, and which of its pages. */
 export function where(hash = location.hash) {
   const [a, b] = decodeURIComponent((hash || '').slice(1)).split('/');
-  const own = ['stats', 'art', 'devlog', 'research'].includes(a), view = own ? a : b;
-  return { name: own ? '' : a, stats: view === 'stats', art: view === 'art', devlog: view === 'devlog', research: view === 'research' };
+  const own = ['stats', 'art', 'design', 'devlog', 'research'].includes(a), view = own ? a : b;
+  return { name: own ? '' : a, stats: view === 'stats', art: view === 'art', design: view === 'design', devlog: view === 'devlog', research: view === 'research' };
 }
 /** The project this page is about: the one named after # in the address, or else the one that is running. */
 export function project() {
@@ -63,7 +64,7 @@ function itemOf(s, x) {
   if (x?.task) { const t = s.tasks.find((y) => y.id === x.task); return t?.picture ? { key: `${s.id}:t${t.id}`, v: t.picture, swarm: s.id, cmd: [0, t.id] } : null; }
   // the pictures of a person come in their own shape since version 2
   const own = x && s.art?.find((a) => a.id === x.art)?.card?.details?.some((d) => d.name === 'Face');
-  return x ? { key: `${s.id}:a${x.art}.${x.round}.${x.pic}`, v: own ? 2 : 1, swarm: s.id, cmd: [x.art, x.round, x.pic] } : null;
+  return x ? { key: `${s.id}:a${x.art}.${x.round}.${x.pic}`, v: own ? 2 : s.art?.find((a) => a.id === x.art)?.rounds?.find((r) => r.n === x.round && r.at > 1798890000000)?.at || 1, swarm: s.id, cmd: [x.art, x.round, x.pic] } : null;
 }
 const wants = new Map(); // the pictures this drawing of the page would like, the most wanted first
 const flushWants = () => { if (wants.size) thumbs.want([...wants.values()]); };
@@ -112,16 +113,17 @@ function notesHtml(l) {
 function render() {
   if (!data || !feed?.isOpen()) return;
   now = Date.now(); wants.clear();
-  if (!where().art) stopAlive();
+  if (!where().art && !where().design) stopAlive();
   for (const [k, t] of gone) if (now - t > 60e3) gone.delete(k);
-  const s = project(), root = $('#own'), { stats, art, devlog, research } = where(), papers = (data.research || []).filter((x) => x.group === s?.name), age = now - (data.generatedAt || 0), old = age > 150e3;
+  const s = project(), root = $('#own'), { stats, art, design, devlog, research } = where(), papers = (data.research || []).filter((x) => x.group === s?.name), age = now - (data.generatedAt || 0), old = age > 150e3;
   put($('#live'), `<i class="lamp"></i>${esc(old ? `The laptop last answered ${ago(data.generatedAt)}. This is how things were then.` : feed.isLive() ? 'Live' : 'Updates every minute')}`);
   $('.line')?.classList.toggle('off', old);
   if (!s) { dress(null); text($('title'), 'Project'); put(root, '<p class="muted">No project with its own page is running on the laptop.</p>'); return; }
   dress(s); text($('title'), `${s.name}: ${s.counts.done} of ${s.counts.total}`);
-  const arts = itemsOf(s), asks = A.waiting(arts).length, reads = A.toRead(arts).length, hear = A.toHear(arts).length, todo = asks + reads + hear, on = art ? 'art' : stats ? 'stats' : devlog ? 'devlog' : research ? 'research' : '';
-  put($('#pages'), [['', 'Overview'], ...(Array.isArray(s.devlog) ? [['devlog', 'Devlog']] : []), ...(Array.isArray(s.art) ? [['art', 'Art']] : []), ...(papers.length ? [['research', 'Research']] : []), ['stats', 'Stats']].map(([v, name]) => `<a href="#${esc(v ? (where().name ? `${where().name}/${v}` : v) : where().name)}"${on === v ? ' aria-current="page"' : ''}>${name}${v === 'art' && todo ? `<b class="n" aria-label="${todo} waiting for you">${todo}</b>` : ''}</a>`).join(''));
-  if (art) { if ($('#piece').open) drawPiece(s); renderArt(s, root, arts); flushWants(); return; }
+  const every = itemsOf(s), arts = every.filter(isBuilt), askArt = A.waitingOn(arts, { design: false }).length, asks = A.waiting(every).length, reads = A.toRead(every).length, hear = A.toHear(every).length, todo = asks + reads + hear, on = art ? 'art' : design ? 'design' : stats ? 'stats' : devlog ? 'devlog' : research ? 'research' : '';
+  put($('#pages'), [['', 'Overview'], ...(Array.isArray(s.devlog) ? [['devlog', 'Devlog']] : []), ...(Array.isArray(s.art) ? [['design', 'Design'], ['art', 'Art']] : []),  ...(papers.length ? [['research', 'Research']] : []), ['stats', 'Stats']].map(([v, name]) => `<a href="#${esc(v ? (where().name ? `${where().name}/${v}` : v) : where().name)}"${on === v ? ' aria-current="page"' : ''}>${name}${v === 'design' && todo - askArt ? `<b class="n" aria-label="${todo - askArt} waiting for you">${todo - askArt}</b>` : v === 'art' && askArt ? `<b class="n" aria-label="${askArt} waiting for you">${askArt}</b>` : ''}</a>`).join(''));
+  if (art) { if ($('#piece').open) drawPiece(s); renderArt(s, root, arts, { design: false }); flushWants(); return; }
+  if (design) { if ($('#piece').open) drawPiece(s); renderArt(s, root, every, { design: true, url: levelPage(data.research, s.name) }); flushWants(); return; }
   if (devlog) { if ($('#piece').open) drawPiece(s); renderDevlog(s, root); flushWants(); return; }
   if (research) { if ($('#piece').open) drawPiece(s); put(root, `<header class="s-head"><h1>Research</h1><p>Everything looked up for ${esc(s.name)}, the newest first. Each one opens as its own page.</p></header>${researchHtml(papers, '', { heads: false, arrow: 'right' })}`); return; }
   if (stats) { renderStats(s, root); if ($('#piece').open) drawPiece(s); return; }
@@ -159,7 +161,7 @@ function render() {
   if (part('strip')) { if (put(part('strip'), P.stripHtml(strip, now))) watchStrip(part('strip')); drawStrip(s); }
   put(part('coach'), P.coachHtml(s, now)); put(part('feed'), feedHtml(s));
   const open = [...part('notes').querySelectorAll('details[open]')].map((d) => d.dataset.why);
-  const look = todo ? `<article class="note"><div class="kind look">${icon('eye')}Art</div><p>${[asks ? `${asks === 1 ? 'One picture waits' : `${asks} pictures wait`} for your yes.` : '', reads ? `${reads === 1 ? 'One card waits' : `${reads} cards wait`} for you.` : '', needVoice(hear)].filter(Boolean).join(' ')}</p><div class="acts"><a class="b" href="#${esc(where().name ? `${where().name}/art` : 'art')}">Look at ${todo === 1 ? 'it' : 'them'}</a></div></article>` : '';
+  const look = todo ? `<article class="note"><div class="kind look">${icon('eye')}${todo > askArt ? 'Design' : 'Art'}</div><p>${[asks ? `${asks === 1 ? 'One picture waits' : `${asks} pictures wait`} for your yes.` : '', reads ? `${reads === 1 ? 'One card waits' : `${reads} cards wait`} for you.` : '', needVoice(hear)].filter(Boolean).join(' ')}</p><div class="acts"><a class="b" href="#${esc(`${where().name ? `${where().name}/` : ''}${todo > askArt ? 'design' : 'art'}`)}">Look at ${todo === 1 ? 'it' : 'them'}</a></div></article>` : '';
   if (put(part('notes'), look + (look && !mine.length ? '' : notesHtml(mine)))) { for (const t of part('notes').querySelectorAll('textarea')) t.value = drafts.get(t.dataset.draft) || ''; for (const d of part('notes').querySelectorAll('details')) d.open = open.includes(d.dataset.why); }
   if (part('blocks')) { put(part('blocks'), s.blocks.map(blockHtml).join('')); for (const el of part('blocks').querySelectorAll('[data-bars]')) put(el, D.bars(s.blocks[el.dataset.bars].bars, el.clientWidth || 220, '', 90, false)); }
   if ($('#piece').open) drawPiece(s);
@@ -179,16 +181,16 @@ function drawStrip(s) {
 /* the art page: what waits for him on the screen, the rest on the wall */
 let wallWatch = null;
 const onWall = new Set(); // the picture places of the art page that can be seen right now
-function renderArt(s, root, l) {
+function renderArt(s, root, l, page) {
   if (kind && !A.groups(l).includes(kind)) kind = '';
   const heard = l.some((a) => A.voiceState(a)), hear = needVoice(A.toHear(l).length);
-  if (phase === 'voice' && !heard) phase = '';
-  const w = A.waiting(l), on = w.find((a) => a.id === screen) || w[0] || null, live = feed.isLive(), key = on && `a${on.id}`;
-  put(root, `<!--${esc(JSON.stringify([s.id, A.shape(l, on)]))}-->${A.pageHtml(s, l, kind, on)}`);
+  if ((phase === 'voice' && !(heard && page.design)) || (page.design ? phase === 'in' : ['planned', 'built'].includes(phase))) phase = '';
+  const w = A.waitingOn(l, page), on = w.find((a) => a.id === screen) || w[0] || null, live = feed.isLive(), key = on && `a${on.id}`;
+  put(root, `<!--${esc(JSON.stringify([s.id, A.shape(l, on, page)]))}-->${A.pageHtml(s, l, kind, on, page)}`);
   const part = (n) => root.querySelector(`[data-part="${n}"]`);
-  text(part('sum'), A.sumLine(l)); put(part('hear'), hear ? `<b>${hear}</b> ` : '');
-  put(part('kinds'), A.kindsHtml(l, kind)); put(part('phases'), A.phasesHtml(phase, heard));
-  if (put(part('gallery'), A.galleryHtml(l, kind, phase, on?.id))) {
+  text(part('sum'), A.sumLine(l, page)); put(part('hear'), hear && page.design ? `<b>${hear}</b> ` : '');
+  put(part('kinds'), A.kindsHtml(l, kind)); put(part('phases'), A.phasesHtml(phase, heard && page.design, page));
+  if (put(part('gallery'), A.galleryHtml(l, kind, phase, on?.id, page))) {
     wallWatch?.disconnect(); onWall.clear();
     wallWatch = new IntersectionObserver((es) => { for (const x of es) onWall[x.isIntersecting ? 'add' : 'delete'](x.target); }, { rootMargin: '200px 0px' });
     for (const x of root.querySelectorAll('[data-see]')) wallWatch.observe(x);
@@ -198,7 +200,7 @@ function renderArt(s, root, l) {
     const pick = Math.min(picks.get(`${on.id}:${on.q.n}`) || 1, on.q.pics.length), src = artPicture(s, { art: on.id, round: on.q.n, pic: pick }, true);
     put(part('big'), src ? `<img src="${src}" alt="${esc(on.q.pics[pick - 1]?.says || on.q.says)}">` : `<span>${live ? 'The picture is on its way.' : 'The picture comes when the laptop is connected.'}</span>`);
     if (part('pick')) put(part('pick'), A.pickHtml(on, pick, (k) => artPicture(s, { art: on.id, round: on.q.n, pic: k })));
-    put(part('facts'), A.factsHtml(on)); if (part('more')) put(part('more'), A.moreHtml(l, on));
+    put(part('facts'), A.factsHtml(on)); if (part('more')) put(part('more'), A.moreHtml(l, on, page));
     answerBox(part('answer'), A.answerHtml(on, pick, replying === key, said.get(key), live));
     put(part('voices'), voiceRow(s, on));
   }
@@ -210,16 +212,16 @@ function renderArt(s, root, l) {
   for (const el of places) {
     const a = l.find((x) => x.id === Number(el.dataset.see));
     if (!a) continue;
-    const f = A.face(a);
+    const f = A.faceOn(a, page);
     let src = f ? artPicture(s, f) : '';
     // where there is a model, the model itself is the picture
-    if (A.fromModel(a)) { models3d.push(a); src = thumbs.src(`${s.id}:m${a.id}`) || src; }
+    if (!page.design && A.fromModel(a)) { models3d.push(a); src = thumbs.src(`${s.id}:m${a.id}`) || src; }
     setPicture(el, src);
   }
   if (alive && !alive.place.isConnected) stopAlive();
   if (l.some(A.hasModel)) {
     models?.fill(s, l.filter(A.hasModel)); // the missing models come in quietly, so that they open at once
-    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-46').catch(() => { warm = false; }), 1500); }
+    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-47').catch(() => { warm = false; }), 1500); }
   }
   takePictures(s, models3d);
 }
@@ -266,7 +268,7 @@ let alive = null, soon = 0, middle = 0, card3d = null;
 const mouse = () => matchMedia('(hover:hover) and (pointer:fine)').matches, calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 async function cardStudio(room) {
   if (card3d) return card3d;
-  const { makeStudio } = await import('./turntable.mjs?v=sm-46');
+  const { makeStudio } = await import('./turntable.mjs?v=sm-47');
   if (card3d) return card3d;
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden', 'true'); room.append(canvas);
@@ -472,6 +474,7 @@ function tap(e) {
   else if ((b = hit('screen'))) { const up = 'up' in b.dataset; screen = Number(b.dataset.screen); if ($('#piece').open) $('#piece').close(); render(); if (up) document.querySelector('.screen')?.scrollIntoView({ block: 'start' }); }
   else if ((b = hit('kind'))) { kind = b.dataset.kind; render(); }
   else if ((b = hit('phase'))) { phase = b.dataset.phase; render(); }
+  else if ((b = hit('built'))) { e.preventDefault(); goBuilt = Number(b.dataset.built); kind = ''; phase = ''; location.hash = `#${where().name ? `${where().name}/` : ''}art`; }
   else if ((b = hit('art'))) show({ art: Number(b.dataset.art), dot: Number(b.dataset.dot) || 0 });
   else if ((b = hit('piece'))) show({ task: Number(b.dataset.piece) });
   else if ((b = hit('area'))) show({ area: b.dataset.area });
@@ -541,7 +544,7 @@ async function boot() {
   let hide = null;
   // A hidden page lets go of the laptop after a minute, so that it stops sending.
   document.addEventListener('visibilitychange', () => { clearTimeout(hide); if (document.hidden) hide = setTimeout(() => feed?.sleep(true), 60e3); else if (feed?.isOpen()) feed.sleep(false); });
-  window.addEventListener('hashchange', () => { $('#tip').hidden = true; render(); window.scrollTo(0, 0); });
+  window.addEventListener('hashchange', () => { $('#tip').hidden = true; render(); window.scrollTo(0, 0); if (goBuilt) { const id = goBuilt; goBuilt = 0; document.querySelector(`[data-card="${id}"]`)?.scrollIntoView({ block: 'center' }); show({ art: id }); } });
   for (const ev of ['pointerover', 'pointerdown', 'pointermove']) $('#own').addEventListener(ev, tip); $('#own').addEventListener('pointerleave', () => { $('#tip').hidden = true; }); window.addEventListener('resize', render); setInterval(render, 5000);
   setInterval(newerPage, 5 * 60e3); document.addEventListener('visibilitychange', () => { if (!document.hidden) newerPage(); });
   ready = (async () => {

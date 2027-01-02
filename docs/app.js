@@ -2,11 +2,12 @@
 // It can send five things, each sealed with the same key: read a chat, answer a swarm's note, pause or resume a swarm,
 // star a folder,
 // and start an orchestrator (which also needs the PIN). The laptop refuses everything else.
-import * as M from './model.mjs?v=sm-46';
-import * as D from './draw.mjs?v=sm-46';
-import { researchHtml } from './research.mjs?v=sm-46';
-import { approvalMessage, noteKey } from './approvals.mjs?v=sm-46';
-import { launchJobFor, launchRefusal } from './launch.mjs?v=sm-46';
+import * as M from './model.mjs?v=sm-47';
+import * as D from './draw.mjs?v=sm-47';
+import { researchHtml } from './research.mjs?v=sm-47';
+import { isDesignLink } from './design.mjs?v=sm-47';
+import { approvalMessage, noteKey } from './approvals.mjs?v=sm-47';
+import { launchJobFor, launchRefusal } from './launch.mjs?v=sm-47';
 
 const { esc, icon, mins } = D;
 const $ = (s) => document.querySelector(s);
@@ -472,7 +473,7 @@ async function pin(path, on) {
 }
 
 /* ---- research ---- */
-function drawResearch() { put($('#rlist'), researchHtml(data.research, $('#rq').value)); }
+function drawResearch() { put($('#rlist'), researchHtml((data.research || []).filter((r) => !isDesignLink(r)), $('#rq').value)); }
 
 /* ---- laptop ---- */
 let tempPoints = null, appsBy = 'ram';

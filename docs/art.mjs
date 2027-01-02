@@ -1,10 +1,11 @@
 // The art page of a project: what waits for a yes, a gallery with one large picture for every entry (concepts and assets apart), and what happened.
 // An entry is a concept until its concept steps are done, then an asset.
 // Pictures are asked for one at a time, by numbers only. Every value that comes from a snapshot goes through esc().
-import { esc, icon, mins } from './draw.mjs?v=sm-46';
-import { plural } from './model.mjs?v=sm-46';
-import { pieceRow, dayName, clock } from './project.mjs?v=sm-46';
-import { moveList, standing, movesInShort } from './moves.mjs?v=sm-46';
+import { esc, icon, mins } from './draw.mjs?v=sm-47';
+import { plural } from './model.mjs?v=sm-47';
+import { pieceRow, dayName, clock } from './project.mjs?v=sm-47';
+import { asArt, asDesign, asksHere, isBuilt, isLevel, slug } from './design.mjs?v=sm-47';
+import { moveList, standing, movesInShort } from './moves.mjs?v=sm-47';
 
 const list = (x) => (Array.isArray(x) ? x : []), num = (x) => (Number.isFinite(x) ? x : 0), last = (l) => l[l.length - 1];
 export const askedRound = (a) => last(list(a.rounds).filter((r) => r.ask)) || null;
@@ -167,6 +168,8 @@ export function shownHtml(a, look, src, now) {
  * The round picture that stands for an entry: the one that waits for his yes, else the one he picked in the newest round he
  * said yes to, else the newest. What testers and workers make along the way never stands for it.
  */
+/** What stands for an entry on one of the two pages. */
+export const faceOn = (a, page) => face(!page ? a : page.design ? asDesign(a) : asArt(a));
 export function face(a) {
   const newest = (l) => [...l].sort((x, y) => num(x.n) - num(y.n)).at(-1), rounds = list(a.rounds).filter((r) => list(r.pics).length);
   const r = (a.state === 'asks' && a.q) || newest(rounds.filter((x) => x.answer?.yes)) || newest(rounds.filter((x) => !/^(Model|Head|Hair|Body|Clothes),/.test(x.pics[0].says || ''))) || newest(rounds); // a set of a person never stands in for the face
@@ -204,7 +207,10 @@ const isA = (a) => `<span class="c-is">${icon(PHASES[a.phase][0])}${PHASES[a.pha
 /** The thread of steps, sewn as far as it is done. small: only the marks, the names are for a screen reader. */
 export const trackHtml = (a, small = false) => `<span class="track${small ? ' small' : ''}" role="list">${a.track.map((k, i) => `<span role="listitem" class="k is-${k.st}${i && k.side === 'asset' && a.track[i - 1].side === 'concept' ? ' fold' : ''}"><i aria-hidden="true"></i><span class="${small ? 'sr' : 'k-n'}">${esc(k.name)}</span><span class="sr">, ${SAID[k.st]}</span></span>`).join('')}</span>`;
 const count = (n, word) => (n ? plural(n, word) : `no ${word}s`);
-export function sumLine(l) {
+export function sumLine(l, page = null) {
+  const built = l.filter(isBuilt).length;
+  if (page?.design) return `Everything planned and built: ${plural(l.length, 'design')}, ${built || 'none'} of them built.`;
+  if (page) return `Only what is really built: ${plural(l.length, 'piece')}, ${l.filter((a) => a.track.every((k) => k.st === 'done')).length || 'none'} of them finished and in the game.`;
   const assets = l.filter((a) => a.phase === 'asset'), inGame = assets.filter((a) => a.track.every((k) => k.st === 'done')).length;
   const s = `${count(l.length - assets.length, 'concept')}, ${count(assets.length, 'asset')}${assets.length ? `, ${inGame || 'none'} of them in the game` : ''}`;
   return s[0].toUpperCase() + s.slice(1);
@@ -230,7 +236,7 @@ export function shortState(a) {
 }
 export const PHASE_FILTERS = { '': 'Everything', concept: 'Concepts', asset: 'Assets', in: 'In the game' };
 const inGame = (a) => a.track.every((k) => k.st === 'done');
-const KINDS = ['people', 'environment', 'vehicles', 'animals', 'weapons', 'props'];
+const KINDS = ['level design', 'people', 'environment', 'vehicles', 'animals', 'weapons', 'props'];
 const place = (g) => { const i = KINDS.indexOf(g.toLowerCase()); return g ? (i < 0 ? KINDS.length : i) : KINDS.length + 1; };
 /** Should the card show the model itself? It does, unless a picture that is newer than the model waits for his yes. */
 export function fromModel(a) {
@@ -244,15 +250,21 @@ export const snapOf = (a) => `${a.model.v}.${a.model.front ?? ''}.${looksOf(a)[0
 export const seen = (a) => !!face(a) || hasModel(a) || voicesOf(a).length > 0;
 /** The entries the gallery shows, by group, what needs him first. without: the one that is large at the top already. */
 export function gallery(l, group = '', phase = '', without = 0) {
-  const all = l.filter((a) => a.id !== without && (!group || a.group === group) && (!phase || (phase === 'in' ? inGame(a) : phase === 'voice' ? voiceState(a) === 'asks' : a.phase === phase))).sort((a, b) => urgency(a) - urgency(b) || a.id - b.id);
+  const all = l.filter((a) => a.id !== without && (!group || a.group === group) && (!phase || (phase === 'in' ? inGame(a) : phase === 'voice' ? voiceState(a) === 'asks' : phase === 'built' ? isBuilt(a) : phase === 'planned' ? !isBuilt(a) : a.phase === phase))).sort((a, b) => urgency(a) - urgency(b) || a.id - b.id);
   return [...new Set(all.map((a) => a.group))].sort((a, b) => place(a) - place(b) || a.localeCompare(b)).map((name) => { const mine = all.filter((a) => a.group === name); return { name, cards: mine.filter(seen), bare: mine.filter((a) => !seen(a)) }; });
 }
 /** The frames only: the pictures and the words under them are put in one by one, so that nothing flickers. */
-export function galleryHtml(l, group = '', phase = '', without = 0) {
+/** page: { design, url } when Design and Art are two pages. In Design what is built leads to Art, and a level opens on the level page (url). */
+const builtLink = (a) => `<a class="g-built" href="#art" data-built="${a.id}">${icon('cube')}See it built</a>`;
+const levelCard = (a, url) => {
+  const says = list(a.rounds).filter((r) => list(r.pics).length).at(-1)?.says, inner = `<span class="g-pic" data-see="${a.id}"><span class="g-wait">${esc(a.title)}</span></span><span class="g-under"><b class="g-level">${esc(a.title)}</b>${says ? `<span class="g-now">${esc(says)}</span>` : ''}</span>`;
+  return `<li class="g-card level" data-card="${a.id}">${url ? `<a class="g-open" href="${esc(url)}#level-${slug(a.title)}" target="_blank" rel="noopener noreferrer">${inner}</a>` : `<button type="button" data-art="${a.id}">${inner}</button>`}${isBuilt(a) ? builtLink(a) : ''}</li>`;
+};
+export function galleryHtml(l, group = '', phase = '', without = 0, page = null) {
   const all = gallery(l, group, phase, without);
   if (!all.length) return `<p class="muted">${phase === 'voice' ? 'No voice waits for you.' : l.length ? 'Nothing of this kind yet.' : 'No art yet.'}</p>`;
   return all.map((g) => `<section class="g-group">${g.name || all.length > 1 ? `<h2>${esc(g.name || 'Other')}</h2>` : ''}`
-    + (g.cards.length ? `<ul class="g-grid${g.cards.every(isPerson) ? ' faces' : ''}">${g.cards.map((a) => `<li class="g-card ${isPerson(a) ? 'person' : a.phase}" data-card="${a.id}"><button type="button" data-art="${a.id}"${hasModel(a) && !isPerson(a) ? ' data-alive' : ''}><span class="g-pic" data-see="${a.id}"><span class="g-wait">${esc(a.title)}</span></span><span class="g-under" data-tile="${a.id}"></span></button>${looksOf(a).length ? `<div class="g-dots" role="group" aria-label="${esc(a.title)}, colours">${looksOf(a).map((x, i) => `<button type="button" data-art="${a.id}" data-dot="${i}" aria-label="${esc(a.title)} in ${esc(x.name)}" title="${esc(x.name)}" style="--c:${x.paint}"></button>`).join('')}</div>` : ''}${voicesOf(a).length ? `<div class="g-voice" data-voices="${a.id}"></div>` : ''}</li>`).join('')}</ul>` : '')
+    + (g.cards.length ? `<ul class="g-grid${g.cards.every(isPerson) ? ' faces' : ''}">${g.cards.map((a) => page?.design && isLevel(a) ? levelCard(a, page.url) : `<li class="g-card ${isPerson(a) ? 'person' : a.phase}" data-card="${a.id}"><button type="button" data-art="${a.id}"${hasModel(a) && !isPerson(a) && !page?.design ? ' data-alive' : ''}><span class="g-pic" data-see="${a.id}"><span class="g-wait">${esc(a.title)}</span></span><span class="g-under" data-tile="${a.id}"></span></button>${page?.design && isBuilt(a) ? builtLink(a) : ''}${looksOf(a).length && !page?.design ? `<div class="g-dots" role="group" aria-label="${esc(a.title)}, colours">${looksOf(a).map((x, i) => `<button type="button" data-art="${a.id}" data-dot="${i}" aria-label="${esc(a.title)} in ${esc(x.name)}" title="${esc(x.name)}" style="--c:${x.paint}"></button>`).join('')}</div>` : ''}${voicesOf(a).length ? `<div class="g-voice" data-voices="${a.id}"></div>` : ''}</li>`).join('')}</ul>` : '')
     + (g.bare.length ? `<div class="g-bare"><h3>Still without a picture</h3><ul>${g.bare.map((a) => `<li><button type="button" class="${a.phase}${stateOf(a)[2] === 'you' ? ' you' : ''}" data-art="${a.id}">${stateOf(a)[2] === 'you' ? icon('eye') : ''}${esc(a.title)}<span class="sr">, ${PHASES[a.phase][1]}, ${shortState(a)[0]}</span></button></li>`).join('')}</ul></div>` : '')
     + '</section>').join('');
 }
@@ -269,10 +281,11 @@ const rank = (a) => (a.state === 'asks' ? 0 : ['read', 'choose'].includes(wordsS
 const quarter = (a) => Math.floor(num(face(a)?.at) / 9e5);
 export const wall = (l, group = '') => l.filter((a) => !group || a.group === group).sort((a, b) => rank(a) - rank(b) || quarter(b) - quarter(a) || a.id - b.id);
 
-export const shape = (l, on) => ['art', waiting(l).length > 0, on?.id, on?.q.n, on?.q.pics.length, l.length > 0];
-export function pageHtml(s, l, group, on) {
-  const n = waiting(l).length, r = toRead(l).length;
-  return `<header class="s-head g-head"><h1>Art</h1><p>${n ? `<b>${plural(n, 'picture')} ${n === 1 ? 'waits' : 'wait'} for your yes.</b> ` : ''}${r ? `<b>${plural(r, 'card')} ${r === 1 ? 'waits' : 'wait'} for you.</b> ` : ''}<span data-part="hear"></span><span data-part="sum"></span></p></header>`
+export const shape = (l, on, page = null) => [page?.design ? 'design' : 'art', page?.url || '', on ? true : waiting(l).length > 0, on?.id, on?.q.n, on?.q.pics.length, l.length > 0];
+export const waitingOn = (l, page = null) => waiting(l).filter((a) => !page || asksHere(a, page.design));
+export function pageHtml(s, l, group, on, page = null) {
+  const n = waitingOn(l, page).length, r = page && !page.design ? 0 : toRead(l).length;
+  return `<header class="s-head g-head"><h1>${page?.design ? 'Design' : 'Art'}</h1><p>${n ? `<b>${plural(n, 'picture')} ${n === 1 ? 'waits' : 'wait'} for your yes.</b> ` : ''}${r ? `<b>${plural(r, 'card')} ${r === 1 ? 'waits' : 'wait'} for you.</b> ` : ''}<span data-part="hear"></span><span data-part="sum"></span></p></header>`
     + (on ? `<section class="screen" aria-label="Waiting for your yes"><div class="s-film"><button type="button" class="s-big" data-art="${on.id}" data-part="big" aria-label="Open ${esc(on.title)}"></button>${on.q.pics.length > 1 ? `<div class="s-pick${on.card?.looks ? ' tall' : ''}" role="group" aria-label="Choose one" data-part="pick"></div>` : ''}</div><div class="s-say"><h2>${esc(on.title)}</h2><p class="s-words">${esc(on.q.says)}</p>${turn(on)}<div data-part="facts"></div><div data-part="answer"></div><div class="g-voice" data-part="voices"></div></div></section>` : '')
     + (n > 1 ? '<div class="s-more" data-part="more"></div>' : '')
     + (l.length ? '<div class="g-filters"><div class="g-filter" role="group" aria-label="Which kind" data-part="kinds"></div><div class="g-filter" role="group" aria-label="How far" data-part="phases"></div></div>' : '')
@@ -281,7 +294,7 @@ export function pageHtml(s, l, group, on) {
 }
 export const kindsHtml = (l, group) => { const g = groups(l); return g.length < 2 ? '' : [['', 'All kinds', l.length], ...[...g].sort((a, b) => place(a) - place(b) || a.localeCompare(b)).map((x) => [x, x, l.filter((a) => a.group === x).length])].map(([id, name, n]) => `<button type="button" data-kind="${esc(id)}" aria-pressed="${id === group}">${esc(name)} <span>${n}</span></button>`).join(''); };
 /** voices: is there anything to listen to? Then he can also see only who still needs a voice. */
-export const phasesHtml = (phase, voices = false) => Object.entries({ ...PHASE_FILTERS, ...(voices ? { voice: 'Needs a voice' } : {}) }).map(([id, name]) => `<button type="button" data-phase="${id}" aria-pressed="${id === phase}">${name}</button>`).join('');
+export const phasesHtml = (phase, voices = false, page = null) => Object.entries({ ...(page ? (page.design ? { '': 'Everything', planned: 'Not built yet', built: 'Built' } : { '': 'Everything', in: 'In the game' }) : PHASE_FILTERS), ...(voices ? { voice: 'Needs a voice' } : {}) }).map(([id, name]) => `<button type="button" data-phase="${id}" aria-pressed="${id === phase}">${name}</button>`).join('');
 /** From the card up to where he can say yes, or choose one of several. */
 const toScreen = (a) => `<div class="acts"><button type="button" class="b yes" data-screen="${a.id}" data-up>${a.q.pics.length > 1 ? `See all ${a.q.pics.length} and choose` : 'Look and say yes'}</button></div>`;
 /** The words of one card, in the entry's window. editing: its details are open, line: what became of the last try. Boxes are named c<entry>:<detail>. */
@@ -312,7 +325,7 @@ export function cardTexts(a, drafts) {
   const d = a.card.details, at = (n) => drafts.get(`c${a.id}:${n}`), texts = d.map((x, n) => at(n) ?? x.text), more = (at(d.length) || '').trim();
   return more || d.some((x, n) => texts[n].trim() !== x.text) ? (more ? [...texts, more] : texts) : null;
 }
-export const moreHtml = (l, on) => waiting(l).map((a) => `<button type="button" data-screen="${a.id}" aria-pressed="${a.id === on.id}">${esc(a.title)}</button>`).join('');
+export const moreHtml = (l, on, page = null) => waitingOn(l, page).map((a) => `<button type="button" data-screen="${a.id}" aria-pressed="${a.id === on.id}">${esc(a.title)}</button>`).join('');
 export function factsHtml(a) {
   const before = a.rounds.filter((r) => r.ask && r.n < a.q.n && r.answer && !r.answer.yes).at(-1), n = a.holds.length;
   return `${before ? `<p>You asked for: “${esc(before.answer.text)}”</p>` : ''}<p>${n ? `${n === 1 ? 'One piece waits' : `${n} pieces wait`} for your yes: ${esc(a.holds.map((t) => t.title).join(', '))}.` : 'No piece waits for it yet.'}</p>`;
