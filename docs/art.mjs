@@ -1,11 +1,11 @@
 // The art page of a project: what waits for a yes, a gallery with one large picture for every entry (concepts and assets apart), and what happened.
 // An entry is a concept until its concept steps are done, then an asset.
 // Pictures are asked for one at a time, by numbers only. Every value that comes from a snapshot goes through esc().
-import { esc, icon, mins } from './draw.mjs?v=sm-50';
-import { plural } from './model.mjs?v=sm-50';
-import { pieceRow, dayName, clock } from './project.mjs?v=sm-50';
-import { asksHere, isBuilt, isLevel, slug } from './design.mjs?v=sm-50';
-import { moveList, standing, movesInShort } from './moves.mjs?v=sm-50';
+import { esc, icon, mins } from './draw.mjs?v=sm-51';
+import { plural } from './model.mjs?v=sm-51';
+import { pieceRow, dayName, clock } from './project.mjs?v=sm-51';
+import { asksHere, isBuilt, isLevel, slug } from './design.mjs?v=sm-51';
+import { moveList, standing, movesInShort } from './moves.mjs?v=sm-51';
 
 const list = (x) => (Array.isArray(x) ? x : []), num = (x) => (Number.isFinite(x) ? x : 0), last = (l) => l[l.length - 1];
 export const askedRound = (a) => last(list(a.rounds).filter((r) => r.ask)) || null;
@@ -252,17 +252,13 @@ export function gallery(l, group = '', phase = '', without = 0, plain = false) {
   return [...new Set(all.map((a) => a.group))].sort((a, b) => place(a) - place(b) || a.localeCompare(b)).map((name) => { const mine = all.filter((a) => a.group === name); return { name, cards: mine.filter(seen), bare: mine.filter((a) => !seen(a)) }; });
 }
 /** The frames only: the pictures and the words under them are put in one by one, so that nothing flickers. */
-/** page: { design, url } when Design and Art are two pages. In Design what is built leads to Art, and a level opens on the level page (url). */
+/** page: { design } when Design and Art are two pages. In Design what is built leads to Art. */
 const builtLink = (a) => `<a class="g-built" href="#art" data-built="${a.id}">${icon('cube')}See it built</a>`;
-const levelCard = (a, url) => {
-  const inner = `<span class="g-pic" data-see="${a.id}"><span class="g-wait">${esc(a.title)}</span></span><span class="g-under"><b>${esc(a.title)}</b></span>`;
-  return `<li class="g-card person thing" data-card="${a.id}">${url ? `<a class="g-open" href="${esc(url)}#level-${slug(a.title)}" target="_blank" rel="noopener noreferrer">${inner}</a>` : `<button type="button" data-art="${a.id}">${inner}</button>`}${isBuilt(a) ? builtLink(a) : ''}</li>`;
-};
 export function galleryHtml(l, group = '', phase = '', without = 0, page = null) {
   const all = gallery(l, group, phase, without, !!page);
   if (!all.length) return `<p class="muted">${phase === 'voice' ? 'No voice waits for you.' : l.length ? 'Nothing of this kind yet.' : 'No art yet.'}</p>`;
   return all.map((g) => `<section class="g-group">${g.name || all.length > 1 ? `<h2>${esc(g.name || 'Other')}</h2>` : ''}`
-    + (g.cards.length ? `<ul class="g-grid${g.cards.every(isPerson) ? ' faces' : ''}">${g.cards.map((a) => page?.design && isLevel(a) ? levelCard(a, page.url) : `<li class="g-card ${isPerson(a) ? `person${page && !page.design ? ' real' : ''}` : page?.design ? 'person thing' : page ? (isBuilt(a) ? 'asset' : 'concept') : a.phase}" data-card="${a.id}"><button type="button" data-art="${a.id}"${hasModel(a) && !isPerson(a) && !page?.design ? ' data-alive' : ''}><span class="g-pic" data-see="${a.id}"><span class="g-wait">${esc(a.title)}</span></span><span class="g-under" data-tile="${a.id}"></span></button>${page?.design && isBuilt(a) ? builtLink(a) : ''}${looksOf(a).length && !page?.design ? `<div class="g-dots" role="group" aria-label="${esc(a.title)}, colours">${looksOf(a).map((x, i) => `<button type="button" data-art="${a.id}" data-dot="${i}" aria-label="${esc(a.title)} in ${esc(x.name)}" title="${esc(x.name)}" style="--c:${x.paint}"></button>`).join('')}</div>` : ''}${voicesOf(a).length ? `<div class="g-voice" data-voices="${a.id}"></div>` : ''}</li>`).join('')}</ul>` : '')
+    + (g.cards.length ? `<ul class="g-grid${g.cards.every(isPerson) ? ' faces' : ''}">${g.cards.map((a) => `<li class="g-card ${isPerson(a) ? `person${page && !page.design ? ' real' : ''}` : page?.design ? 'person thing' : page ? (isBuilt(a) ? 'asset' : 'concept') : a.phase}" data-card="${a.id}"><button type="button" data-art="${a.id}"${hasModel(a) && !isPerson(a) && !page?.design ? ' data-alive' : ''}><span class="g-pic" data-see="${a.id}"><span class="g-wait">${esc(a.title)}</span></span><span class="g-under" data-tile="${a.id}"></span></button>${page?.design && isBuilt(a) ? builtLink(a) : ''}${looksOf(a).length && !page?.design ? `<div class="g-dots" role="group" aria-label="${esc(a.title)}, colours">${looksOf(a).map((x, i) => `<button type="button" data-art="${a.id}" data-dot="${i}" aria-label="${esc(a.title)} in ${esc(x.name)}" title="${esc(x.name)}" style="--c:${x.paint}"></button>`).join('')}</div>` : ''}${voicesOf(a).length ? `<div class="g-voice" data-voices="${a.id}"></div>` : ''}</li>`).join('')}</ul>` : '')
     + (g.bare.length ? `<div class="g-bare"><h3>Still without a picture</h3><ul>${g.bare.map((a) => `<li><button type="button" class="${a.phase}${!page && stateOf(a)[2] === 'you' ? ' you' : ''}" data-art="${a.id}">${!page && stateOf(a)[2] === 'you' ? icon('eye') : ''}${esc(a.title)}<span class="sr">, ${PHASES[a.phase][1]}, ${shortState(a)[0]}</span></button>${page?.design && isBuilt(a) ? builtLink(a) : ''}</li>`).join('')}</ul></div>` : '')
     + '</section>').join('');
 }
@@ -282,7 +278,7 @@ const rank = (a) => (a.state === 'asks' ? 0 : ['read', 'choose'].includes(wordsS
 const quarter = (a) => Math.floor(num(face(a)?.at) / 9e5);
 export const wall = (l, group = '') => l.filter((a) => !group || a.group === group).sort((a, b) => rank(a) - rank(b) || quarter(b) - quarter(a) || a.id - b.id);
 
-export const shape = (l, on, page = null) => [page?.design ? 'design' : 'art', page?.url || '', on ? true : waiting(l).length > 0, on?.id, on?.q.n, on?.q.pics.length, l.length > 0];
+export const shape = (l, on, page = null) => [page?.design ? 'design' : 'art', on ? true : waiting(l).length > 0, on?.id, on?.q.n, on?.q.pics.length, l.length > 0];
 /** The questions of a page. With Design and Art apart, they are only shown when he asks for them (page.asks). */
 export const askedOn = (l, page) => waiting(l).filter((a) => asksHere(a, page.design));
 export const waitingOn = (l, page = null) => (!page ? waiting(l) : page.asks ? askedOn(l, page) : []);
@@ -408,7 +404,15 @@ export function fitRows(ratios, width, height, gap = 10, least = 96) {
   return { h: Math.max(h, least), width: Math.ceil(used(Math.max(h, least)).most) + 1 };
 }
 /** One entry in the window: its newest picture large, the concept and asset pictures apart, and every step with its pieces. */
-export function entryHtml(s, a, look, src, now, design = false) {
+/** A level in Design: the one design that was chosen, large, and beside it what he does there. A tap on the drawing makes it bigger than the window. url: the page with its older versions. */
+function levelHtml(a, look, src, url) {
+  const f = face(a), x = f && picturesOf(a).find((p) => !p.t && p.r.n === f.round && p.k === f.pic), big = x && src(x, true), zoom = !!x && look === x.key;
+  return `<header class="p-top"><h2 id="piece-title">${esc(a.title)}</h2><button type="button" class="p-x" data-close aria-label="Close">${icon('close')}</button></header>`
+    + `<div class="p-level${zoom ? ' zoom' : ''}">${x ? `<button type="button" class="p-plan" data-look="${zoom ? '' : esc(x.key)}" aria-label="${zoom ? 'Show the whole drawing' : 'Make the drawing larger'}">${big ? `<img src="${esc(big)}" alt="The level from above">` : '<span class="p-wait"></span>'}</button>` : '<p class="muted">No drawing yet.</p>'}`
+    + `<div class="p-tell">${x?.r.says ? x.r.says.split(' ¶ ').map((t) => `<p>${esc(t)}</p>`).join('') : ''}${url ? `<a href="${esc(url)}#level-${slug(a.title)}" target="_blank" rel="noopener noreferrer">Older versions</a>` : ''}</div></div>`;
+}
+export function entryHtml(s, a, look, src, now, design = false, url = '') {
+  if (design && isLevel(a)) return levelHtml(a, look, src, url);
   if (isPerson(a)) return portraitHtml(s, a, look, src);
   if (design) return allHtml(s, a, look, src);
   const [i, words, cls] = stateOf(a), model = hasModel(a);

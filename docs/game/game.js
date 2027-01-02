@@ -1,19 +1,19 @@
 // One project's own page. It opens the same sealed feed as the main dashboard and shows the project that has a page.
-import * as M from '../model.mjs?v=sm-50';
-import * as D from '../draw.mjs?v=sm-50';
-import * as P from '../project.mjs?v=sm-50';
-import * as S from '../stats.mjs?v=sm-50';
-import * as A from '../art.mjs?v=sm-50';
-import * as L from '../devlog.mjs?v=sm-50';
-import { asArt, asDesign, isBuilt, levelPage } from '../design.mjs?v=sm-50';
-import { researchHtml } from '../research.mjs?v=sm-50';
-import { filmStore } from './films.mjs?v=sm-50';
-import { openFeed } from './feed.mjs?v=sm-50';
-import { modelStore } from './models.mjs?v=sm-50';
-import { thumbStore } from './thumbs.mjs?v=sm-50';
-import { viewer } from './viewer.mjs?v=sm-50';
-import { voicePlayer } from './voices.mjs?v=sm-50';
-import { standing, travels } from '../moves.mjs?v=sm-50';
+import * as M from '../model.mjs?v=sm-51';
+import * as D from '../draw.mjs?v=sm-51';
+import * as P from '../project.mjs?v=sm-51';
+import * as S from '../stats.mjs?v=sm-51';
+import * as A from '../art.mjs?v=sm-51';
+import * as L from '../devlog.mjs?v=sm-51';
+import { asArt, asDesign, isBuilt, isShown, levelPage } from '../design.mjs?v=sm-51';
+import { researchHtml } from '../research.mjs?v=sm-51';
+import { filmStore } from './films.mjs?v=sm-51';
+import { openFeed } from './feed.mjs?v=sm-51';
+import { modelStore } from './models.mjs?v=sm-51';
+import { thumbStore } from './thumbs.mjs?v=sm-51';
+import { viewer } from './viewer.mjs?v=sm-51';
+import { voicePlayer } from './voices.mjs?v=sm-51';
+import { standing, travels } from '../moves.mjs?v=sm-51';
 
 const { esc, icon, mins } = D, $ = (s) => document.querySelector(s);
 let feed = null, models = null, thumbs = null, view3d = null, voices = null, films = null, data = null, now = 0, newsShown = 8, peek = null, replying = '', busy = '', picBusy = false, dressed = '', area = '', allNotes = false, drawnAt = 0, kind = '', phase = '', screen = 0, editing = 0, goBuilt = 0;
@@ -35,7 +35,7 @@ const ago = (t) => { const m = mins(Date.now() - t); return m === 'now' ? 'just 
 /** The entries as the open page shows them: concepts in Design, the real thing in Art. With what he has just answered here. A chosen voice is taken from the laptop again a little after it was saved. */
 function itemsOf(s) {
   for (const [k, x] of voiced) if (x.sure && Date.now() - x.sure > 20e3) voiced.delete(k);
-  const l = A.items(s, answered, changed, voiced), { design, art } = where();
+  const l = A.items(s, answered, changed, voiced).filter(isShown), { design, art } = where();
   return design ? l.map(asDesign) : art ? l.map(asArt) : l;
 }
 /** #art, #design, #devlog, #research, #stats, #name and #name/stats: which project, and which of its pages. */
@@ -124,7 +124,7 @@ function render() {
   const every = itemsOf(s), arts = every.filter(isBuilt), askArt = A.askedOn(every, { design: false }).length, asks = A.waiting(every).length, reads = A.toRead(every).length, hear = A.toHear(every).length, todo = asks + reads + hear, on = art ? 'art' : design ? 'design' : stats ? 'stats' : devlog ? 'devlog' : research ? 'research' : '';
   put($('#pages'), [['', 'Overview'], ...(Array.isArray(s.devlog) ? [['devlog', 'Devlog']] : []), ...(Array.isArray(s.art) ? [['design', 'Design'], ['art', 'Art']] : []),  ...(papers.length ? [['research', 'Research']] : []), ['stats', 'Stats']].map(([v, name]) => `<a href="#${esc(v ? (where().name ? `${where().name}/${v}` : v) : where().name)}"${on === v ? ' aria-current="page"' : ''}>${name}</a>`).join(''));
   if (art) { if ($('#piece').open) drawPiece(s); renderArt(s, root, arts, { design: false, asks: phase === 'asks' }); flushWants(); return; }
-  if (design) { if ($('#piece').open) drawPiece(s); renderArt(s, root, every, { design: true, asks: phase === 'asks', url: levelPage(data.research, s.name) }); flushWants(); return; }
+  if (design) { if ($('#piece').open) drawPiece(s); renderArt(s, root, every, { design: true, asks: phase === 'asks' }); flushWants(); return; }
   if (devlog) { if ($('#piece').open) drawPiece(s); renderDevlog(s, root); flushWants(); return; }
   if (research) { if ($('#piece').open) drawPiece(s); put(root, `<header class="s-head"><h1>Research</h1><p>Everything looked up for ${esc(s.name)}, the newest first. Each one opens as its own page.</p></header>${researchHtml(papers, '', { heads: false, arrow: 'right' })}`); return; }
   if (stats) { renderStats(s, root); if ($('#piece').open) drawPiece(s); return; }
@@ -222,7 +222,7 @@ function renderArt(s, root, l, page) {
   if (alive && !alive.place.isConnected) stopAlive();
   if (l.some(A.hasModel)) {
     models?.fill(s, l.filter(A.hasModel)); // the missing models come in quietly, so that they open at once
-    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-50').catch(() => { warm = false; }), 1500); }
+    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-51').catch(() => { warm = false; }), 1500); }
   }
   takePictures(s, models3d);
 }
@@ -269,7 +269,7 @@ let alive = null, soon = 0, middle = 0, card3d = null;
 const mouse = () => matchMedia('(hover:hover) and (pointer:fine)').matches, calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 async function cardStudio(room) {
   if (card3d) return card3d;
-  const { makeStudio } = await import('./turntable.mjs?v=sm-50');
+  const { makeStudio } = await import('./turntable.mjs?v=sm-51');
   if (card3d) return card3d;
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden', 'true'); room.append(canvas);
@@ -439,7 +439,7 @@ function drawPiece(s) {
     $('#piece').setAttribute('aria-labelledby', model && !person ? 'v-title' : 'piece-title');
     if (model && !person) { view3d.into(null); view3d.draw(s, a, look, src, now, peek.dot); } else if (!model) view3d.close();
     const apart = model && !A.isPerson(a); if (apart) drawVoices($('#v-voices'), s, a); else put($('#v-voices'), '');
-    putBody(`${A.entryHtml(s, a, look, src, now, flat)}<div data-part="entry"></div>`);
+    putBody(`${A.entryHtml(s, a, look, src, now, flat, levelPage(data.research, s.name))}<div data-part="entry"></div>`);
     if (model && person) { const place = body.querySelector('[data-3d]'); if (place) { view3d.into(place); view3d.draw(s, a, '', src, now, peek.dot); } else view3d.close(); }
     answerBox($('#piece-body').querySelector('[data-part="entry"]'), a.state === 'yes' && (!(A.isPerson(a) || flat) || replying === key || said.get(key) || unfolded === `notes ${a.id}`) ? A.answerHtml(a, 1, replying === key, said.get(key), feed.isLive()) : ''); if (!apart) drawVoices(body.querySelector('[data-part="voices"]'), s, a); const words = body.querySelector('[data-part="words"]'); if (put(words, A.cardHtml(a, editing === a.id, said.get(`c${a.id}`), feed.isLive(), unfolded === `notes ${a.id}`, flat))) for (const t of words.querySelectorAll('textarea')) if (drafts.has(t.dataset.draft)) t.value = drafts.get(t.dataset.draft); body.scrollTop = top; fitAll(); return; }
   view3d.close(); $('#piece').setAttribute('aria-labelledby', 'piece-title');

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { withOpen } from '../collector/lib/swarms.mjs';
 import * as A from '../docs/art.mjs';
-import { asArt, asDesign, asksHere, isBuilt, isDesignLink, levelPage, slug } from '../docs/design.mjs';
+import { asArt, asDesign, asksHere, isBuilt, isDesignLink, isShown, levelPage, slug } from '../docs/design.mjs';
 
 const round = (n, kind, x = {}) => ({ n, kind, ask: false, at: n, says: `says ${n}`, pics: [{ ext: 'png', says: '' }], answer: null, ...x });
 const s = { id: 'p', tasks: [], art: [
@@ -16,7 +16,7 @@ test('design has everything, and only what is built leads to art', () => {
   const h = A.galleryHtml(l, '', '', 0, design);
   for (const id of [1, 2, 3]) assert.ok(h.includes(`data-card="${id}"`));
   assert.deepEqual([...h.matchAll(/data-built="(\d+)"/g)].map((m) => m[1]), ['1']);
-  assert.ok(h.includes('href="https://claude.ai/artifact/abc#level-the-hall"')); assert.ok(!h.includes('data-alive'));
+  assert.ok(!h.includes('claude.ai')); assert.ok(h.includes('data-art="3"')); assert.ok(!h.includes('data-alive'));
   assert.ok(!A.galleryHtml(l.filter(isBuilt), '', '', 0, art).includes('data-built'));
   assert.deepEqual(['planned', 'built'].map((p) => (A.galleryHtml(l, '', p, 0, design).match(/data-card=/g) || []).length), [2, 1]);
 });
@@ -52,3 +52,10 @@ test('a design opens with all its pictures at once, and they fit', () => {
   assert.equal(win('').match(/<img/g).length, 3); assert.equal(win('2.1').match(/<img/g).length, 1); assert.match(win('2.1'), /data-look=""/);
   for (const n of [1, 2, 5, 13]) for (const [w, h] of [[1474, 535], [1000, 500]]) { const f = A.fitRows(Array(n).fill(1.5), w, h), each = Math.floor((w + 10) / (f.h * 1.5 + 10)); assert.ok(Math.ceil(n / each) * (f.h + 10) - 10 <= h, `${n} in ${w}x${h}`); }
 });
+test('a level opens here, with the chosen design only', () => {
+  const a = asDesign(A.items({ id: 'p', tasks: [], art: [{ id: 6, title: 'The hall', group: 'Level Design', state: 'made', from: [], holds: [], rounds: [round(1, 'concept'), round(2, 'concept', { says: 'You shoot. ¶ Weak spot: choice.' })], model: { v: 'old' } }] })[0]);
+  const win = (look) => A.entryHtml({ tasks: [], workersNow: [], merging: [] }, a, look, (x) => `p${x.key}`, 9, true, 'https://claude.ai/artifact/abc');
+  assert.equal(win('').match(/<img/g).length, 1); assert.match(win(''), /src="p2\.1"/); assert.match(win(''), /<p>You shoot\.<\/p><p>Weak spot: choice\.<\/p>/); assert.match(win(''), /abc#level-the-hall/); assert.match(win('2.1'), /zoom/);
+  assert.ok(!isBuilt(a), 'an old model of the place is not the chosen design, built');
+});
+test('a hidden group is shown nowhere', () => assert.deepEqual([{ group: 'Environment' }, { group: 'Level Design' }, {}].map(isShown), [false, true, true]));
