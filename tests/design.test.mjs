@@ -43,3 +43,7 @@ test('a task on hold, which the page never gets, does not count as finished', ()
   withOpen(art, [], new Set([155])); const x = A.items({ id: 'p', tasks: [], art })[0];
   assert.ok(!isBuilt(x)); assert.ok(!x.track.every((k) => k.st === 'done'));
 });
+test('a person in Art whose steps are not all done says so', () => {
+  const p = A.items({ id: 'p', tasks: [], art: [{ id: 4, title: 'Babuji', group: 'People', state: 'yes', from: [], holds: [], card: { n: 1, at: 1, role: '', details: [{ name: 'Face', text: 'old' }], looks: 0, credits: 0, choices: [] }, rounds: [round(1, 'concept'), round(2, 'asset')], model: { v: '1' }, steps: [{ name: 'Hair', side: 'asset', done: false }] }] })[0];
+  assert.match(A.underHtml(asArt(p), art), /Not finished yet/); assert.doesNotMatch(A.underHtml(asDesign(p), design), /Not finished/);
+});
