@@ -103,7 +103,7 @@ export const HIGH = 70;
 /** claude, claude2 … as he starts them on the laptop. */
 export const loginName = (name) => { const n = /·\s*(\d+)/.exec(name || '')?.[1]; return n ? `claude${n}` : 'claude'; };
 /** max 5x -> Max 5x, plus -> Plus. */
-export const planWord = (p) => String(p || '').replace(/_/g, ' ').replace(/^[a-z]/, (c) => c.toUpperCase());
+export const planWord = (p) => String(p || '').replace(/^prolite$/i, 'pro').replace(/_/g, ' ').replace(/^[a-z]/, (c) => c.toUpperCase());
 const KINDS = ['claude', 'chatgpt', 'google'], kindOf = (a) => String(a.service || '').split(':')[0];
 /** The Claude logins. With all also ChatGPT and Google, once somebody is signed in there. */
 export function logins(data, now, all = false) {

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { claudePlan, codexHomes, codexWindows, extraLogins, googleHomes, oneEach } from '../collector/lib/accounts.mjs';
-import { logins, limitWarnings, loginWord, modelWord } from '../docs/model.mjs';
+import { logins, limitWarnings, loginWord, modelWord, planWord } from '../docs/model.mjs';
 
 const now = Date.parse('2027-01-02T17:00:00Z'), later = now / 1000 + 3600;
 
@@ -64,4 +64,10 @@ test('a Claude login he gave up is left out', () => {
 
 test('ChatGPT’s models go by their own names', () => {
   assert.deepEqual(['sol', 'terra', 'Sol-6.2', 'astra-6.3', 'neon', 'sonnet', 'opus', undefined].map(modelWord), ['GPT 6.1 Sol', 'GPT 6.1 Terra', 'GPT 6.2 Sol', 'GPT 6.3 Astra', 'Neon', 'Sonnet', 'Opus', 'Sonnet']);
+});
+
+test('the small ChatGPT Pro is called Pro, and its week stands without a five-hour limit', () => {
+  assert.deepEqual(['prolite', 'plus', 'max 5x'].map(planWord), ['Pro', 'Plus', 'Max 5x']);
+  const now = Date.now(), [a, b] = logins({ accounts: [{ service: 'chatgpt', name: 'ChatGPT', plan: 'plus', session: { pct: 99, resetsAt: now + 1e6 }, weekly: { pct: 15, resetsAt: now + 1e8 } }, { service: 'chatgpt', name: 'ChatGPT · 2', plan: 'prolite', weekly: { pct: 0, resetsAt: now + 2e8 } }] }, now, true);
+  assert.deepEqual([a.plan, a.noSession, b.plan, b.noSession, b.weekly.pct], ['Plus', false, 'Pro', true, 0]);
 });
