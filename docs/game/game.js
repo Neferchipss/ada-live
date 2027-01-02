@@ -1,19 +1,19 @@
 // One project's own page. It opens the same sealed feed as the main dashboard and shows the project that has a page.
-import * as M from '../model.mjs?v=sm-59';
-import * as D from '../draw.mjs?v=sm-59';
-import * as P from '../project.mjs?v=sm-59';
-import * as S from '../stats.mjs?v=sm-59';
-import * as A from '../art.mjs?v=sm-59';
-import * as L from '../devlog.mjs?v=sm-59';
-import { asArt, asDesign, isBuilt, isShown, levelPage } from '../design.mjs?v=sm-59';
-import { researchHtml } from '../research.mjs?v=sm-59';
-import { filmStore } from './films.mjs?v=sm-59';
-import { openFeed } from './feed.mjs?v=sm-59';
-import { modelStore } from './models.mjs?v=sm-59';
-import { thumbStore } from './thumbs.mjs?v=sm-59';
-import { viewer } from './viewer.mjs?v=sm-59';
-import { voicePlayer } from './voices.mjs?v=sm-59';
-import { standing, travels } from '../moves.mjs?v=sm-59';
+import * as M from '../model.mjs?v=sm-60';
+import * as D from '../draw.mjs?v=sm-60';
+import * as P from '../project.mjs?v=sm-60';
+import * as S from '../stats.mjs?v=sm-60';
+import * as A from '../art.mjs?v=sm-60';
+import * as L from '../devlog.mjs?v=sm-60';
+import { asArt, asDesign, isBuilt, isShown, levelPage } from '../design.mjs?v=sm-60';
+import { researchHtml } from '../research.mjs?v=sm-60';
+import { filmStore } from './films.mjs?v=sm-60';
+import { openFeed } from './feed.mjs?v=sm-60';
+import { modelStore } from './models.mjs?v=sm-60';
+import { thumbStore } from './thumbs.mjs?v=sm-60';
+import { viewer } from './viewer.mjs?v=sm-60';
+import { voicePlayer } from './voices.mjs?v=sm-60';
+import { standing, travels } from '../moves.mjs?v=sm-60';
 
 const { esc, icon, mins } = D, $ = (s) => document.querySelector(s);
 let feed = null, models = null, thumbs = null, view3d = null, voices = null, films = null, data = null, now = 0, newsShown = 8, peek = null, replying = '', busy = '', picBusy = false, dressed = '', area = '', allNotes = false, drawnAt = 0, kind = '', phase = '', screen = 0, editing = 0, goBuilt = 0;
@@ -135,7 +135,7 @@ function render() {
     + `<figure class="yard"><div class="plan${wide && tall ? '' : ' loose'}">${rooms.map((a) => `<button type="button" class="room" data-area="${a.id}"></button>`).join('')}</div><figcaption>${icon('spark')}A room gets brighter as its pieces go in. ${esc(P.dotWords(s))} Press a room to look inside.</figcaption></figure></div>`
     + `<div class="stitch halves"><section class="book"><h2>New in the game</h2>${groups.length ? groups.map((g) => `<h3>${esc(g.name)}</h3>${g.tasks.map((t) => `<div data-news="${t.id}"></div>`).join('')}`).join('') : '<p class="none">Nothing is in yet. The first pieces show up here with a picture.</p>'}${all.length > newsShown ? '<button type="button" class="b" data-more>Show more</button>' : ''}</section>`
     + `<div class="h-side"><section><h2>For you</h2><div data-part="notes"></div></section><section><h2>Just happened</h2><div data-part="feed"></div></section></div></div>`
-    + `<section class="stitch"><h2>The team, live</h2>${crew.map((c) => `<div class="acc"><div class="acc-h"><h3>${esc(c.title)}</h3><p data-note="${esc(c.name)}"></p></div>${c.workers.length ? `<div class="seats">${c.workers.map((w) => `<div data-seat="${Number(w.id)}"></div>`).join('')}</div>` : ''}<p class="free" data-free="${esc(c.name)}"></p></div>`).join('')}<div class="coach" data-part="coach"></div></section>`
+    + `<section class="stitch"><h2>The team, live</h2>${crew.map((c) => `<div class="acc${c.rests ? ' rests' : ''}"><div class="acc-h" data-acc="${esc(c.name)}"></div>${c.workers.length ? `<div class="seats">${c.workers.map((w) => `<div data-seat="${Number(w.id)}"></div>`).join('')}</div>` : ''}</div>`).join('')}<div class="coach" data-part="coach"></div></section>`
     + `<section class="stitch"><h2>The merge train</h2><p class="lede">Finished pieces go into the game together. Every test runs on the whole train. If one fails, the train turns back and is split, until the piece that doesn’t fit is found.</p><div class="train" data-part="train"></div></section>`
     + `<section class="stitch"><h2>The task board</h2><div class="chips" role="group" aria-label="Show one part of the game" data-part="filter"></div><div class="board" data-part="board"></div></section>`
     + (strip.length ? '<section class="stitch"><h2>How it came together</h2><p class="lede">One picture of every finished piece, the newest first. Swipe or scroll sideways.</p><ol class="strip" data-part="strip" tabindex="0" aria-label="Pictures of finished pieces"></ol></section>' : '')
@@ -154,7 +154,7 @@ function render() {
     put(el, P.roomHtml(a)); put(root.querySelector(`[data-list="${a.id}"]`), P.areaList(a, s));
   }
   for (const c of crew) {
-    text(root.querySelector(`[data-note="${CSS.escape(c.name)}"]`), c.note); text(root.querySelector(`[data-free="${CSS.escape(c.name)}"]`), c.free);
+    put(root.querySelector(`[data-acc="${CSS.escape(c.name)}"]`), P.accountHtml(c));
     for (const w of c.workers) put(root.querySelector(`[data-seat="${Number(w.id)}"]`), P.placeHtml(w, now, picture(s, w)));
   }
   for (const t of news) put(root.querySelector(`[data-news="${Number(t.id)}"]`), P.newsHtml(t, now, picture(s, t)));
@@ -222,7 +222,7 @@ function renderArt(s, root, l, page) {
   if (alive && !alive.place.isConnected) stopAlive();
   if (l.some(A.hasModel)) {
     models?.fill(s, l.filter(A.hasModel)); // the missing models come in quietly, so that they open at once
-    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-59').catch(() => { warm = false; }), 1500); }
+    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-60').catch(() => { warm = false; }), 1500); }
   }
   takePictures(s, models3d);
 }
@@ -269,7 +269,7 @@ let alive = null, soon = 0, middle = 0, card3d = null;
 const mouse = () => matchMedia('(hover:hover) and (pointer:fine)').matches, calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 async function cardStudio(room) {
   if (card3d) return card3d;
-  const { makeStudio } = await import('./turntable.mjs?v=sm-59');
+  const { makeStudio } = await import('./turntable.mjs?v=sm-60');
   if (card3d) return card3d;
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden', 'true'); room.append(canvas);

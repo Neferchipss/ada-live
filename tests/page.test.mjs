@@ -134,7 +134,8 @@ test('a project with its own page: rooms, seats and words, and nothing from the 
   assert.deepEqual(P.lookOf(page), { vars: { '--ground': '#5c101b', '--display-font': "'Khand'" }, fonts: ['Khand'] });
   assert.equal(P.rows(page.map.wide), '"guns guns"'); assert.equal(P.rows(page.map.tall), ''); assert.equal(P.rows(undefined), '');
   const [room, ...more] = P.areas(s); assert.equal(more.length, 0); assert.deepEqual([room.done, room.tasks.length, room.workers.length, room.share], [1, 2, 1, 0.5]);
-  const crew = P.team(s, now); assert.deepEqual(crew.map((c) => [c.title, c.workers.map((w) => w.id), c.free.slice(0, 40)]), [['Claude 1', [], '3 places are free: 1 Opus and 2 Sonnet. '], ['Claude 4', [2], 'One place is free: 1 Sonnet. No piece is']]);
+  const crew = P.team(s, now); assert.deepEqual(crew.map((c) => [c.title, c.workers.map((w) => w.id), c.state]), [['Claude 1', [], '3 free'], ['Claude 4', [2], '1 working, 1 free']]);
+  for (const c of crew) assert.doesNotMatch(P.accountHtml(c), /<img|undefined|NaN/); assert.match(P.accountHtml(crew[1]), /aria-label="Week: 7% used"/);
   for (const h of [P.roomHtml(room), P.newsHtml(s.finishedTasks[0], now, ''), P.placeHtml(crew[1].workers[0], now), P.areaList(room, s), P.coachHtml(s, now), P.tally(s, 1), P.sentence(s), P.boardHtml(s, '', now), P.filterHtml(s, 'guns'), P.trainHtml(s), P.stripHtml(s.finishedTasks, now)]) { assert.doesNotMatch(h, /<img|undefined|NaN/); }
 });
 test('workers, notes and news speak in simple words, never in commands, file names or numbers of tasks', async () => {
@@ -163,7 +164,7 @@ test("another maker's workers carry their own name, and their free places too", 
   const P = await import('../docs/project.mjs'), S = await import('../docs/stats.mjs'), page = { areas: [{ id: 'guns', name: 'Guns' }] };
   const [s] = M.swarms({ swarms: [swarm({ page, crew: { seats: { claude4: { opus: 1, sonnet: 0 }, gemini: { opus: 0, sonnet: 3 } }, logins: [{ name: 'claude4', free: 30 }, { name: 'gemini', free: 80, label: 'Neon' }] }, stats: { sessions: [['gemini', 'n', 'b', 1, now / 1e3 - 900, now / 1e3 - 300]] },
     tasks: [task(1, 'working', { area: 'guns', model: 'neon', login: 'gemini', phase: 'building', doing: 'running godot', since: now - 6e4 }), task(2, 'working', { area: 'guns', model: 'opus', login: 'claude4', phase: 'building', since: now })] })] });
-  const [, g] = P.team(s, now); assert.equal(g.title, 'Gemini 1'); assert.equal(M.loginWord('gemini2'), 'Gemini 2'); assert.match(g.free, /^2 places are free: 2 Neon\./); assert.match(P.placeHtml(g.workers[0], now), /title="Neon"[\s\S]*Neon, Building/); assert.match(P.dotWords(s), /the green ones Neon/);
+  const [, g] = P.team(s, now); assert.equal(g.title, 'Gemini 1'); assert.equal(M.loginWord('gemini2'), 'Gemini 2'); assert.equal(g.state, '1 working, 2 free'); assert.match(P.placeHtml(g.workers[0], now), /title="Neon"[\s\S]*Neon, Building/); assert.match(P.dotWords(s), /the green ones Neon/);
   assert.match(S.statsHtml(s, now, 400), /<i class="c3"><\/i>Neon/);
 });
 test('a piece that is handed in sits at no account and names no model', async () => {
@@ -171,7 +172,7 @@ test('a piece that is handed in sits at no account and names no model', async ()
   const [s] = M.swarms({ swarms: [swarm({ page, crew: { seats: { claude3: { opus: 1, sonnet: 2 }, gemini: { opus: 0, sonnet: 5 } }, logins: [{ name: 'claude3', free: 30 }, { name: 'gemini', free: 80, label: 'Neon' }] }, stats: { sessions: [['gemini', 'n', 'b', 1, now / 1e3 - 900, now / 1e3 - 300]] },
     tasks: [task(1, 'working', { area: 'guns', model: 'opus', login: 'gemini', phase: 'testing', since: now - 6e4 }), task(2, 'working', { area: 'guns', model: 'opus', login: 'claude3', phase: 'testing', since: now }), task(3, 'working', { area: 'guns', model: 'opus', login: 'claude3', phase: 'reviewing', since: now }), task(4, 'working', { area: 'guns', model: 'opus', login: 'claude3', phase: 'reviewing', doing: 'waiting for a turn on Opus', since: now })] })] });
   const [c, g, line, ...more] = P.team(s, now); assert.equal(more.length, 0); assert.deepEqual([c.workers.map((w) => w.id), g.workers, line.title, line.workers.map((w) => w.id)], [[3], [], 'Handed in', [1, 2, 4]]);
-  assert.match(c.free, /^2 places are free: 2 Sonnet\./); assert.match(g.free, /^5 places are free: 5 Neon\./); assert.doesNotMatch(P.placeHtml(line.workers[0], now), /Opus|Sonnet|Neon/); assert.match(P.placeHtml(line.workers[0], now), /lamp test/); assert.match(P.placeHtml(line.workers[2], now), /Waits for its check/);
+  assert.equal(c.state, '1 working, 2 free'); assert.equal(g.state, '5 free'); assert.equal(line.state, '3 waiting for a check'); assert.doesNotMatch(P.placeHtml(line.workers[0], now), /Opus|Sonnet|Neon/); assert.match(P.placeHtml(line.workers[0], now), /lamp test/); assert.match(P.placeHtml(line.workers[2], now), /Waits for its check/);
   assert.equal(P.sentence(s), '1 worker is on it right now, and 3 more pieces are handed in.');
   assert.match(P.dotWords(s), /A ring is a piece that is handed in/); assert.doesNotMatch(S.statsHtml(s, now, 400).split('Who worked on what')[1].split('</section>')[0], /by Opus[^"]*"[^>]*>[^]*?by Opus/);
 });
@@ -315,4 +316,10 @@ test('notes for him are short, what is settled is gone, and the week is the oute
   const M = await import('../docs/model.mjs'), D = await import('../docs/draw.mjs'), s = { id: 'x', name: 'P', posts: [{ id: 1, kind: 'decision', text: 'long '.repeat(100), plain: 'Short.', at: 1 }, { id: 2, kind: 'decision', text: 'old', late: true, at: 2 }, { id: 3, kind: 'decision', text: 'word '.repeat(100), at: 3 }] };
   const you = M.forYou([s], [], 9); assert.deepEqual(you.map((x) => x.note), [3, 1]); assert.equal(you[1].text, 'Short.'); assert.ok(you[1].more); assert.ok(you[0].text.length < 181);
   assert.match(D.loginRing({ name: 'c', known: true, session: { pct: 10 }, weekly: { pct: 90 } }), /class="a"[^>]*r="21\.5"[^]*class="w"[^>]*r="29"/);
+});
+
+test('an account at its limit says when it is back, and nothing else', async () => {
+  const P = await import('../docs/project.mjs'), at = now + 2 * 36e5;
+  const [s] = M.swarms({ swarms: [swarm({ page: { areas: [] }, tasks: [], crew: { seats: { codex: { opus: 0, sonnet: 1 } }, logins: [{ name: 'codex', label: 'Sol-6.2', free: 0, full: at, week: 15, session: 99 }] } })] }), [c] = P.team(s, now);
+  assert.equal(c.rests, true); assert.equal(c.state, `Back ${P.clock(at)}`); assert.match(P.accountHtml(c), /bar high[^]*5 hours: 99% used[^]*Week: 15% used/);
 });

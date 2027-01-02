@@ -1,8 +1,8 @@
 // One project's own page: a map of its areas with the workers in them, the team by account, and what is new.
 // The swarm sends the areas, the map and the colours (`page` in the project's ada-swarm.json); nothing about a project is written here.
 // Every value that comes from a snapshot goes through esc(), and names used in styles are checked.
-import { esc, icon, mins } from './draw.mjs?v=sm-59';
-import { plural, loginWord, modelWord } from './model.mjs?v=sm-59';
+import { esc, icon, mins } from './draw.mjs?v=sm-60';
+import { plural, loginWord, modelWord } from './model.mjs?v=sm-60';
 
 const list = (x) => (Array.isArray(x) ? x : []);
 const WORD = /^[a-z][a-z0-9-]{0,30}$/, COLOUR = /^#[0-9a-f]{6}$/i, FONT = /^[A-Za-z][A-Za-z0-9 ]{0,40}$/;
@@ -67,21 +67,22 @@ export function tally(s, forYou) {
   return cell('Being built', s.workersNow.length - s.workersNow.filter((w) => ['reviewing', 'testing'].includes(w.phase)).length) + cell('Being checked', checked) + cell('Waiting their turn', s.rest.length) + cell('Need you', forYou, forYou ? 'you' : '');
 }
 
-const share = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : '');
 export const clock = (t) => new Date(t).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
-/** Every account with its places: who sits there, how many are free and why, and what it has finished so far. */
+/** When an account is full again: the time, and the day when that isn't today. */
+const back = (t, now) => (t - now < 864e5 ? clock(t) : `${new Date(t).toLocaleDateString('en-IN', { weekday: 'short' })} ${clock(t)}`);
+/** Every account with its places: who sits there, how much of its limits is used, and in two or three words how it stands. */
 export function team(s, now = Date.now()) {
   const seats = s.crew?.seats || {}, info = new Map(list(s.crew?.logins).map((l) => [l.name, l])), names = [...new Set([...Object.keys(seats), ...s.workersNow.map((w) => w.login).filter(Boolean)])];
   const line = s.workersNow.filter((w) => w.inLine).map((w) => ({ ...w, words: s.page?.words }));
   return names.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).map((name) => {
-    const mine = s.workersNow.filter((w) => w.login === name).map((w) => ({ ...w, words: s.page?.words })), want = seats[name] || { opus: 0, sonnet: 0 }, l = info.get(name), did = s.stats?.accounts?.[name];
-    const free = Object.fromEntries(['opus', 'sonnet'].map((k) => [k, Math.max(0, (Number(want[k]) || 0) - mine.filter((w) => (w.model === 'opus') === (k === 'opus')).length)]));
-    const n = free.opus + free.sonnet, kinds = [free.opus && `${free.opus} Opus`, free.sonnet && `${free.sonnet} ${modelWord(l?.label)}`].filter(Boolean).join(' and ');
-    const why = !n || !s.running ? '' : l && !l.free ? ` Its limit is reached${l.full > now ? `, full again at ${clock(l.full)}` : ''}.` : ' No piece is ready for them right now.';
-    return { name, title: loginWord(name), workers: mine, free: n ? `${n === 1 ? 'One place is' : `${n} places are`} free: ${kinds}.${why}` : '',
-      note: [did && `${plural(did.done, 'piece')} finished, ${share(did.first, did.done)} right the first time`, Number.isFinite(l?.session) && `${l.session}% of its 5 hours used`, Number.isFinite(l?.week) && `${l.week}% of its week`].filter(Boolean).join(' · ').replaceAll(' · ', ', ') };
-  }).concat(line.length ? [{ name: 'handed in', title: 'Handed in', workers: line, free: '', note: 'Finished by their builders. They wait for their test or their check and use no account.' }] : []);
+    const workers = s.workersNow.filter((w) => w.login === name).map((w) => ({ ...w, words: s.page?.words })), want = seats[name] || { opus: 0, sonnet: 0 }, l = info.get(name);
+    const free = ['opus', 'sonnet'].reduce((n, k) => n + Math.max(0, (Number(want[k]) || 0) - workers.filter((w) => (w.model === 'opus') === (k === 'opus')).length), 0);
+    const rests = !!l && !l.free && !workers.length, state = !s.running ? '' : rests ? (l.full > now ? `Back ${back(l.full, now)}` : 'Limit reached') : [workers.length && `${workers.length} working`, free && `${free} free`].filter(Boolean).join(', ');
+    return { name, title: loginWord(name), workers, rests, state, use: [['5 hours', l?.session], ['Week', l?.week]].filter(([, n]) => Number.isFinite(n)) };
+  }).concat(line.length ? [{ name: 'handed in', title: 'Handed in', workers: line, rests: false, state: `${line.length} waiting for a check`, use: [] }] : []);
 }
+/** One line per account: its name, a bar for each limit, and how it stands. */
+export const accountHtml = (c) => `<h3>${esc(c.title)}</h3><div class="use">${c.use.map(([name, n]) => `<div class="bar${n >= 90 ? ' high' : ''}" role="img" aria-label="${name}: ${n}% used"><span>${name}</span><i><b style="width:${Math.max(0, Math.min(100, n))}%"></b></i><span>${n}%</span></div>`).join('')}</div><p class="state">${esc(c.state)}</p>`;
 /** pic: the picture's address, or '' while there is none. */
 export function placeHtml(w, now, pic = '') {
   const kind = w.inLine ? '' : modelWord(w.model);
