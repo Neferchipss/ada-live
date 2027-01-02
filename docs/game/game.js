@@ -1,19 +1,19 @@
 // One project's own page. It opens the same sealed feed as the main dashboard and shows the project that has a page.
-import * as M from '../model.mjs?v=sm-61';
-import * as D from '../draw.mjs?v=sm-61';
-import * as P from '../project.mjs?v=sm-61';
-import * as S from '../stats.mjs?v=sm-61';
-import * as A from '../art.mjs?v=sm-61';
-import * as L from '../devlog.mjs?v=sm-61';
-import { asArt, asDesign, isBuilt, isShown, levelPage } from '../design.mjs?v=sm-61';
-import { researchHtml } from '../research.mjs?v=sm-61';
-import { filmStore } from './films.mjs?v=sm-61';
-import { openFeed } from './feed.mjs?v=sm-61';
-import { modelStore } from './models.mjs?v=sm-61';
-import { thumbStore } from './thumbs.mjs?v=sm-61';
-import { viewer } from './viewer.mjs?v=sm-61';
-import { voicePlayer } from './voices.mjs?v=sm-61';
-import { standing, travels } from '../moves.mjs?v=sm-61';
+import * as M from '../model.mjs?v=sm-62';
+import * as D from '../draw.mjs?v=sm-62';
+import * as P from '../project.mjs?v=sm-62';
+import * as S from '../stats.mjs?v=sm-62';
+import * as A from '../art.mjs?v=sm-62';
+import * as L from '../devlog.mjs?v=sm-62';
+import { asArt, asDesign, isBuilt, isShown, levelPage } from '../design.mjs?v=sm-62';
+import { researchHtml } from '../research.mjs?v=sm-62';
+import { filmStore } from './films.mjs?v=sm-62';
+import { openFeed } from './feed.mjs?v=sm-62';
+import { modelStore } from './models.mjs?v=sm-62';
+import { thumbStore } from './thumbs.mjs?v=sm-62';
+import { viewer } from './viewer.mjs?v=sm-62';
+import { voicePlayer } from './voices.mjs?v=sm-62';
+import { standing, travels } from '../moves.mjs?v=sm-62';
 
 const { esc, icon, mins } = D, $ = (s) => document.querySelector(s);
 let feed = null, models = null, thumbs = null, view3d = null, voices = null, films = null, data = null, now = 0, newsShown = 8, peek = null, replying = '', busy = '', picBusy = false, dressed = '', area = '', drawnAt = 0, kind = '', phase = '', screen = 0, editing = 0, goBuilt = 0;
@@ -98,6 +98,12 @@ function blockHtml(b, i) {
   const pct = Number.isFinite(b.progress) ? Math.max(0, Math.min(100, b.progress)) : null, link = web(b.link), list = Array.isArray(b.list) ? b.list : [];
   return `<div class="blk"><h3>${esc(b.name)}</h3>${b.value ? `<div class="big">${esc(b.value)}</div>` : ''}${pct === null ? '' : `<div class="meter" role="img" aria-label="${pct}%"><i style="width:${pct}%"></i></div>`}${Array.isArray(b.bars) && b.bars.length ? `<div class="chart" data-bars="${i}"></div>` : ''}${list.length ? `<ul>${list.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${b.note ? `<p>${esc(b.note)}</p>` : ''}${link ? `<p><a href="${esc(link)}" target="_blank" rel="noopener noreferrer">Open</a></p>` : ''}</div>`;
 }
+/** The clocks of the workers. They stand still when the laptop has stopped answering. */
+function tick() {
+  if (!data || document.hidden) return;
+  const at = Date.now() - (data.generatedAt || 0) > 150e3 ? data.generatedAt : Date.now();
+  for (const el of document.querySelectorAll('#own [data-since]')) text(el, P.running(at - Number(el.dataset.since)));
+}
 function render() {
   if (!data || !feed?.isOpen()) return;
   now = Date.now(); wants.clear();
@@ -143,6 +149,7 @@ function render() {
     put(root.querySelector(`[data-acc="${CSS.escape(c.name)}"]`), P.accountHtml(c));
     for (const w of c.workers) put(root.querySelector(`[data-seat="${Number(w.id)}"]`), P.placeHtml(w, now, picture(s, w)));
   }
+  tick();
   for (const t of news) put(root.querySelector(`[data-news="${Number(t.id)}"]`), P.newsHtml(t, now, picture(s, t)));
   put(part('train'), P.trainHtml(s)); put(part('filter'), P.filterHtml(s, area)); put(part('board'), P.boardHtml(s, area, now));
   if (part('strip')) { if (put(part('strip'), P.stripHtml(strip, now))) watchStrip(part('strip')); drawStrip(s); }
@@ -205,7 +212,7 @@ function renderArt(s, root, l, page) {
   if (alive && !alive.place.isConnected) stopAlive();
   if (l.some(A.hasModel)) {
     models?.fill(s, l.filter(A.hasModel)); // the missing models come in quietly, so that they open at once
-    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-61').catch(() => { warm = false; }), 1500); }
+    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-62').catch(() => { warm = false; }), 1500); }
   }
   takePictures(s, models3d);
 }
@@ -252,7 +259,7 @@ let alive = null, soon = 0, middle = 0, card3d = null;
 const mouse = () => matchMedia('(hover:hover) and (pointer:fine)').matches, calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 async function cardStudio(room) {
   if (card3d) return card3d;
-  const { makeStudio } = await import('./turntable.mjs?v=sm-61');
+  const { makeStudio } = await import('./turntable.mjs?v=sm-62');
   if (card3d) return card3d;
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden', 'true'); room.append(canvas);
@@ -529,7 +536,7 @@ async function boot() {
   document.addEventListener('visibilitychange', () => { clearTimeout(hide); if (document.hidden) hide = setTimeout(() => feed?.sleep(true), 60e3); else if (feed?.isOpen()) feed.sleep(false); });
   window.addEventListener('hashchange', () => { $('#tip').hidden = true; render(); window.scrollTo(0, 0); if (goBuilt) { const id = goBuilt; goBuilt = 0; document.querySelector(`[data-card="${id}"]`)?.scrollIntoView({ block: 'center' }); show({ art: id }); } });
   $('#piece-body').addEventListener('load', fitAll, true); window.addEventListener('resize', fitAll);
-  for (const ev of ['pointerover', 'pointerdown', 'pointermove']) $('#own').addEventListener(ev, tip); $('#own').addEventListener('pointerleave', () => { $('#tip').hidden = true; }); window.addEventListener('resize', render); setInterval(render, 5000);
+  for (const ev of ['pointerover', 'pointerdown', 'pointermove']) $('#own').addEventListener(ev, tip); $('#own').addEventListener('pointerleave', () => { $('#tip').hidden = true; }); window.addEventListener('resize', render); setInterval(render, 5000); setInterval(tick, 1000);
   setInterval(newerPage, 5 * 60e3); document.addEventListener('visibilitychange', () => { if (!document.hidden) newerPage(); });
   ready = (async () => {
     let config = { source: 'local', path: '../data/live.enc.json', pollSec: 10 };

@@ -323,3 +323,9 @@ test('an account at its limit says when it is back, and nothing else', async () 
   const [s] = M.swarms({ swarms: [swarm({ page: { areas: [] }, tasks: [], crew: { seats: { codex: { opus: 0, sonnet: 1 } }, logins: [{ name: 'codex', label: 'Sol-6.2', free: 0, full: at, week: 15, session: 99 }] } })] }), [c] = P.team(s, now);
   assert.equal(c.rests, true); assert.equal(c.state, `Back ${P.clock(at)}`); assert.match(P.accountHtml(c), /bar high[^]*5 hours: 99% used[^]*Week: 15% used/);
 });
+
+test('a worker has a running clock, and its markup does not change with the time', async () => {
+  const P = await import('../docs/project.mjs'), w = { id: 1, title: 'x', model: 'sonnet', phase: 'building', since: now };
+  assert.deepEqual([7e3, 76e4, 3909e3, -5].map(P.running), ['0:07', '12:40', '1:05:09', '0:00']);
+  assert.equal(P.placeHtml(w, now), P.placeHtml(w, now + 9e5)); assert.match(P.placeHtml(w, now), new RegExp(`data-since="${now}"`));
+});
