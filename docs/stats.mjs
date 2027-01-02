@@ -1,10 +1,10 @@
 // The stats page of one project, drawn as the pages of an account book. All numbers come from the swarm's own records:
 // the tasks with their times, and `stats` with the counts. Colours were checked on the paper colour for colour-blind eyes.
-import { esc, mins } from './draw.mjs?v=sm-55';
-import { plural, loginWord, modelWord } from './model.mjs?v=sm-55';
-import { areas, clock } from './project.mjs?v=sm-55';
-import { agentsHtml } from './agents.mjs?v=sm-55';
-import { SPANS, dayOf, inSpan, measured, spanOf, unpack } from './span.mjs?v=sm-55';
+import { esc, mins } from './draw.mjs?v=sm-56';
+import { plural, loginWord, modelWord } from './model.mjs?v=sm-56';
+import { areas, clock } from './project.mjs?v=sm-56';
+import { agentsHtml } from './agents.mjs?v=sm-56';
+import { SPANS, dayOf, inSpan, measured, spanOf, unpack } from './span.mjs?v=sm-56';
 
 const HOUR = 36e5, list = (x) => (Array.isArray(x) ? x : []), num = (x) => (Number.isFinite(x) ? x : 0);
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
@@ -90,7 +90,7 @@ function slide(rows, s, from, now) {
 }
 function who(s, now) {
   const upTo = s.span && !s.span.now ? s.span.to : now, old = upTo !== now; now = upTo;
-  const other = list(s.crew?.logins).find((l) => l.label)?.label || 'Another model';
+  const other = [...new Set(list(s.crew?.logins).map((l) => l.label).filter(Boolean))].join(' or ') || 'Another model';
   const all = list(s.stats?.sessions).filter((x) => Array.isArray(x) && x.length === 6 && x.slice(3).every(Number.isFinite)), live = s.workersNow.filter((w) => w.since && w.login).map((w) => [w.login, { Opus: 'o', Sonnet: 's' }[modelWord(w.model)] || 'n', w.phase === 'reviewing' ? 'r' : 'b', w.id, Math.round(w.since / 1e3), Math.round(now / 1e3)]);
   const every = [...all, ...live];
   if (!every.length) return sheet('Who worked on what, and when', 'Shown after the first session.', '', 'wide');
@@ -155,7 +155,7 @@ export function bestFive(runs) { let sum = 0, from = 0, most = 0; for (let i = 0
 export function worth(s, now) {
   if (!s.hist || !s.hist.runs.some((r) => r.usd)) return '';
   const { from, to, now: live } = s.span, runs = s.hist.runs.filter((r) => r.end >= from && (r.end < to || live)).sort((a, b) => a.end - b.end), sum = (l) => l.reduce((n, r) => n + r.usd, 0), total = sum(runs);
-  const title = 'What the work would cost', says = 'An estimate at API prices. You pay for your plans, not this. Only what the swarm did in this project counts, not your chats. Gemini’s work has no price here.';
+  const title = 'What the work would cost', says = 'An estimate at API prices. You pay for your plans, not this. Only what the swarm did in this project counts, not your chats. Work by Gemini or ChatGPT has no price here.';
   if (!total) return sheet(title, `${says} Nothing was done in these days.`, '');
   const names = [...new Set(runs.map((r) => r.login).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })), p = periods(s, now);
   const rows = names.map((name) => { const l = runs.filter((r) => r.login === name), all = sum(l); return [loginWord(name), l.length, all ? usd(all) : '–', all ? usd(bestFive(l)) : '']; });

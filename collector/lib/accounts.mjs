@@ -15,7 +15,7 @@ const HOME = os.homedir();
 const claudeCaches = new Map(); // config dir -> { at, wait, data }
 const agyCaches = new Map(); // label -> { at, data }
 const AGY_EVERY = 5 * 60e3;
-let codexCache = { file: '', mtime: 0, limits: null };
+const codexCaches = new Map(); // CODEX_HOME -> { file, mtime, limits }
 
 const readJson = (p) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; } };
 // A window whose reset time has passed is back at zero, even if our snapshot is older.
@@ -147,12 +147,12 @@ async function claudeAccount({ configDir, label, service = 'claude' } = {}) {
   return { ...acct, ...settleWindows(claudeCache) };
 }
 
-function newestCodexLimits() {
-  const now = Date.now();
+function newestCodexLimits(home) {
+  const now = Date.now(), cached = codexCaches.get(home);
   const files = [];
   for (let d = 0; d < 8; d++) {
     const day = new Date(now - d * 86400e3);
-    const dir = path.join(HOME, '.codex', 'sessions', String(day.getFullYear()),
+    const dir = path.join(home, 'sessions', String(day.getFullYear()),
       String(day.getMonth() + 1).padStart(2, '0'), String(day.getDate()).padStart(2, '0'));
     for (const f of safeReaddir(dir)) {
       if (f.isFile() && /^rollout-.*\.jsonl(\.zst)?$/.test(f.name)) {
@@ -162,7 +162,7 @@ function newestCodexLimits() {
     }
   }
   files.sort((a, b) => b.m - a.m);
-  if (files[0] && files[0].p === codexCache.file && files[0].m === codexCache.mtime) return codexCache.limits;
+  if (files[0] && files[0].p === cached?.file && files[0].m === cached.mtime) return cached.limits;
   // Walk newest first; some runs (e.g. failed ones) never report limits.
   for (const { p, m } of files.slice(0, 12)) {
     let text = '';
@@ -177,40 +177,56 @@ function newestCodexLimits() {
       const rl = o.payload?.rate_limits || o.payload?.info?.rate_limits;
       if (!rl) continue;
       const limits = { rl, at: Date.parse(o.timestamp) || m };
-      codexCache = { file: files[0].p, mtime: files[0].m, limits };
+      codexCaches.set(home, { file: files[0].p, mtime: files[0].m, limits });
       return limits;
     } catch {}
   }
-  codexCache = { file: files[0]?.p || '', mtime: files[0]?.m || 0, limits: null };
+  codexCaches.set(home, { file: files[0]?.p || '', mtime: files[0]?.m || 0, limits: null });
   return null;
 }
 
-function codexAccount() {
-  const auth = readJson(path.join(HOME, '.codex', 'auth.json'));
+/** Codex's two windows -> 5 hours and week, by their length: a plan without a 5-hour limit reports the week first. */
+export function codexWindows(rl, asOf, now = Date.now()) {
+  const at = (w) => (w.resets_at ? w.resets_at * 1000 : w.resets_in_seconds ? asOf + w.resets_in_seconds * 1000 : null);
+  const out = { session: null, weekly: null };
+  for (const [w, usual] of [[rl.primary, 'session'], [rl.secondary, 'weekly']]) {
+    if (w) out[w.window_minutes ? (w.window_minutes > 1440 ? 'weekly' : 'session') : usual] = win(w.used_percent, at(w), now);
+  }
+  return { ...out, noSession: !out.session && !!out.weekly };
+}
+
+/** The Codex folders somebody is signed in to: his own ~/.codex and the swarm's ~/.codex-swarm, ~/.codex-swarm2 … With none, his own. */
+export function codexHomes(home = HOME) {
+  const own = path.join(home, '.codex'), swarm = safeReaddir(home).filter((e) => /^\.codex-swarm\d*$/.test(e.name)).map((e) => path.join(home, e.name)).sort();
+  const signedIn = [own, ...swarm].filter((d) => fs.existsSync(path.join(d, 'auth.json')));
+  return signedIn.length ? signedIn : [own];
+}
+
+function codexAccount(home, i = 0) {
+  const own = home === path.join(HOME, '.codex'), signedIn = fs.existsSync(path.join(home, 'auth.json'));
   let email = '', plan = '';
-  try {
+  if (own) try {
+    const auth = readJson(path.join(home, 'auth.json'));
     const p = JSON.parse(Buffer.from(auth.tokens.id_token.split('.')[1], 'base64url'));
     email = p.email || '';
     plan = p['https://api.openai.com/auth']?.chatgpt_plan_type || '';
   } catch {}
   const acct = {
     service: 'chatgpt',
-    name: 'ChatGPT',
+    name: i ? `ChatGPT · ${i + 1}` : 'ChatGPT',
     email,
     plan,
     surfaces: ['Codex CLI · terminal', 'chatgpt.com · browser & app'],
     shared: 'Limits shown are Codex’s (CLI, IDE and Codex on the web). Normal ChatGPT chat has separate limits that OpenAI doesn’t expose.',
   };
-  if (!auth) return { ...acct, error: 'Codex not signed in' };
-  const l = newestCodexLimits();
+  if (!signedIn) return { ...acct, error: 'Codex not signed in' };
+  const l = newestCodexLimits(home);
   if (!l) return { ...acct, error: 'no usage reported yet — appears after the next Codex run' };
   const rl = l.rl;
-  const at = (w) => (w?.resets_at ? w.resets_at * 1000 : w?.resets_in_seconds ? l.at + w.resets_in_seconds * 1000 : null);
   return {
     ...acct,
     plan: rl.plan_type || plan,
-    session: rl.primary ? win(rl.primary.used_percent, at(rl.primary)) : null,
-    weekly: rl.secondary ? win(rl.secondary.used_percent, at(rl.secondary)) : null,
+    ...codexWindows(rl, l.at),
     extra: rl.credits?.has_credits ? `credits ${rl.credits.balance}` : null,
     asOf: l.at,
     live: false,
@@ -323,7 +339,6 @@ export async function collectAccounts() {
     claudeAccount(), higgsfieldAccount(),
     ...extraLogins(local.claude).map((a, i) => claudeAccount({ configDir: a.configDir, label: a.label || `Claude · ${i + 2}`, service: `claude:${a.label || i + 2}` })),
   ]);
-  let codex;
-  try { codex = codexAccount(); } catch (e) { codex = { service: 'chatgpt', name: 'ChatGPT', error: e.message }; }
-  return [claude, ...more, ...local.google.map(googleAccount), codex, higgsfield];
+  const codex = codexHomes().map((home, i) => { try { return codexAccount(home, i); } catch (e) { return { service: 'chatgpt', name: 'ChatGPT', error: e.message }; } });
+  return [claude, ...more, ...local.google.map(googleAccount), ...codex, higgsfield];
 }

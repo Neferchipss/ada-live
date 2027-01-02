@@ -93,7 +93,7 @@ export function swarmLine(s) {
 }
 
 /** claude2 -> Claude 2, the way he says it. */
-export const loginWord = (n) => String(n || '').replace(/^(claude|gemini)(\d*)$/, (_, n, d) => `${n} ${d || 1}`).replace(/^[a-z]/, (c) => c.toUpperCase());
+export const loginWord = (n) => String(n || '').replace(/^codex(?=\d*$)/, 'ChatGPT ').trim().replace(/^(claude|gemini)(\d*)$/, (_, n, d) => `${n} ${d || 1}`).replace(/^[a-z]/, (c) => c.toUpperCase());
 /** Opus, Sonnet, or another maker's model by its own name. */
 export const modelWord = (m) => (m === 'opus' ? 'Opus' : !m || ['sonnet', 'haiku'].includes(m) ? 'Sonnet' : String(m).replace(/^[a-z]/, (c) => c.toUpperCase()));
 
@@ -101,16 +101,18 @@ export const modelWord = (m) => (m === 'opus' ? 'Opus' : !m || ['sonnet', 'haiku
 export const HIGH = 70;
 /** claude, claude2 … as he starts them on the laptop. */
 export const loginName = (name) => { const n = /·\s*(\d+)/.exec(name || '')?.[1]; return n ? `claude${n}` : 'claude'; };
-export function logins(data, now) {
-  return list(data?.accounts).filter((a) => String(a.service || '').startsWith('claude')).map((a) => {
+const isGpt = (a) => a.service === 'chatgpt';
+/** The Claude logins. With gpt also ChatGPT, once somebody is signed in to Codex. */
+export function logins(data, now, gpt = false) {
+  return list(data?.accounts).filter((a) => String(a.service || '').startsWith('claude') || (gpt && isGpt(a) && !/not signed in/i.test(a.error || ''))).map((a) => {
     const live = (w) => (w && Number.isFinite(w.pct) ? (w.resetsAt && w.resetsAt <= now ? { pct: 0, resetsAt: null } : { pct: w.pct, resetsAt: w.resetsAt || null }) : null);
     const session = live(a.session), weekly = live(a.weekly), hot = [session, weekly].filter((w) => w && w.pct >= HIGH).sort((x, y) => y.pct - x.pct)[0] || null;
-    return { name: loginName(a.name), session, weekly, noSession: !!a.noSession || (!a.session && !!a.weekly), out: !!a.signedOut || (!a.email && !a.weekly), known: !!(session || weekly), hot, plan: a.plan || '', note: a.error || a.note || '' };
+    return { name: isGpt(a) ? a.name : loginName(a.name), session, weekly, noSession: !!a.noSession || (!a.session && !!a.weekly), out: !!a.signedOut || (!isGpt(a) && !a.email && !a.weekly), known: !!(session || weekly), hot, plan: a.plan || '', note: a.error || a.note || '' };
   }).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 }
 /** The amber lines above the rings: a login running high, and anything at its limit. */
 export function limitWarnings(data, now) {
-  const out = logins(data, now).filter((l) => l.hot).map((l) => ({ text: l.hot.pct >= 100 ? `${l.name} is used up.` : `${l.name} is running high.`, resetsAt: l.hot.resetsAt }));
+  const out = logins(data, now, true).filter((l) => l.hot).map((l) => ({ text: l.hot.pct >= 100 ? `${l.name} is used up.` : `${l.name} is running high.`, resetsAt: l.hot.resetsAt }));
   for (const l of list(data?.limits)) if (l?.limited && l.service === 'chatgpt' && (!l.resetsAt || l.resetsAt > now)) out.push({ text: 'ChatGPT and Codex are at their limit.', resetsAt: l.resetsAt || null });
   return out;
 }
