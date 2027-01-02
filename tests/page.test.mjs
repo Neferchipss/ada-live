@@ -136,7 +136,7 @@ test('a project with its own page: rooms, seats and words, and nothing from the 
   const [room, ...more] = P.areas(s); assert.equal(more.length, 0); assert.deepEqual([room.done, room.tasks.length, room.workers.length, room.share], [1, 2, 1, 0.5]);
   const crew = P.team(s, now); assert.deepEqual(crew.map((c) => [c.title, c.workers.map((w) => w.id), c.state]), [['Claude 1', [], '3 free'], ['Claude 4', [2], '1 working, 1 free']]);
   for (const c of crew) assert.doesNotMatch(P.accountHtml(c), /<img|undefined|NaN/); assert.match(P.accountHtml(crew[1]), /aria-label="Week: 7% used"/);
-  for (const h of [P.roomHtml(room), P.newsHtml(s.finishedTasks[0], now, ''), P.placeHtml(crew[1].workers[0], now), P.areaList(room, s), P.coachHtml(s, now), P.tally(s, 1), P.sentence(s), P.boardHtml(s, '', now), P.filterHtml(s, 'guns'), P.trainHtml(s), P.stripHtml(s.finishedTasks, now)]) { assert.doesNotMatch(h, /<img|undefined|NaN/); }
+  for (const h of [P.roomHtml(room), P.newsHtml(s.finishedTasks[0], now, ''), P.placeHtml(crew[1].workers[0], now), P.areaList(room, s), P.coachHtml(s, now), P.tally(s), P.sentence(s), P.boardHtml(s, '', now), P.filterHtml(s, 'guns'), P.trainHtml(s), P.stripHtml(s.finishedTasks, now)]) { assert.doesNotMatch(h, /<img|undefined|NaN/); }
 });
 test('workers, notes and news speak in simple words, never in commands, file names or numbers of tasks', async () => {
   const P = await import('../docs/project.mjs'), words = [['make.py match', 'Comparing it with the photo']];
@@ -171,9 +171,9 @@ test('a piece that is handed in sits at no account and names no model', async ()
   const P = await import('../docs/project.mjs'), S = await import('../docs/stats.mjs'), page = { areas: [{ id: 'guns', name: 'Guns' }] };
   const [s] = M.swarms({ swarms: [swarm({ page, crew: { seats: { claude3: { opus: 1, sonnet: 2 }, gemini: { opus: 0, sonnet: 5 } }, logins: [{ name: 'claude3', free: 30 }, { name: 'gemini', free: 80, label: 'Neon' }] }, stats: { sessions: [['gemini', 'n', 'b', 1, now / 1e3 - 900, now / 1e3 - 300]] },
     tasks: [task(1, 'working', { area: 'guns', model: 'opus', login: 'gemini', phase: 'testing', since: now - 6e4 }), task(2, 'working', { area: 'guns', model: 'opus', login: 'claude3', phase: 'testing', since: now }), task(3, 'working', { area: 'guns', model: 'opus', login: 'claude3', phase: 'reviewing', since: now }), task(4, 'working', { area: 'guns', model: 'opus', login: 'claude3', phase: 'reviewing', doing: 'waiting for a turn on Opus', since: now })] })] });
-  const [c, g, line, ...more] = P.team(s, now); assert.equal(more.length, 0); assert.deepEqual([c.workers.map((w) => w.id), g.workers, line.title, line.workers.map((w) => w.id)], [[3], [], 'Handed in', [1, 2, 4]]);
-  assert.equal(c.state, '1 working, 2 free'); assert.equal(g.state, '5 free'); assert.equal(line.state, '3 waiting for a check'); assert.doesNotMatch(P.placeHtml(line.workers[0], now), /Opus|Sonnet|Neon/); assert.match(P.placeHtml(line.workers[0], now), /lamp test/); assert.match(P.placeHtml(line.workers[2], now), /Waits for its check/);
-  assert.equal(P.sentence(s), '1 worker is on it right now, and 3 more pieces are handed in.');
+  const [c, g, line, ...more] = P.team(s, now); assert.equal(more.length, 0); assert.deepEqual([c.workers.map((w) => w.id), g.workers, line.title, line.workers.map((w) => w.id)], [[3], [], 'Waiting', [1, 2, 4]]);
+  assert.equal(c.state, '1 working, 2 free'); assert.equal(g.state, '5 free'); assert.equal(line.state, 'Use no account'); assert.doesNotMatch(P.placeHtml(line.workers[0], now), /Opus|Sonnet|Neon/); assert.match(P.placeHtml(line.workers[0], now), /lamp test/); assert.match(P.placeHtml(line.workers[2], now), /Waits for its check/);
+  assert.equal(P.sentence(s), '1 worker is on it right now, and 3 more pieces are waiting.');
   assert.match(P.dotWords(s), /A ring is a piece that is handed in/); assert.doesNotMatch(S.statsHtml(s, now, 400).split('Who worked on what')[1].split('</section>')[0], /by Opus[^"]*"[^>]*>[^]*?by Opus/);
 });
 test('the stats page: right numbers, drawn with much, little or no data, and text never becomes markup', async () => {

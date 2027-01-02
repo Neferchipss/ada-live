@@ -1,8 +1,8 @@
 // One project's own page: a map of its areas with the workers in them, the team by account, and what is new.
 // The swarm sends the areas, the map and the colours (`page` in the project's ada-swarm.json); nothing about a project is written here.
 // Every value that comes from a snapshot goes through esc(), and names used in styles are checked.
-import { esc, icon, mins } from './draw.mjs?v=sm-60';
-import { plural, loginWord, modelWord } from './model.mjs?v=sm-60';
+import { esc, icon, mins } from './draw.mjs?v=sm-61';
+import { plural, loginWord, modelWord } from './model.mjs?v=sm-61';
 
 const list = (x) => (Array.isArray(x) ? x : []);
 const WORD = /^[a-z][a-z0-9-]{0,30}$/, COLOUR = /^#[0-9a-f]{6}$/i, FONT = /^[A-Za-z][A-Za-z0-9 ]{0,40}$/;
@@ -59,12 +59,12 @@ export function roomHtml(a) {
 
 export function sentence(s) {
   const tested = s.workersNow.filter((w) => w.inLine).length, n = s.workersNow.length - tested, first = { finished: 'Everything is in.', stopped: 'The team is not running. Its progress is saved.', paused: 'The team is paused. Its work is saved.', held: 'The team is on hold. Nothing new starts until this is solved.' }[s.state];
-  return first || (n ? `${plural(n, 'worker is', 'workers are')} on it right now${tested ? `, and ${plural(tested, 'more piece is', 'more pieces are')} handed in` : ''}.` : tested ? `${plural(tested, 'piece is', 'pieces are')} handed in and being tested.` : s.merging.length ? 'Finished work is going in.' : 'The next pieces are being handed out.');
+  return first || (n ? `${plural(n, 'worker is', 'workers are')} on it right now${tested ? `, and ${plural(tested, 'more piece is', 'more pieces are')} waiting` : ''}.` : tested ? `${plural(tested, 'piece is', 'pieces are')} being tested or waiting for a worker.` : s.merging.length ? 'Finished work is going in.' : 'The next pieces are being handed out.');
 }
-export function tally(s, forYou) {
+export function tally(s) {
   const checked = s.workersNow.filter((w) => ['reviewing', 'testing'].includes(w.phase)).length + s.merging.length;
-  const cell = (name, n, cls = '') => `<div class="${cls}"><dt>${name}</dt><dd>${n}</dd></div>`;
-  return cell('Being built', s.workersNow.length - s.workersNow.filter((w) => ['reviewing', 'testing'].includes(w.phase)).length) + cell('Being checked', checked) + cell('Waiting their turn', s.rest.length) + cell('Need you', forYou, forYou ? 'you' : '');
+  const cell = (name, n) => `<div><dt>${name}</dt><dd>${n}</dd></div>`;
+  return cell('Being built', s.workersNow.length - s.workersNow.filter((w) => ['reviewing', 'testing'].includes(w.phase)).length) + cell('Being checked', checked) + cell('Waiting their turn', s.rest.length);
 }
 
 export const clock = (t) => new Date(t).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
@@ -79,14 +79,14 @@ export function team(s, now = Date.now()) {
     const free = ['opus', 'sonnet'].reduce((n, k) => n + Math.max(0, (Number(want[k]) || 0) - workers.filter((w) => (w.model === 'opus') === (k === 'opus')).length), 0);
     const rests = !!l && !l.free && !workers.length, state = !s.running ? '' : rests ? (l.full > now ? `Back ${back(l.full, now)}` : 'Limit reached') : [workers.length && `${workers.length} working`, free && `${free} free`].filter(Boolean).join(', ');
     return { name, title: loginWord(name), workers, rests, state, use: [['5 hours', l?.session], ['Week', l?.week]].filter(([, n]) => Number.isFinite(n)) };
-  }).concat(line.length ? [{ name: 'handed in', title: 'Handed in', workers: line, rests: false, state: `${line.length} waiting for a check`, use: [] }] : []);
+  }).concat(line.length ? [{ name: 'handed in', title: 'Waiting', workers: line, rests: false, state: 'Use no account', use: [] }] : []);
 }
 /** One line per account: its name, a bar for each limit, and how it stands. */
 export const accountHtml = (c) => `<h3>${esc(c.title)}</h3><div class="use">${c.use.map(([name, n]) => `<div class="bar${n >= 90 ? ' high' : ''}" role="img" aria-label="${name}: ${n}% used"><span>${name}</span><i><b style="width:${Math.max(0, Math.min(100, n))}%"></b></i><span>${n}%</span></div>`).join('')}</div><p class="state">${esc(c.state)}</p>`;
 /** pic: the picture's address, or '' while there is none. */
 export function placeHtml(w, now, pic = '') {
   const kind = w.inLine ? '' : modelWord(w.model);
-  return `<button type="button" class="seat" data-piece="${Number(w.id)}"><span class="shot">${pic ? `<img src="${esc(pic)}" alt="">` : icon('build')}</span><span class="s-t">${esc(w.title)}</span><span class="s-d">${dot(w)}${esc(saying(w))}</span><span class="s-m">${esc([kind, w.inLine && w.phase !== 'testing' ? 'Waits for its check' : PHASE[w.phase] || 'Building', w.since ? mins(now - w.since) : '', w.sent ? `came back ${w.sent === 1 ? 'once' : `${w.sent} times`}` : ''].filter(Boolean).join(', '))}</span></button>`;
+  return `<button type="button" class="seat" data-piece="${Number(w.id)}"><span class="shot">${pic ? `<img src="${esc(pic)}" alt="">` : icon('build')}</span><span class="s-t">${esc(w.title)}</span><span class="s-d">${dot(w)}${esc(saying(w))}</span><span class="s-m">${esc([kind, w.inLine && w.phase !== 'testing' ? (w.phase === 'reviewing' ? 'Waits for its check' : 'Waits for a builder') : PHASE[w.phase] || 'Building', w.since ? mins(now - w.since) : '', w.sent ? `came back ${w.sent === 1 ? 'once' : `${w.sent} times`}` : ''].filter(Boolean).join(', '))}</span></button>`;
 }
 export function coachHtml(s, now) {
   const c = s.crew ? s.coach : null;

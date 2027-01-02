@@ -1,23 +1,23 @@
 // One project's own page. It opens the same sealed feed as the main dashboard and shows the project that has a page.
-import * as M from '../model.mjs?v=sm-60';
-import * as D from '../draw.mjs?v=sm-60';
-import * as P from '../project.mjs?v=sm-60';
-import * as S from '../stats.mjs?v=sm-60';
-import * as A from '../art.mjs?v=sm-60';
-import * as L from '../devlog.mjs?v=sm-60';
-import { asArt, asDesign, isBuilt, isShown, levelPage } from '../design.mjs?v=sm-60';
-import { researchHtml } from '../research.mjs?v=sm-60';
-import { filmStore } from './films.mjs?v=sm-60';
-import { openFeed } from './feed.mjs?v=sm-60';
-import { modelStore } from './models.mjs?v=sm-60';
-import { thumbStore } from './thumbs.mjs?v=sm-60';
-import { viewer } from './viewer.mjs?v=sm-60';
-import { voicePlayer } from './voices.mjs?v=sm-60';
-import { standing, travels } from '../moves.mjs?v=sm-60';
+import * as M from '../model.mjs?v=sm-61';
+import * as D from '../draw.mjs?v=sm-61';
+import * as P from '../project.mjs?v=sm-61';
+import * as S from '../stats.mjs?v=sm-61';
+import * as A from '../art.mjs?v=sm-61';
+import * as L from '../devlog.mjs?v=sm-61';
+import { asArt, asDesign, isBuilt, isShown, levelPage } from '../design.mjs?v=sm-61';
+import { researchHtml } from '../research.mjs?v=sm-61';
+import { filmStore } from './films.mjs?v=sm-61';
+import { openFeed } from './feed.mjs?v=sm-61';
+import { modelStore } from './models.mjs?v=sm-61';
+import { thumbStore } from './thumbs.mjs?v=sm-61';
+import { viewer } from './viewer.mjs?v=sm-61';
+import { voicePlayer } from './voices.mjs?v=sm-61';
+import { standing, travels } from '../moves.mjs?v=sm-61';
 
 const { esc, icon, mins } = D, $ = (s) => document.querySelector(s);
-let feed = null, models = null, thumbs = null, view3d = null, voices = null, films = null, data = null, now = 0, newsShown = 8, peek = null, replying = '', busy = '', picBusy = false, dressed = '', area = '', allNotes = false, drawnAt = 0, kind = '', phase = '', screen = 0, editing = 0, goBuilt = 0;
-const gone = new Map(), drafts = new Map(), said = new Map(), pics = new Map(), picks = new Map(), answered = new Map(), changed = new Map(), voiced = new Map(), shown = new Map(); // shown: day -> what is large there, pics: picture -> { at, src, asked }, answered: art and version -> yes or no, changed: art -> its card as he sent it, voiced: art -> the voice he chose here
+let feed = null, models = null, thumbs = null, view3d = null, voices = null, films = null, data = null, now = 0, newsShown = 8, peek = null, replying = '', busy = '', picBusy = false, dressed = '', area = '', drawnAt = 0, kind = '', phase = '', screen = 0, editing = 0, goBuilt = 0;
+const drafts = new Map(), said = new Map(), pics = new Map(), picks = new Map(), answered = new Map(), changed = new Map(), voiced = new Map(), shown = new Map(); // shown: day -> what is large there, pics: picture -> { at, src, asked }, answered: art and version -> yes or no, changed: art -> its card as he sent it, voiced: art -> the voice he chose here
 const inView = new Set(); // tasks whose picture in the long row can be seen right now
 
 function put(el, html) {
@@ -98,43 +98,29 @@ function blockHtml(b, i) {
   const pct = Number.isFinite(b.progress) ? Math.max(0, Math.min(100, b.progress)) : null, link = web(b.link), list = Array.isArray(b.list) ? b.list : [];
   return `<div class="blk"><h3>${esc(b.name)}</h3>${b.value ? `<div class="big">${esc(b.value)}</div>` : ''}${pct === null ? '' : `<div class="meter" role="img" aria-label="${pct}%"><i style="width:${pct}%"></i></div>`}${Array.isArray(b.bars) && b.bars.length ? `<div class="chart" data-bars="${i}"></div>` : ''}${list.length ? `<ul>${list.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${b.note ? `<p>${esc(b.note)}</p>` : ''}${link ? `<p><a href="${esc(link)}" target="_blank" rel="noopener noreferrer">Open</a></p>` : ''}</div>`;
 }
-function noteHtml(x) {
-  const line = said.get(x.key), guard = x.type === 'guard';
-  const acts = guard ? '' : replying === x.key ? `<div class="reply"><textarea data-draft="${esc(x.key)}" aria-label="What should change?" placeholder="What should change?" maxlength="4000"></textarea><div class="acts"><button type="button" class="b go" data-send="${esc(x.key)}">Send</button><button type="button" class="b quiet" data-cancel="${esc(x.key)}">Cancel</button></div></div>`
-    : `<div class="acts"><button type="button" class="b" data-ok="${esc(x.key)}">${icon('check')}Got it</button><button type="button" class="b quiet" data-change="${esc(x.key)}">${icon('edit')}Change this</button></div>`;
-  return `<article class="note"><div class="kind${x.amber ? ' look' : ''}">${icon(x.amber ? 'eye' : 'choice')}${esc(guard ? 'The team is on hold' : M.noteLabel(x.kind))}</div><p>${esc(x.words)}</p>${x.words === x.text.trim() ? '' : `<details data-why="${esc(x.key)}"><summary>Why</summary><p>${esc(x.text)}</p></details>`}${acts}${line ? `<p class="ans" role="status">${esc(line)}</p>` : ''}</article>`;
-}
-/** What he may want to know or change. A decision about a piece that is finished is settled, so it leaves by itself. */
-const forYou = (s) => M.forYou([s], [], now).filter((x) => !gone.has(x.key)).map((x) => ({ ...x, post: s.posts.find((p) => p.id === x.note) })).filter((x) => !x.post?.late).map((x) => ({ ...x, words: x.post?.plain || (x.type === 'guard' ? x.text : P.short(x.text)) }));
-function notesHtml(l) {
-  const most = 3, show = allNotes || l.length <= most + 1 ? l : l.slice(0, most);
-  return l.length ? show.map(noteHtml).join('') + (l.length > most + 1 ? `<button type="button" class="b" data-notes>${allNotes ? 'Show fewer' : `Show ${l.length - most} more`}</button>` : '') : '<p class="muted">Nothing right now.</p>';
-}
-
 function render() {
   if (!data || !feed?.isOpen()) return;
   now = Date.now(); wants.clear();
   if (!where().art && !where().design) stopAlive();
-  for (const [k, t] of gone) if (now - t > 60e3) gone.delete(k);
   const s = project(), root = $('#own'), { stats, art, design, devlog, research } = where(), papers = (data.research || []).filter((x) => x.group === s?.name), age = now - (data.generatedAt || 0), old = age > 150e3;
   put($('#live'), `<i class="lamp"></i>${esc(old ? `The laptop last answered ${ago(data.generatedAt)}. This is how things were then.` : feed.isLive() ? 'Live' : 'Updates every minute')}`);
   $('.line')?.classList.toggle('off', old);
   if (!s) { dress(null); text($('title'), 'Project'); put(root, '<p class="muted">No project with its own page is running on the laptop.</p>'); return; }
   dress(s); text($('title'), `${s.name}: ${s.counts.done} of ${s.counts.total}`);
-  const every = itemsOf(s), arts = every.filter(isBuilt), askArt = A.askedOn(every, { design: false }).length, asks = A.waiting(every).length, reads = A.toRead(every).length, hear = A.toHear(every).length, todo = asks + reads + hear, on = art ? 'art' : design ? 'design' : stats ? 'stats' : devlog ? 'devlog' : research ? 'research' : '';
+  const every = itemsOf(s), arts = every.filter(isBuilt), on = art ? 'art' : design ? 'design' : stats ? 'stats' : devlog ? 'devlog' : research ? 'research' : '';
   put($('#pages'), [['', 'Overview'], ...(Array.isArray(s.devlog) ? [['devlog', 'Devlog']] : []), ...(Array.isArray(s.art) ? [['design', 'Design'], ['art', 'Art']] : []),  ...(papers.length ? [['research', 'Research']] : []), ['stats', 'Stats']].map(([v, name]) => `<a href="#${esc(v ? (where().name ? `${where().name}/${v}` : v) : where().name)}"${on === v ? ' aria-current="page"' : ''}>${name}</a>`).join(''));
   if (art) { if ($('#piece').open) drawPiece(s); renderArt(s, root, arts, { design: false, asks: phase === 'asks' }); flushWants(); return; }
   if (design) { if ($('#piece').open) drawPiece(s); renderArt(s, root, every, { design: true, asks: phase === 'asks' }); flushWants(); return; }
   if (devlog) { if ($('#piece').open) drawPiece(s); renderDevlog(s, root); flushWants(); return; }
   if (research) { if ($('#piece').open) drawPiece(s); put(root, `<header class="s-head"><h1>Research</h1><p>Everything looked up for ${esc(s.name)}, the newest first. Each one opens as its own page.</p></header>${researchHtml(papers, '', { heads: false, arrow: 'right' })}`); return; }
   if (stats) { renderStats(s, root); if ($('#piece').open) drawPiece(s); return; }
-  const rooms = P.areas(s), wide = P.rows(s.page.map?.wide), tall = P.rows(s.page.map?.tall), crew = P.team(s, now), mine = forYou(s);
+  const rooms = P.areas(s), wide = P.rows(s.page.map?.wide), tall = P.rows(s.page.map?.tall), crew = P.team(s, now);
   const all = [...s.merging, ...s.finishedTasks], news = all.slice(0, newsShown), groups = P.newsGroups(news, now), strip = P.pictured(s);
   const shape = ['overview', P.dotWords(s), s.id, rooms.map((a) => a.id), wide, tall, crew.map((c) => [c.name, c.workers.map((w) => w.id)]), groups.map((g) => [g.name, g.tasks.map((t) => t.id)]), !!s.blocks.length, strip.length > 0];
   put(root, `<!--${esc(JSON.stringify(shape))}--><div class="hero"><div class="h-text"><h1>${esc(s.name)}</h1><p class="h-line">${esc(s.page.line || '')}</p><p class="h-n" data-part="count"></p><p class="h-now" data-part="now"></p><dl class="tally" data-part="tally"></dl><div class="acts" data-part="acts"></div></div>`
     + `<figure class="yard"><div class="plan${wide && tall ? '' : ' loose'}">${rooms.map((a) => `<button type="button" class="room" data-area="${a.id}"></button>`).join('')}</div><figcaption>${icon('spark')}A room gets brighter as its pieces go in. ${esc(P.dotWords(s))} Press a room to look inside.</figcaption></figure></div>`
     + `<div class="stitch halves"><section class="book"><h2>New in the game</h2>${groups.length ? groups.map((g) => `<h3>${esc(g.name)}</h3>${g.tasks.map((t) => `<div data-news="${t.id}"></div>`).join('')}`).join('') : '<p class="none">Nothing is in yet. The first pieces show up here with a picture.</p>'}${all.length > newsShown ? '<button type="button" class="b" data-more>Show more</button>' : ''}</section>`
-    + `<div class="h-side"><section><h2>For you</h2><div data-part="notes"></div></section><section><h2>Just happened</h2><div data-part="feed"></div></section></div></div>`
+    + `<div class="h-side"><section><h2>Just happened</h2><div data-part="feed"></div></section></div></div>`
     + `<section class="stitch"><h2>The team, live</h2>${crew.map((c) => `<div class="acc${c.rests ? ' rests' : ''}"><div class="acc-h" data-acc="${esc(c.name)}"></div>${c.workers.length ? `<div class="seats">${c.workers.map((w) => `<div data-seat="${Number(w.id)}"></div>`).join('')}</div>` : ''}</div>`).join('')}<div class="coach" data-part="coach"></div></section>`
     + `<section class="stitch"><h2>The merge train</h2><p class="lede">Finished pieces go into the game together. Every test runs on the whole train. If one fails, the train turns back and is split, until the piece that doesn’t fit is found.</p><div class="train" data-part="train"></div></section>`
     + `<section class="stitch"><h2>The task board</h2><div class="chips" role="group" aria-label="Show one part of the game" data-part="filter"></div><div class="board" data-part="board"></div></section>`
@@ -143,7 +129,7 @@ function render() {
   const part = (n) => root.querySelector(`[data-part="${n}"]`), plan = root.querySelector('.plan');
   plan.style.setProperty('--wide', wide || 'none'); plan.style.setProperty('--tall', tall || 'none');
   put(part('count'), `<b>${s.counts.done}</b><span>of ${s.counts.total} pieces are in the game</span>`);
-  text(part('now'), P.sentence(s)); put(part('tally'), P.tally(s, mine.filter((x) => x.amber).length + todo));
+  text(part('now'), P.sentence(s)); put(part('tally'), P.tally(s));
   const line = said.get(`p${s.id}`);
   put(part('acts'), `${s.running ? `<button type="button" class="b" data-pause="${esc(s.id)}" data-to="${s.paused ? 'resume' : 'pause'}">${icon(s.paused ? 'play' : 'pause')}${s.paused ? 'Resume the team' : 'Pause the team'}</button>` : ''}${line ? `<p class="fine" role="status">${esc(line)}</p>` : ''}`);
   for (const a of rooms) {
@@ -161,9 +147,6 @@ function render() {
   put(part('train'), P.trainHtml(s)); put(part('filter'), P.filterHtml(s, area)); put(part('board'), P.boardHtml(s, area, now));
   if (part('strip')) { if (put(part('strip'), P.stripHtml(strip, now))) watchStrip(part('strip')); drawStrip(s); }
   put(part('coach'), P.coachHtml(s, now)); put(part('feed'), feedHtml(s));
-  const open = [...part('notes').querySelectorAll('details[open]')].map((d) => d.dataset.why);
-  const look = todo ? `<article class="note"><div class="kind look">${icon('eye')}${todo > askArt ? 'Design' : 'Art'}</div><p>${[asks ? `${asks === 1 ? 'One picture waits' : `${asks} pictures wait`} for your yes.` : '', reads ? `${reads === 1 ? 'One card waits' : `${reads} cards wait`} for you.` : '', needVoice(hear)].filter(Boolean).join(' ')}</p><div class="acts"><a class="b" data-asks href="#${esc(`${where().name ? `${where().name}/` : ''}${todo > askArt ? 'design' : 'art'}`)}">Look at ${todo === 1 ? 'it' : 'them'}</a></div></article>` : '';
-  if (put(part('notes'), look + (look && !mine.length ? '' : notesHtml(mine)))) { for (const t of part('notes').querySelectorAll('textarea')) t.value = drafts.get(t.dataset.draft) || ''; for (const d of part('notes').querySelectorAll('details')) d.open = open.includes(d.dataset.why); }
   if (part('blocks')) { put(part('blocks'), s.blocks.map(blockHtml).join('')); for (const el of part('blocks').querySelectorAll('[data-bars]')) put(el, D.bars(s.blocks[el.dataset.bars].bars, el.clientWidth || 220, '', 90, false)); }
   if ($('#piece').open) drawPiece(s);
 }
@@ -222,7 +205,7 @@ function renderArt(s, root, l, page) {
   if (alive && !alive.place.isConnected) stopAlive();
   if (l.some(A.hasModel)) {
     models?.fill(s, l.filter(A.hasModel)); // the missing models come in quietly, so that they open at once
-    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-60').catch(() => { warm = false; }), 1500); }
+    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-61').catch(() => { warm = false; }), 1500); }
   }
   takePictures(s, models3d);
 }
@@ -269,7 +252,7 @@ let alive = null, soon = 0, middle = 0, card3d = null;
 const mouse = () => matchMedia('(hover:hover) and (pointer:fine)').matches, calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 async function cardStudio(room) {
   if (card3d) return card3d;
-  const { makeStudio } = await import('./turntable.mjs?v=sm-60');
+  const { makeStudio } = await import('./turntable.mjs?v=sm-61');
   if (card3d) return card3d;
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden', 'true'); room.append(canvas);
@@ -488,26 +471,18 @@ function tap(e) {
   else if ((b = hit('area'))) show({ area: b.dataset.area });
   else if (hit('more')) { newsShown += 12; render(); }
   else if ((b = hit('filter'))) { area = b.dataset.filter; render(); }
-  else if (hit('notes')) { allNotes = !allNotes; render(); }
   else if ((b = hit('pause'))) act(`p${b.dataset.pause}`, { swarm: b.dataset.pause, action: b.dataset.to });
   else if ((b = hit('change'))) { replying = b.dataset.change; const v = /^v\d+$/.test(replying) && itemsOf(s).find((x) => x.id === Number(replying.slice(1)))?.voices?.answer; if (v?.text && !drafts.has(replying)) drafts.set(replying, v.text); said.delete(replying); render(); document.querySelector(`textarea[data-draft="${CSS.escape(replying)}"]`)?.focus(); }
   else if ((b = hit('cancel'))) { replying = ''; render(); }
-  else if ((b = hit('ok') || hit('send'))) {
-    const key = b.dataset.ok || b.dataset.send, x = s && forYou(s).find((n) => n.key === key), words = (drafts.get(key) || '').trim();
-    if (!x) return;
-    if (b.dataset.ok) act(key, { swarm: x.swarm, action: 'seen', note: x.note }, () => gone.set(key, Date.now()));
-    else if (words) act(key, { swarm: x.swarm, action: 'reply', note: x.note, text: words }, () => { drafts.delete(key); replying = ''; gone.set(key, Date.now()); });
-    else b.closest('.reply').querySelector('textarea').focus();
-  }
 }
 
 /** Nothing that was readable stays in the page. */
 function lock(msg = '') {
   feed?.lock();
-  data = null; peek = null; replying = ''; newsShown = 8; area = ''; allNotes = false; watcher?.disconnect(); inView.clear(); $('#tip').hidden = true;
+  data = null; peek = null; replying = ''; newsShown = 8; area = ''; watcher?.disconnect(); inView.clear(); $('#tip').hidden = true;
   kind = ''; phase = ''; screen = 0; editing = 0; wallWatch?.disconnect(); onWall.clear(); stopAlive(); clearTimeout(middle); wants.clear(); taken.clear();
   thumbs?.clear(); voices?.clear();
-  for (const m of [gone, drafts, said, pics, picks, answered, changed, voiced, shown]) m.clear();
+  for (const m of [drafts, said, pics, picks, answered, changed, voiced, shown]) m.clear();
   films?.clear(); models?.clear(); // also what is kept on the device
   if ($('#piece').open) $('#piece').close();
   view3d?.dispose(); dropCards(); clearTimeout(snapSoon); taken.clear();
