@@ -71,3 +71,8 @@ test('the small ChatGPT Pro is called Pro, and its week stands without a five-ho
   const now = Date.now(), [a, b] = logins({ accounts: [{ service: 'chatgpt', name: 'ChatGPT', plan: 'plus', session: { pct: 99, resetsAt: now + 1e6 }, weekly: { pct: 15, resetsAt: now + 1e8 } }, { service: 'chatgpt', name: 'ChatGPT · 2', plan: 'prolite', weekly: { pct: 0, resetsAt: now + 2e8 } }] }, now, true);
   assert.deepEqual([a.plan, a.noSession, b.plan, b.noSession, b.weekly.pct], ['Plus', false, 'Pro', true, 0]);
 });
+
+test('two ChatGPT accounts keep their names, whoever worked last', async () => {
+  const { oneEach } = await import('../collector/lib/accounts.mjs'), one = { plan: 'plus', weekly: { pct: 1, resetsAt: 5 } }, two = { plan: 'prolite', weekly: { pct: 2, resetsAt: 9 } };
+  for (const [x, y] of [[1, 2], [2, 1]]) assert.deepEqual(oneEach([{ ...one, asOf: x }, { ...two, asOf: y }]).map((a) => [a.name, a.plan]), [['ChatGPT', 'plus'], ['ChatGPT · 2', 'prolite']]);
+});

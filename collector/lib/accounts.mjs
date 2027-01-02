@@ -213,7 +213,7 @@ export function codexHomes(home = HOME) {
 export function oneEach(accounts) {
   const known = accounts.filter((a) => a.weekly || a.session).sort((a, b) => (b.asOf || 0) - (a.asOf || 0)), ends = (a) => a.weekly?.resetsAt;
   const out = known.filter((a, i) => !ends(a) || known.findIndex((b) => ends(b) === ends(a)) === i);
-  return (out.length ? out : accounts.slice(0, 1)).map((a, i) => ({ ...a, name: i ? `ChatGPT · ${i + 1}` : 'ChatGPT' }));
+  return (out.length ? out.sort((a, b) => accounts.indexOf(a) - accounts.indexOf(b)) : accounts.slice(0, 1)).map((a, i) => ({ ...a, name: i ? `ChatGPT · ${i + 1}` : 'ChatGPT' }));
 }
 
 function codexAccount(home) {
