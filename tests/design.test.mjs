@@ -59,3 +59,10 @@ test('a level opens here, with the chosen design only', () => {
   assert.ok(!isBuilt(a), 'an old model of the place is not the chosen design, built');
 });
 test('a hidden group is shown nowhere', () => assert.deepEqual([{ group: 'Environment' }, { group: 'Level Design' }, {}].map(isShown), [false, true, true]));
+
+test('a level\'s text becomes headings, one list of steps and one of choices', async () => {
+  const { tellHtml } = await import('../docs/art.mjs');
+  assert.equal(tellHtml('Short. ¶ # What happens ¶ 1. Wake ¶ 1. Run <b> ¶ # Your choices ¶ + High: the ledge ¶ + Low: hide ¶ End'),
+    '<p>Short.</p><h3>What happens</h3><ol><li>Wake</li><li>Run &lt;b&gt;</li></ol><h3>Your choices</h3><dl><div><dt>High</dt><dd>the ledge</dd></div><div><dt>Low</dt><dd>hide</dd></div></dl><p>End</p>');
+  assert.equal(tellHtml(''), '');
+});

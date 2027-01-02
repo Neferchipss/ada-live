@@ -1,11 +1,11 @@
 // The art page of a project: what waits for a yes, a gallery with one large picture for every entry (concepts and assets apart), and what happened.
 // An entry is a concept until its concept steps are done, then an asset.
 // Pictures are asked for one at a time, by numbers only. Every value that comes from a snapshot goes through esc().
-import { esc, icon, mins } from './draw.mjs?v=sm-53';
-import { plural } from './model.mjs?v=sm-53';
-import { pieceRow, dayName, clock } from './project.mjs?v=sm-53';
-import { asksHere, isBuilt, isLevel, slug } from './design.mjs?v=sm-53';
-import { moveList, standing, movesInShort } from './moves.mjs?v=sm-53';
+import { esc, icon, mins } from './draw.mjs?v=sm-54';
+import { plural } from './model.mjs?v=sm-54';
+import { pieceRow, dayName, clock } from './project.mjs?v=sm-54';
+import { asksHere, isBuilt, isLevel, slug } from './design.mjs?v=sm-54';
+import { moveList, standing, movesInShort } from './moves.mjs?v=sm-54';
 
 const list = (x) => (Array.isArray(x) ? x : []), num = (x) => (Number.isFinite(x) ? x : 0), last = (l) => l[l.length - 1];
 export const askedRound = (a) => last(list(a.rounds).filter((r) => r.ask)) || null;
@@ -405,11 +405,17 @@ export function fitRows(ratios, width, height, gap = 10, least = 96) {
 }
 /** One entry in the window: its newest picture large, the concept and asset pictures apart, and every step with its pieces. */
 /** A level in Design: the one design that was chosen, large, and beside it what he does there. A tap on the drawing makes it bigger than the window. url: the page with its older versions. */
+/** A level's text. Lines are parted by ' ¶ ': '# ' a heading, '1. ' a step, '+ Name: what' a choice, anything else plain. Steps and choices that follow each other make one list. */
+export const tellHtml = (says) => { let out = '', open = ''; const to = (k) => { if (open !== k) { out += (open ? `</${open}>` : '') + (k ? `<${k}>` : ''); open = k; } };
+  for (const l of (says || '').split(' ¶ ').filter(Boolean)) { const c = /^\+ ([^:]+): (.+)$/.exec(l);
+    if (c) { to('dl'); out += `<div><dt>${esc(c[1])}</dt><dd>${esc(c[2])}</dd></div>`; } else if (l.startsWith('1. ')) { to('ol'); out += `<li>${esc(l.slice(3))}</li>`; }
+    else { to(''); out += l.startsWith('# ') ? `<h3>${esc(l.slice(2))}</h3>` : `<p>${esc(l)}</p>`; } }
+  to(''); return out; };
 function levelHtml(a, look, src, url) {
   const f = face(a), x = f && picturesOf(a).find((p) => !p.t && p.r.n === f.round && p.k === f.pic), big = x && src(x, true), zoom = !!x && look === x.key;
   return `<header class="p-top"><h2 id="piece-title">${esc(a.title)}</h2><button type="button" class="p-x" data-close aria-label="Close">${icon('close')}</button></header>`
     + `<div class="p-level${zoom ? ' zoom' : ''}">${x ? `<button type="button" class="p-plan" data-look="${zoom ? '' : esc(x.key)}" aria-label="${zoom ? 'Show the whole drawing' : 'Make the drawing larger'}">${big ? `<img src="${esc(big)}" alt="The level from above">` : '<span class="p-wait"></span>'}</button>` : '<p class="muted">No drawing yet.</p>'}`
-    + `<div class="p-tell">${x?.r.says ? x.r.says.split(' ¶ ').map((t) => `<p>${esc(t)}</p>`).join('') : ''}${url ? `<a href="${esc(url)}#level-${slug(a.title)}" target="_blank" rel="noopener noreferrer">Older versions</a>` : ''}</div></div>`;
+    + `<div class="p-tell">${tellHtml(x?.r.says)}${url ? `<a href="${esc(url)}#level-${slug(a.title)}" target="_blank" rel="noopener noreferrer">Older versions</a>` : ''}</div></div>`;
 }
 export function entryHtml(s, a, look, src, now, design = false, url = '') {
   if (design && isLevel(a)) return levelHtml(a, look, src, url);
