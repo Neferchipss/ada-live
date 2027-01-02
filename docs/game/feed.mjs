@@ -112,5 +112,5 @@ export function openFeed({ config, onData, onState = () => {}, onLocked = () => 
     try { localStorage.removeItem(STORE_KEY); } catch {}
   }
   function sleep(on) { sleeping = on; if (on) { clearTimeout(timer); drop(); } else { connect(); poll(); } }
-  return { unlock, restore, lock, ask, asked, sealBytes, openBytes, nameFor, sleep, isLive: () => live, isOpen: () => !!key };
+  return { unlock, restore, lock, ask, asked, sealBytes, openBytes, nameFor, sleep, isLive: () => live, remembered: () => { try { return !!localStorage.getItem(STORE_KEY); } catch { return false; } }, isOpen: () => !!key };
 }

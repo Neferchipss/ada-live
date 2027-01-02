@@ -1,17 +1,18 @@
 // One project's own page. It opens the same sealed feed as the main dashboard and shows the project that has a page.
-import * as M from '../model.mjs?v=sm-43';
-import * as D from '../draw.mjs?v=sm-43';
-import * as P from '../project.mjs?v=sm-43';
-import * as S from '../stats.mjs?v=sm-43';
-import * as A from '../art.mjs?v=sm-43';
-import * as L from '../devlog.mjs?v=sm-43';
-import { filmStore } from './films.mjs?v=sm-43';
-import { openFeed } from './feed.mjs?v=sm-43';
-import { modelStore } from './models.mjs?v=sm-43';
-import { thumbStore } from './thumbs.mjs?v=sm-43';
-import { viewer } from './viewer.mjs?v=sm-43';
-import { voicePlayer } from './voices.mjs?v=sm-43';
-import { standing, travels } from '../moves.mjs?v=sm-43';
+import * as M from '../model.mjs?v=sm-44';
+import * as D from '../draw.mjs?v=sm-44';
+import * as P from '../project.mjs?v=sm-44';
+import * as S from '../stats.mjs?v=sm-44';
+import * as A from '../art.mjs?v=sm-44';
+import * as L from '../devlog.mjs?v=sm-44';
+import { researchHtml } from '../research.mjs?v=sm-44';
+import { filmStore } from './films.mjs?v=sm-44';
+import { openFeed } from './feed.mjs?v=sm-44';
+import { modelStore } from './models.mjs?v=sm-44';
+import { thumbStore } from './thumbs.mjs?v=sm-44';
+import { viewer } from './viewer.mjs?v=sm-44';
+import { voicePlayer } from './voices.mjs?v=sm-44';
+import { standing, travels } from '../moves.mjs?v=sm-44';
 
 const { esc, icon, mins } = D, $ = (s) => document.querySelector(s);
 let feed = null, models = null, thumbs = null, view3d = null, voices = null, films = null, data = null, now = 0, newsShown = 8, peek = null, replying = '', busy = '', picBusy = false, dressed = '', area = '', allNotes = false, drawnAt = 0, kind = '', phase = '', screen = 0, editing = 0;
@@ -35,11 +36,11 @@ function itemsOf(s) {
   for (const [k, x] of voiced) if (x.sure && Date.now() - x.sure > 20e3) voiced.delete(k);
   return A.items(s, answered, changed, voiced);
 }
-/** #art, #devlog, #stats, #name and #name/stats: which project, and which of its pages. */
+/** #art, #devlog, #research, #stats, #name and #name/stats: which project, and which of its pages. */
 export function where(hash = location.hash) {
   const [a, b] = decodeURIComponent((hash || '').slice(1)).split('/');
-  const own = ['stats', 'art', 'devlog'].includes(a), view = own ? a : b;
-  return { name: own ? '' : a, stats: view === 'stats', art: view === 'art', devlog: view === 'devlog' };
+  const own = ['stats', 'art', 'devlog', 'research'].includes(a), view = own ? a : b;
+  return { name: own ? '' : a, stats: view === 'stats', art: view === 'art', devlog: view === 'devlog', research: view === 'research' };
 }
 /** The project this page is about: the one named after # in the address, or else the one that is running. */
 export function project() {
@@ -113,15 +114,16 @@ function render() {
   now = Date.now(); wants.clear();
   if (!where().art) stopAlive();
   for (const [k, t] of gone) if (now - t > 60e3) gone.delete(k);
-  const s = project(), root = $('#own'), { stats, art, devlog } = where(), age = now - (data.generatedAt || 0), old = age > 150e3;
+  const s = project(), root = $('#own'), { stats, art, devlog, research } = where(), papers = (data.research || []).filter((x) => x.group === s?.name), age = now - (data.generatedAt || 0), old = age > 150e3;
   put($('#live'), `<i class="lamp"></i>${esc(old ? `The laptop last answered ${ago(data.generatedAt)}. This is how things were then.` : feed.isLive() ? 'Live' : 'Updates every minute')}`);
   $('.line')?.classList.toggle('off', old);
   if (!s) { dress(null); text($('title'), 'Project'); put(root, '<p class="muted">No project with its own page is running on the laptop.</p>'); return; }
   dress(s); text($('title'), `${s.name}: ${s.counts.done} of ${s.counts.total}`);
-  const arts = itemsOf(s), asks = A.waiting(arts).length, reads = A.toRead(arts).length, hear = A.toHear(arts).length, todo = asks + reads + hear, on = art ? 'art' : stats ? 'stats' : devlog ? 'devlog' : '';
-  put($('#pages'), [['', 'Overview'], ...(Array.isArray(s.devlog) ? [['devlog', 'Devlog']] : []), ...(Array.isArray(s.art) ? [['art', 'Art']] : []), ['stats', 'Stats']].map(([v, name]) => `<a href="#${esc(v ? (where().name ? `${where().name}/${v}` : v) : where().name)}"${on === v ? ' aria-current="page"' : ''}>${name}${v === 'art' && todo ? `<b class="n" aria-label="${todo} waiting for you">${todo}</b>` : ''}</a>`).join(''));
+  const arts = itemsOf(s), asks = A.waiting(arts).length, reads = A.toRead(arts).length, hear = A.toHear(arts).length, todo = asks + reads + hear, on = art ? 'art' : stats ? 'stats' : devlog ? 'devlog' : research ? 'research' : '';
+  put($('#pages'), [['', 'Overview'], ...(Array.isArray(s.devlog) ? [['devlog', 'Devlog']] : []), ...(Array.isArray(s.art) ? [['art', 'Art']] : []), ...(papers.length ? [['research', 'Research']] : []), ['stats', 'Stats']].map(([v, name]) => `<a href="#${esc(v ? (where().name ? `${where().name}/${v}` : v) : where().name)}"${on === v ? ' aria-current="page"' : ''}>${name}${v === 'art' && todo ? `<b class="n" aria-label="${todo} waiting for you">${todo}</b>` : ''}</a>`).join(''));
   if (art) { if ($('#piece').open) drawPiece(s); renderArt(s, root, arts); flushWants(); return; }
   if (devlog) { if ($('#piece').open) drawPiece(s); renderDevlog(s, root); flushWants(); return; }
+  if (research) { if ($('#piece').open) drawPiece(s); put(root, `<header class="s-head"><h1>Research</h1><p>Everything looked up for ${esc(s.name)}, the newest first. Each one opens as its own page.</p></header>${researchHtml(papers, '', { heads: false, arrow: 'right' })}`); return; }
   if (stats) { renderStats(s, root); if ($('#piece').open) drawPiece(s); return; }
   const rooms = P.areas(s), wide = P.rows(s.page.map?.wide), tall = P.rows(s.page.map?.tall), crew = P.team(s, now), mine = forYou(s);
   const all = [...s.merging, ...s.finishedTasks], news = all.slice(0, newsShown), groups = P.newsGroups(news, now), strip = P.pictured(s);
@@ -217,7 +219,7 @@ function renderArt(s, root, l) {
   if (alive && !alive.place.isConnected) stopAlive();
   if (l.some(A.hasModel)) {
     models?.fill(s, l.filter(A.hasModel)); // the missing models come in quietly, so that they open at once
-    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-43').catch(() => { warm = false; }), 1500); }
+    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-44').catch(() => { warm = false; }), 1500); }
   }
   takePictures(s, models3d);
 }
@@ -264,7 +266,7 @@ let alive = null, soon = 0, middle = 0, card3d = null;
 const mouse = () => matchMedia('(hover:hover) and (pointer:fine)').matches, calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 async function cardStudio(room) {
   if (card3d) return card3d;
-  const { makeStudio } = await import('./turntable.mjs?v=sm-43');
+  const { makeStudio } = await import('./turntable.mjs?v=sm-44');
   if (card3d) return card3d;
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden', 'true'); room.append(canvas);
@@ -502,6 +504,19 @@ function lock(msg = '') {
   dress(null); text($('title'), 'Project');
   $('#app').hidden = true; $('#login').hidden = false; $('#login-error').textContent = msg; $('#password').value = '';
 }
+/* A page left open loads newer code by itself, but never while he looks at a piece, types or would have to log in again. */
+const MY_VERSION = new URL(import.meta.url).searchParams.get('v');
+async function newerPage() {
+  try {
+    const live = /game\.js\?v=([\w-]+)/.exec(await (await fetch('./', { cache: 'no-store' })).text())?.[1];
+    if (!live || !MY_VERSION || live === MY_VERSION || sessionStorage.getItem('tried-game') === live) return;
+    const busy = $('#piece').open || [...drafts.values()].some(Boolean) || [...document.querySelectorAll('video,audio')].some((m) => !m.paused) || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
+    if (busy || !feed?.isOpen() || !feed.remembered()) return;
+    sessionStorage.setItem('tried-game', live); // once per version, so a slow server can't make it reload in circles
+    location.reload();
+  } catch {}
+}
+
 async function boot() {
   let ready;
   $('#login-form').addEventListener('submit', async (e) => {
@@ -527,6 +542,7 @@ async function boot() {
   document.addEventListener('visibilitychange', () => { clearTimeout(hide); if (document.hidden) hide = setTimeout(() => feed?.sleep(true), 60e3); else if (feed?.isOpen()) feed.sleep(false); });
   window.addEventListener('hashchange', () => { $('#tip').hidden = true; render(); window.scrollTo(0, 0); });
   for (const ev of ['pointerover', 'pointerdown', 'pointermove']) $('#own').addEventListener(ev, tip); $('#own').addEventListener('pointerleave', () => { $('#tip').hidden = true; }); window.addEventListener('resize', render); setInterval(render, 5000);
+  setInterval(newerPage, 5 * 60e3); document.addEventListener('visibilitychange', () => { if (!document.hidden) newerPage(); });
   ready = (async () => {
     let config = { source: 'local', path: '../data/live.enc.json', pollSec: 10 };
     if (!['localhost', '127.0.0.1'].includes(location.hostname)) try { config = await (await fetch('../config.json', { cache: 'no-store' })).json(); } catch {}

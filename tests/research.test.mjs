@@ -20,3 +20,9 @@ test('research page: a link only where there is a page, text is escaped, search 
   assert.equal(h.match(/<a /g).length, 1); assert.ok(!h.includes('<b><b>')); assert.ok(h.includes('not up yet'));
   assert.ok(!researchHtml(l, 'LEVELS').includes('Music')); assert.ok(researchHtml(l, 'zzz').includes('No research has'));
 });
+// Parda's own page shows the list without group names, with an arrow its own icons have.
+test('research on a project page: no group names, and its arrow is one of that page\'s icons', () => {
+  const h = researchHtml([{ title: 'A', about: '', group: 'Parda', day: '', url: 'https://claude.ai/artifact/abc' }], '', { heads: false, arrow: 'right' });
+  assert.ok(!h.includes('<h2')); assert.ok(h.includes('#i-right'));
+  assert.ok(fs.readFileSync(new URL('../docs/game/index.html', import.meta.url), 'utf8').includes('id="i-right"'));
+});
