@@ -164,7 +164,7 @@ test("another maker's workers carry their own name, and their free places too", 
   const P = await import('../docs/project.mjs'), S = await import('../docs/stats.mjs'), page = { areas: [{ id: 'guns', name: 'Guns' }] };
   const [s] = M.swarms({ swarms: [swarm({ page, crew: { seats: { claude4: { opus: 1, sonnet: 0 }, gemini: { opus: 0, sonnet: 3 } }, logins: [{ name: 'claude4', free: 30 }, { name: 'gemini', free: 80, label: 'Neon' }] }, stats: { sessions: [['gemini', 'n', 'b', 1, now / 1e3 - 900, now / 1e3 - 300]] },
     tasks: [task(1, 'working', { area: 'guns', model: 'neon', login: 'gemini', phase: 'building', doing: 'running godot', since: now - 6e4 }), task(2, 'working', { area: 'guns', model: 'opus', login: 'claude4', phase: 'building', since: now })] })] });
-  const [, g] = P.team(s, now); assert.equal(g.title, 'Gemini 1'); assert.equal(M.loginWord('gemini2'), 'Gemini 2'); assert.equal(g.state, '1 working, 2 free'); assert.match(P.placeHtml(g.workers[0], now), /title="Neon"[\s\S]*Neon, Building/); assert.match(P.dotWords(s), /the green ones Neon/);
+  const [, g] = P.team(s, now); assert.equal(g.title, 'Gemini 1'); assert.equal(M.loginWord('gemini2'), 'Gemini 2'); assert.equal(g.state, '1 working, 2 free'); assert.match(P.placeHtml(g.workers[0], now), /title="Neon"[\s\S]*Neon<\/span><span class="tag step">Building/); assert.match(P.dotWords(s), /the green ones Neon/);
   assert.match(S.statsHtml(s, now, 400), /<i class="c3"><\/i>Neon/);
 });
 test('a piece that is handed in sits at no account and names no model', async () => {
@@ -172,7 +172,7 @@ test('a piece that is handed in sits at no account and names no model', async ()
   const [s] = M.swarms({ swarms: [swarm({ page, crew: { seats: { claude3: { opus: 1, sonnet: 2 }, gemini: { opus: 0, sonnet: 5 } }, logins: [{ name: 'claude3', free: 30 }, { name: 'gemini', free: 80, label: 'Neon' }] }, stats: { sessions: [['gemini', 'n', 'b', 1, now / 1e3 - 900, now / 1e3 - 300]] },
     tasks: [task(1, 'working', { area: 'guns', model: 'opus', login: 'gemini', phase: 'testing', since: now - 6e4 }), task(2, 'working', { area: 'guns', model: 'opus', login: 'claude3', phase: 'testing', since: now }), task(3, 'working', { area: 'guns', model: 'opus', login: 'claude3', phase: 'reviewing', since: now }), task(4, 'working', { area: 'guns', model: 'opus', login: 'claude3', phase: 'reviewing', doing: 'waiting for a turn on Opus', since: now })] })] });
   const [c, g, line, ...more] = P.team(s, now); assert.equal(more.length, 0); assert.deepEqual([c.workers.map((w) => w.id), g.workers, line.title, line.workers.map((w) => w.id)], [[3], [], 'Waiting', [1, 2, 4]]);
-  assert.equal(c.state, '1 working, 2 free'); assert.equal(g.state, '5 free'); assert.equal(line.state, 'Use no account'); assert.doesNotMatch(P.placeHtml(line.workers[0], now), /Opus|Sonnet|Neon/); assert.match(P.placeHtml(line.workers[0], now), /lamp test/); assert.match(P.placeHtml(line.workers[2], now), /Waits for its check/);
+  assert.equal(c.state, '1 working, 2 free'); assert.equal(g.state, '5 free'); assert.equal(line.state, 'Use no account'); assert.doesNotMatch(P.placeHtml(line.workers[0], now), /Opus|Sonnet|Neon/); assert.match(P.placeHtml(line.workers[0], now), /lamp test/); assert.match(P.placeHtml(line.workers[2], now), /Needs a check/);
   assert.equal(P.sentence(s), '1 worker is on it right now, and 3 more pieces are waiting.');
   assert.match(P.dotWords(s), /A ring is a piece that is handed in/); assert.doesNotMatch(S.statsHtml(s, now, 400).split('Who worked on what')[1].split('</section>')[0], /by Opus[^"]*"[^>]*>[^]*?by Opus/);
 });
@@ -328,4 +328,11 @@ test('a worker has a running clock, and its markup does not change with the time
   const P = await import('../docs/project.mjs'), w = { id: 1, title: 'x', model: 'sonnet', phase: 'building', since: now };
   assert.deepEqual([7e3, 76e4, 3909e3, -5].map(P.running), ['0:07', '12:40', '1:05:09', '0:00']);
   assert.equal(P.placeHtml(w, now), P.placeHtml(w, now + 9e5)); assert.match(P.placeHtml(w, now), new RegExp(`data-since="${now}"`));
+});
+
+test('tags: a colour per family, more bars the larger the model is in it', async () => {
+  const P = await import('../docs/project.mjs'), bars = (m) => (P.modelTag(m).match(/class="on"/g) || []).length, fam = (m) => /class="tag (\w+)/.exec(P.modelTag(m))[1];
+  assert.deepEqual(['haiku', 'sonnet', 'opus', 'fable'].map(bars), [1, 2, 3, 4]); assert.deepEqual(['luna-6.2', 'terra-6.1', 'sol-6.2', 'astra-6.3'].map(bars), [1, 2, 3, 4]);
+  assert.deepEqual(['opus', 'sol-6.2', 'neon', BAD].map(fam), ['claude', 'gpt', 'gemini', 'plain']); assert.match(P.modelTag('sol-6.2'), />6\.2 Sol</); assert.doesNotMatch(P.modelTag(BAD), /<img/);
+  assert.match(P.accountTag('Claude 3'), /tag fam claude">Claude<\/span><span class="num">3/); assert.match(P.accountTag('ChatGPT'), /gpt">GPT<[^]*>1</); assert.equal(P.accountTag('Waiting'), 'Waiting');
 });
