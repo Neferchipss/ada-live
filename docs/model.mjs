@@ -101,14 +101,18 @@ export const modelWord = (m) => (m === 'opus' ? 'Opus' : !m || ['sonnet', 'haiku
 export const HIGH = 70;
 /** claude, claude2 … as he starts them on the laptop. */
 export const loginName = (name) => { const n = /·\s*(\d+)/.exec(name || '')?.[1]; return n ? `claude${n}` : 'claude'; };
-const isGpt = (a) => a.service === 'chatgpt';
-/** The Claude logins. With gpt also ChatGPT, once somebody is signed in to Codex. */
-export function logins(data, now, gpt = false) {
-  return list(data?.accounts).filter((a) => String(a.service || '').startsWith('claude') || (gpt && isGpt(a) && !/not signed in/i.test(a.error || ''))).map((a) => {
+/** max 5x -> Max 5x, plus -> Plus. */
+export const planWord = (p) => String(p || '').replace(/_/g, ' ').replace(/^[a-z]/, (c) => c.toUpperCase());
+const KINDS = ['claude', 'chatgpt', 'google'], kindOf = (a) => String(a.service || '').split(':')[0];
+/** The Claude logins. With all also ChatGPT and Google, once somebody is signed in there. */
+export function logins(data, now, all = false) {
+  const nth = {};
+  return list(data?.accounts).filter((a) => kindOf(a) === 'claude' || (all && KINDS.includes(kindOf(a)) && !/not signed in/i.test(a.error || ''))).map((a) => {
     const live = (w) => (w && Number.isFinite(w.pct) ? (w.resetsAt && w.resetsAt <= now ? { pct: 0, resetsAt: null } : { pct: w.pct, resetsAt: w.resetsAt || null }) : null);
     const session = live(a.session), weekly = live(a.weekly), hot = [session, weekly].filter((w) => w && w.pct >= HIGH).sort((x, y) => y.pct - x.pct)[0] || null;
-    return { name: isGpt(a) ? a.name : loginName(a.name), session, weekly, noSession: !!a.noSession || (!a.session && !!a.weekly), out: !!a.signedOut || (!isGpt(a) && !a.email && !a.weekly), known: !!(session || weekly), hot, plan: a.plan || '', note: a.error || a.note || '' };
-  }).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    const kind = kindOf(a), n = (nth[kind] = (nth[kind] || 0) + 1), name = kind === 'claude' ? loginName(a.name) : kind === 'google' ? `gemini${n > 1 ? n : ''}` : a.name;
+    return { kind, name, session, weekly, noSession: !!a.noSession || (!a.session && !!a.weekly), out: !!a.signedOut || (kind === 'claude' && !a.email && !a.weekly), known: !!(session || weekly), hot, plan: planWord(a.plan), note: a.error || a.note || '' };
+  }).sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || a.name.localeCompare(b.name, undefined, { numeric: true }));
 }
 /** The amber lines above the rings: a login running high, and anything at its limit. */
 export function limitWarnings(data, now) {

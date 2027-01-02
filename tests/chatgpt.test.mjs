@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { codexHomes, codexWindows } from '../collector/lib/accounts.mjs';
+import { claudePlan, codexHomes, codexWindows, googleHomes, oneEach } from '../collector/lib/accounts.mjs';
 import { logins, limitWarnings, loginWord } from '../docs/model.mjs';
 
 const now = Date.parse('2027-01-02T17:00:00Z'), later = now / 1000 + 3600;
@@ -34,4 +34,25 @@ test('ChatGPT gets a ring when it is signed in, and is never a Claude login', ()
   assert.equal(limitWarnings({ accounts: [gpt] }, now)[0].text, 'ChatGPT is running high.');
   assert.equal(logins({ accounts: [{ ...gpt, weekly: null, error: 'Codex not signed in' }] }, now, true).length, 0);
   assert.deepEqual(['codex', 'codex2', 'claude', 'gemini2'].map(loginWord), ['ChatGPT', 'ChatGPT 2', 'Claude 1', 'Gemini 2']);
+});
+
+test('the plan comes from the newer profile, with the size of Max', () => {
+  assert.equal(claudePlan({ organizationType: 'claude_max', organizationRateLimitTier: 'default_claude_max_5x' }, { subscriptionType: 'pro', rateLimitTier: 'default_claude_ai' }), 'max 5x');
+  assert.equal(claudePlan({ organizationType: 'claude_pro', organizationRateLimitTier: 'default_claude_ai' }, {}), 'pro');
+  assert.equal(claudePlan({}, { subscriptionType: 'max', rateLimitTier: 'default_claude_max_20x' }), 'max 20x');
+});
+
+test('one ChatGPT account in two folders is shown once', () => {
+  const a = { name: 'ChatGPT', error: 'no usage reported yet' }, b = { name: 'ChatGPT', weekly: { pct: 1, resetsAt: 5 }, asOf: 2 }, c = { name: 'ChatGPT', weekly: { pct: 0, resetsAt: 5 }, asOf: 1 }, d = { name: 'ChatGPT', weekly: { pct: 7, resetsAt: 9 }, asOf: 1 };
+  assert.deepEqual(oneEach([a, b]).map((x) => [x.name, x.weekly?.pct]), [['ChatGPT', 1]]);
+  assert.deepEqual(oneEach([c, b, d]).map((x) => [x.name, x.weekly.pct]), [['ChatGPT', 1], ['ChatGPT · 2', 7]]);
+  assert.equal(oneEach([a]).length, 1);
+});
+
+test('Google accounts get rings with their plan, after Claude and ChatGPT', () => {
+  const g = (label) => ({ service: `google:${label}`, name: label, plan: 'AI Pro', weekly: { pct: 75, resetsAt: now + 1e6 } });
+  const l = logins({ accounts: [g('x'), { service: 'chatgpt', name: 'ChatGPT', plan: 'plus', weekly: { pct: 1, resetsAt: null } }, { service: 'claude', name: 'Claude', plan: 'max 5x', email: 'a', weekly: { pct: 1, resetsAt: null } }, g('y')] }, now, true);
+  assert.deepEqual(l.map((x) => [x.name, x.plan]), [['claude', 'Max 5x'], ['ChatGPT', 'Plus'], ['gemini', 'AI Pro'], ['gemini2', 'AI Pro']]);
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ghomes-'));
+  try { fs.mkdirSync(path.join(home, '.agy-acct2', '.gemini'), { recursive: true }); fs.mkdirSync(path.join(home, '.agy-acct3')); assert.deepEqual(googleHomes(home).map((h) => path.basename(h.env.HOME)), ['.agy-acct2']); } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });

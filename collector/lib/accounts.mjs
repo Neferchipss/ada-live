@@ -112,6 +112,13 @@ function localAccounts() {
   } catch { return { claude: [], google: [] }; }
 }
 
+/** "max 5x", "pro" … The profile is renewed while the login is in use; what the login itself says can be from before an upgrade. */
+export function claudePlan(prof = {}, cred = {}) {
+  const type = String(prof.organizationType || '').replace(/^claude_/, '') || cred.subscriptionType || '';
+  const size = /max_(\d+x)/.exec(prof.organizationRateLimitTier || cred.rateLimitTier || '')?.[1];
+  return type === 'max' && size ? `max ${size}` : type;
+}
+
 // configDir = a CLAUDE_CONFIG_DIR login (its profile sits inside it); none = the default ~/.claude login
 async function claudeAccount({ configDir, label, service = 'claude' } = {}) {
   const dir = configDir || path.join(HOME, '.claude');
@@ -123,7 +130,7 @@ async function claudeAccount({ configDir, label, service = 'claude' } = {}) {
     service,
     name: label || 'Claude',
     email: prof.emailAddress || '',
-    plan: cred.subscriptionType || (prof.organizationType || '').replace(/^claude_/, ''),
+    plan: claudePlan(prof, cred),
     surfaces: ['Claude Code · terminal', 'claude.ai · browser & app'],
     shared: 'Terminal, browser and app draw from the same limits.',
   };
@@ -202,7 +209,14 @@ export function codexHomes(home = HOME) {
   return signedIn.length ? signedIn : [own];
 }
 
-function codexAccount(home, i = 0) {
+/** The same ChatGPT account can be signed in to two folders. Its week then ends at the same second, and a folder nobody worked in has no numbers. */
+export function oneEach(accounts) {
+  const known = accounts.filter((a) => a.weekly || a.session).sort((a, b) => (b.asOf || 0) - (a.asOf || 0)), ends = (a) => a.weekly?.resetsAt;
+  const out = known.filter((a, i) => !ends(a) || known.findIndex((b) => ends(b) === ends(a)) === i);
+  return (out.length ? out : accounts.slice(0, 1)).map((a, i) => ({ ...a, name: i ? `ChatGPT · ${i + 1}` : 'ChatGPT' }));
+}
+
+function codexAccount(home) {
   const own = home === path.join(HOME, '.codex'), signedIn = fs.existsSync(path.join(home, 'auth.json'));
   let email = '', plan = '';
   if (own) try {
@@ -213,7 +227,7 @@ function codexAccount(home, i = 0) {
   } catch {}
   const acct = {
     service: 'chatgpt',
-    name: i ? `ChatGPT · ${i + 1}` : 'ChatGPT',
+    name: 'ChatGPT',
     email,
     plan,
     surfaces: ['Codex CLI · terminal', 'chatgpt.com · browser & app'],
@@ -256,6 +270,11 @@ export function parseAgyUsage(out, now = Date.now()) {
     (pools[pool.trim()] ||= {})[key] = win(100 - Number(m[1]), resetsAt, now);
   }
   return pools;
+}
+/** More Google accounts for agy, each signed in inside a home folder of its own (~/.agy-acct2 …), found by looking like the Claude logins. */
+export function googleHomes(home = HOME) {
+  return safeReaddir(home).filter((e) => /^\.agy-acct\d+$/.test(e.name) && fs.existsSync(path.join(home, e.name, '.gemini'))).map((e) => path.join(home, e.name)).sort()
+    .map((dir) => ({ label: `Google · ${/\d+$/.exec(dir)[0]}`, env: { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1', USERPROFILE: dir, HOME: dir } }));
 }
 function googleAccount({ label, email, env } = {}) {
   const key = label || 'google';
@@ -339,6 +358,7 @@ export async function collectAccounts() {
     claudeAccount(), higgsfieldAccount(),
     ...extraLogins(local.claude).map((a, i) => claudeAccount({ configDir: a.configDir, label: a.label || `Claude · ${i + 2}`, service: `claude:${a.label || i + 2}` })),
   ]);
-  const codex = codexHomes().map((home, i) => { try { return codexAccount(home, i); } catch (e) { return { service: 'chatgpt', name: 'ChatGPT', error: e.message }; } });
-  return [claude, ...more, ...local.google.map(googleAccount), ...codex, higgsfield];
+  const codex = oneEach(codexHomes().map((home) => { try { return codexAccount(home); } catch (e) { return { service: 'chatgpt', name: 'ChatGPT', error: e.message }; } }));
+  const google = [...local.google, ...googleHomes().filter((h) => !local.google.some((g) => g.env?.USERPROFILE && path.resolve(g.env.USERPROFILE) === h.env.USERPROFILE))];
+  return [claude, ...more, ...google.map(googleAccount), ...codex, higgsfield];
 }

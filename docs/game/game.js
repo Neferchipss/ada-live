@@ -1,19 +1,19 @@
 // One project's own page. It opens the same sealed feed as the main dashboard and shows the project that has a page.
-import * as M from '../model.mjs?v=sm-56';
-import * as D from '../draw.mjs?v=sm-56';
-import * as P from '../project.mjs?v=sm-56';
-import * as S from '../stats.mjs?v=sm-56';
-import * as A from '../art.mjs?v=sm-56';
-import * as L from '../devlog.mjs?v=sm-56';
-import { asArt, asDesign, isBuilt, isShown, levelPage } from '../design.mjs?v=sm-56';
-import { researchHtml } from '../research.mjs?v=sm-56';
-import { filmStore } from './films.mjs?v=sm-56';
-import { openFeed } from './feed.mjs?v=sm-56';
-import { modelStore } from './models.mjs?v=sm-56';
-import { thumbStore } from './thumbs.mjs?v=sm-56';
-import { viewer } from './viewer.mjs?v=sm-56';
-import { voicePlayer } from './voices.mjs?v=sm-56';
-import { standing, travels } from '../moves.mjs?v=sm-56';
+import * as M from '../model.mjs?v=sm-57';
+import * as D from '../draw.mjs?v=sm-57';
+import * as P from '../project.mjs?v=sm-57';
+import * as S from '../stats.mjs?v=sm-57';
+import * as A from '../art.mjs?v=sm-57';
+import * as L from '../devlog.mjs?v=sm-57';
+import { asArt, asDesign, isBuilt, isShown, levelPage } from '../design.mjs?v=sm-57';
+import { researchHtml } from '../research.mjs?v=sm-57';
+import { filmStore } from './films.mjs?v=sm-57';
+import { openFeed } from './feed.mjs?v=sm-57';
+import { modelStore } from './models.mjs?v=sm-57';
+import { thumbStore } from './thumbs.mjs?v=sm-57';
+import { viewer } from './viewer.mjs?v=sm-57';
+import { voicePlayer } from './voices.mjs?v=sm-57';
+import { standing, travels } from '../moves.mjs?v=sm-57';
 
 const { esc, icon, mins } = D, $ = (s) => document.querySelector(s);
 let feed = null, models = null, thumbs = null, view3d = null, voices = null, films = null, data = null, now = 0, newsShown = 8, peek = null, replying = '', busy = '', picBusy = false, dressed = '', area = '', allNotes = false, drawnAt = 0, kind = '', phase = '', screen = 0, editing = 0, goBuilt = 0;
@@ -222,7 +222,7 @@ function renderArt(s, root, l, page) {
   if (alive && !alive.place.isConnected) stopAlive();
   if (l.some(A.hasModel)) {
     models?.fill(s, l.filter(A.hasModel)); // the missing models come in quietly, so that they open at once
-    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-56').catch(() => { warm = false; }), 1500); }
+    if (!warm) { warm = true; setTimeout(() => import('./turntable.mjs?v=sm-57').catch(() => { warm = false; }), 1500); }
   }
   takePictures(s, models3d);
 }
@@ -269,7 +269,7 @@ let alive = null, soon = 0, middle = 0, card3d = null;
 const mouse = () => matchMedia('(hover:hover) and (pointer:fine)').matches, calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 async function cardStudio(room) {
   if (card3d) return card3d;
-  const { makeStudio } = await import('./turntable.mjs?v=sm-56');
+  const { makeStudio } = await import('./turntable.mjs?v=sm-57');
   if (card3d) return card3d;
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden', 'true'); room.append(canvas);

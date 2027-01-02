@@ -2,12 +2,12 @@
 // It can send five things, each sealed with the same key: read a chat, answer a swarm's note, pause or resume a swarm,
 // star a folder,
 // and start an orchestrator (which also needs the PIN). The laptop refuses everything else.
-import * as M from './model.mjs?v=sm-56';
-import * as D from './draw.mjs?v=sm-56';
-import { researchHtml } from './research.mjs?v=sm-56';
-import { isDesignLink } from './design.mjs?v=sm-56';
-import { approvalMessage, noteKey } from './approvals.mjs?v=sm-56';
-import { launchJobFor, launchRefusal } from './launch.mjs?v=sm-56';
+import * as M from './model.mjs?v=sm-57';
+import * as D from './draw.mjs?v=sm-57';
+import { researchHtml } from './research.mjs?v=sm-57';
+import { isDesignLink } from './design.mjs?v=sm-57';
+import { approvalMessage, noteKey } from './approvals.mjs?v=sm-57';
+import { launchJobFor, launchRefusal } from './launch.mjs?v=sm-57';
 
 const { esc, icon, mins } = D;
 const $ = (s) => document.querySelector(s);
@@ -345,7 +345,7 @@ function limitsHtml() {
   const l = M.logins(data, S.now, true), left = (w) => (w?.resetsAt ? (w.resetsAt - S.now > 86400e3 ? new Date(w.resetsAt).toLocaleDateString([], { weekday: 'short' }) : `${until(w.resetsAt)} left`) : '');
   if (!l.length) return '<p class="muted note">No Claude logins found on the laptop.</p>';
   return M.limitWarnings(data, S.now).map((w) => `<p class="warnl">${icon('gauge')}<span>${esc(w.text)}${w.resetsAt ? ` It resets in ${esc(until(w.resetsAt).replace(/ h (\d+)$/, ' h $1 min'))}.` : ''}</span></p>`).join('')
-    + `<div class="rings">${l.map((x) => `<div class="ring${x.hot ? ' hot' : ''}${x.known ? '' : ' out'}">${D.loginRing(x)}${esc(x.name)}<small>${x.out ? 'signed out' : !x.known ? 'not known' : x.noSession ? 'weekly only' : `week ${x.weekly ? `${x.weekly.pct}%` : '–'}`}</small><small>${esc(left(x.session || x.weekly) || (x.known ? 'just reset' : ''))}</small></div>`).join('')}</div>`
+    + `<div class="rings">${l.map((x) => `<div class="ring${x.hot ? ' hot' : ''}${x.known ? '' : ' out'}">${D.loginRing(x)}${esc(x.name)}${x.plan ? `<b class="plan ${x.kind}">${esc(x.plan)}</b>` : ''}<small>${x.out ? 'signed out' : !x.known ? 'not known' : x.noSession ? 'weekly only' : `week ${x.weekly ? `${x.weekly.pct}%` : '–'}`}</small><small>${esc(left(x.session || x.weekly) || (x.known ? 'just reset' : ''))}</small></div>`).join('')}</div>`
     + '<p class="fine">Inner ring and number: 5 hours. Outer ring: the week. The last line is when it resets.</p>';
 }
 function drawHome() {
