@@ -4,8 +4,8 @@
 import * as T from '../vendor/three/three.module.min.js';
 import { GLTFLoader } from '../vendor/three/GLTFLoader.js';
 import { RoomEnvironment } from '../vendor/three/RoomEnvironment.js';
-import { standing, travels, playsOnce, footSpeed } from '../moves.mjs?v=sm-38';
-import { fit, eyeAt, level, zoomAt, pan, nearest, HIGHEST } from './camera.mjs?v=sm-38';
+import { standing, travels, playsOnce, footSpeed } from '../moves.mjs?v=sm-39';
+import { fit, eyeAt, level, zoomAt, pan, nearest, HIGHEST } from './camera.mjs?v=sm-39';
 
 // how it can be lit: the light of the room, one strong light (from where, its colour and strength) and the ground under it
 const LIGHTS = {

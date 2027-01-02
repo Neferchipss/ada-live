@@ -1,10 +1,10 @@
 // The stats page of one project, drawn as the pages of an account book. All numbers come from the swarm's own records:
 // the tasks with their times, and `stats` with the counts. Colours were checked on the paper colour for colour-blind eyes.
-import { esc, mins } from './draw.mjs?v=sm-38';
-import { plural, loginWord, modelWord } from './model.mjs?v=sm-38';
-import { areas, clock } from './project.mjs?v=sm-38';
-import { agentsHtml } from './agents.mjs?v=sm-38';
-import { SPANS, dayOf, inSpan, measured, spanOf, unpack } from './span.mjs?v=sm-38';
+import { esc, mins } from './draw.mjs?v=sm-39';
+import { plural, loginWord, modelWord } from './model.mjs?v=sm-39';
+import { areas, clock } from './project.mjs?v=sm-39';
+import { agentsHtml } from './agents.mjs?v=sm-39';
+import { SPANS, dayOf, inSpan, measured, spanOf, unpack } from './span.mjs?v=sm-39';
 
 const HOUR = 36e5, list = (x) => (Array.isArray(x) ? x : []), num = (x) => (Number.isFinite(x) ? x : 0);
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
@@ -125,9 +125,13 @@ function trainRuns(s) {
   const max = Math.max(1, ...l.map((t) => list(t.ids).length));
   return sheet('The merge train', 'Each bar is one train, and its height is how many pieces rode on it. Trains that turned back were split and tried again.', `<ul class="key"><li><i class="c3"></i>Arrived</li><li><i class="back"></i>Turned back</li></ul><div class="cols short">${l.map((t, i) => `<div data-tip="${esc(`${clock(t.end)}: ${plural(list(t.ids).length, 'piece')}, ${t.ok ? 'arrived' : 'turned back'}${t.start ? `, tested in ${Math.max(1, Math.round((t.end - t.start) / 6e4))} min` : ''}`)}"><i class="${t.ok ? 'c3' : 'back'}" style="height:${((list(t.ids).length / max) * 100).toFixed(1)}%"></i><span>${i === 0 || i === l.length - 1 ? esc(clock(t.end)) : ''}</span></div>`).join('')}</div>`);
 }
-function limits(s, now) {
-  const l = list(s.crew?.logins).filter((x) => Number.isFinite(x.session) || Number.isFinite(x.week)), seats = s.crew?.seats || {}, mine = l.filter((x) => !Object.keys(seats).length || seats[x.name]);
-  return sheet('What the accounts have left', 'How much of each limit is used up right now.', mine.length ? mine.map((x) => `<h3>${esc(loginWord(x.name))}${x.full > now ? `<small>full again at ${esc(clock(x.full))}</small>` : ''}</h3>${rowsOf([['5 hours', x.session], ['The week', x.week]].filter(([, n]) => Number.isFinite(n)).map(([name, n]) => ({ name, n, say: `${n}%`, cls: n >= 85 ? 'back' : 'c2' })), 100)}`).join('') : none('The laptop has not sent the limits yet.'));
+/** Every account of his, always and in the same order, whoever works on it at the moment. */
+export function limits(s, now) {
+  const seats = s.crew?.seats || {}, l = list(s.crew?.logins).slice().sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true }));
+  const places = (x) => (seats[x.name]?.opus || 0) + (seats[x.name]?.sonnet || 0) + (seats[x.name]?.haiku || 0);
+  const says = (x) => [x.full > now && `full again ${x.full - now > 864e5 ? `on ${day(x.full)}` : ''} at ${clock(x.full)}`.replace('  ', ' '), Object.keys(seats).length && !places(x) && 'no workers on it now'].filter(Boolean).join(', ');
+  const bars = (x) => [['5 hours', x.session], ['The week', x.week]].filter(([, n]) => Number.isFinite(n)).map(([name, n]) => ({ name, n, say: `${n}%`, cls: n >= 85 ? 'back' : 'c2' }));
+  return sheet('What the accounts have left', 'How much of each limit is used up right now.', l.length ? l.map((x) => `<h3>${esc(loginWord(x.name))}${says(x) ? `<small>${esc(says(x))}</small>` : ''}</h3>${bars(x).length ? rowsOf(bars(x), 100) : `<p>${esc(x.note === 'not signed in' || /expired|sign in/.test(x.note || '') ? 'Signed out. Sign in again to see its numbers.' : 'No numbers yet.')}</p>`}`).join('') : none('The laptop has not sent the limits yet.'));
 }
 /** The days he looks at: a few ready ones, or his own first and last day. */
 function chooser(pick, span, began, now) {
