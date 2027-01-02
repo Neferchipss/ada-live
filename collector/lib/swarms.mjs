@@ -38,12 +38,26 @@ export function readSwarms({ home = SWARM_HOME, now = Date.now() } = {}) {
       if (!running && now - last > KEEP_MS) continue;
       const kept = v.art?.length ? artKept(path.join(root, d.name, 'state.db')) : [];
       withCards(kept, v.art); withSteps(kept, v.art, v.tasks); withOpen(v.art || [], v.tasks, openTasks(path.join(root, d.name, 'state.db'))); if (v.dir) withModels(v.art || [], kept, { dir: v.dir, root: path.join(root, d.name) }); withVoices(v.art || [], kept, path.join(root, d.name));
+      stepTimes(v, now);
       const agents = agentWork(path.join(root, d.name, 'state.db')); // what each agent did so far
       const { at, ...rest } = v; // `at` moves every 2 s and would make every snapshot look new
       out.push({ ...rest, ...(agents ? { agents } : {}), running, last });
     } catch { /* being written, or not ours */ }
   }
   return out.sort((a, b) => b.running - a.running || b.last - a.last).slice(0, MAX_SWARMS);
+}
+
+const steps = new Map(); // swarm and piece -> the step it is in, and since when
+/** The swarm says since when a piece is being worked on, all steps together. The page shows how long the step it is in takes: that is seen here. A step that was under way at the first look keeps the swarm's time. */
+export function stepTimes(v, now = Date.now(), seen = steps) {
+  const first = !seen.has(v.id), here = new Set(); seen.set(v.id, true);
+  for (const t of v.tasks) {
+    if (t.status !== 'working') continue;
+    const k = `${v.id}:${t.id}`, step = /^waiting for a turn/.test(t.doing || '') ? 'waiting' : t.phase, had = seen.get(k); here.add(k);
+    if (had?.step !== step) seen.set(k, { step, since: had || !first ? now : t.since });
+    t.since = Math.max(t.since || 0, seen.get(k).since || 0) || t.since;
+  }
+  for (const k of seen.keys()) if (k.startsWith(`${v.id}:`) && !here.has(k)) seen.delete(k);
 }
 
 /** The art page's entries as ada-swarm keeps them. */

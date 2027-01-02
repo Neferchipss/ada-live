@@ -170,3 +170,10 @@ test('3D models: one of the game comes from its main branch, any other is a copy
   withModels(art(), list, { dir: root, root, git, keep }); assert.ok(await until(() => files().length === 2 && !files().includes(old)), 'the newer one took its place');
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+test('the minutes of a worker count the step it is in, not the whole round', async () => {
+  const { stepTimes } = await import('../collector/lib/swarms.mjs'), seen = new Map(), look = (at, phase, doing = '') => { const v = { id: 'x', tasks: [{ id: 1, status: 'working', phase, doing, since: 1000 }, { id: 2, status: 'ready' }] }; stepTimes(v, at, seen); return v.tasks[0].since; };
+  assert.equal(look(5000, 'building'), 1000); assert.equal(look(6000, 'building', 'running godot'), 1000);
+  assert.equal(look(7000, 'reviewing'), 7000); assert.equal(look(9000, 'reviewing', 'using Read'), 7000);
+  assert.equal(look(9500, 'fixing', 'waiting for a turn on Sonnet'), 9500); assert.equal(look(9900, 'fixing'), 9900);
+});
